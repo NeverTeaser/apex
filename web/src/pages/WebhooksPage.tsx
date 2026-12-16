@@ -3,14 +3,14 @@ import { Bell, CheckCircle2, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2,
 import { hubAPI } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { AXTask, Webhook, WebhookDelivery } from '../types/api';
-import { useConfirm } from './ConfirmDialog';
-import { Badge, Btn, CLS, Field, Modal, Select, toggleItem } from './ui';
+import { useConfirm } from '../components/ConfirmDialog';
+import { Badge, Btn, CLS, Field, Modal, Select, toggleItem } from '../components/ui';
 
 const DEF_EVENTS = ['run.completed', 'run.failed', 'run.canceled', 'approval.requested'] as const;
 const EMPTY_FORM = { id: undefined as string | undefined, name: '', taskName: '*', url: '', secret: '', events: [...DEF_EVENTS] as string[], enabled: true };
 
-export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
-  tasks: AXTask[]; canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void; onCountChange?: (count: number) => void;
+export function WebhooksPage({ tasks, canManage, onNotify }: {
+  tasks: AXTask[]; canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -37,11 +37,10 @@ export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
       const list = whRes.webhooks || [];
       setWebhooks(list);
       setDeliveries(dlvRes.deliveries || []);
-      onCountChange?.(list.length);
     } catch (err) {
       onNotify(t('加载回调配置失败: {err}', 'Failed to load webhooks: {err}', { err: (err as Error).message }), 'err');
     } finally { setLoading(false); }
-  }, [onCountChange, onNotify, t]);
+  }, [onNotify, t]);
 
   useEffect(() => { void loadAll(); }, [loadAll]);
 
@@ -100,98 +99,101 @@ export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs text-slate-500 dark:text-zinc-400">
-            {t('任务完成、失败、取消或触发人工审批时自动异步 POST 通知，支持 HMAC-SHA256 签名与失败重试；也可在调用 API 时按次传 ', 'Asynchronously POSTs notifications on run completion, failure, cancellation, or human approval requests with HMAC-SHA256 signing and retries; you can also pass ')}
-            <code className="font-mono">callback_url</code>
-            {t(' 与 ', ' and ')}
-            <code className="font-mono">async: true</code>
-            {t('。', ' per API request.')}
-          </div>
-          <div className="flex items-center gap-2">
-            <Btn disabled={loading} onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
-            {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新增回调', 'Add Webhook')}</Btn>}
-          </div>
+    <div className="flex h-full flex-col overflow-hidden">
+      <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
+        <h1 className="text-[17px] font-semibold tracking-tight">{t('回调通知', 'Webhooks')}</h1>
+        <div className="flex items-center gap-2">
+          <Btn disabled={loading} onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
+          {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新增回调', 'Add Webhook')}</Btn>}
         </div>
+      </header>
+      <div className="flex-1 space-y-6 overflow-y-auto px-7 py-6">
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold">{t('事件订阅', 'Event subscriptions')}</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-zinc-400">
+              {t('订阅运行结果和审批请求。单次异步调用可直接指定 ', 'Subscribe to run results and approval requests. For a single async run, set ')}
+              <code className="font-mono">callback_url</code>
+            </p>
+          </div>
 
-        <div className={`${CLS.card} overflow-hidden`}>
-          {!webhooks.length ? (
-            <div className="flex flex-col items-center gap-2 py-12 text-center text-xs text-slate-400">
-              <Bell className="h-6 w-6 text-slate-300 dark:text-zinc-700" />
-              <span>{t('当前租户暂无固定 Webhook 订阅，点击右上角「新增回调」或在 API 请求中直接传 callback_url', 'No configured webhooks in this tenant. Click "Add Webhook" above or pass callback_url in API requests.')}</span>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 dark:divide-zinc-800">
-              {webhooks.map((w) => (
-                <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold">{w.name}</span>
-                      <Badge tone={w.enabled ? 'emerald' : 'slate'}>{w.enabled ? t('已启用', 'Enabled') : t('已暂停', 'Paused')}</Badge>
-                      <Badge tone="blue" mono>{w.task_name === '*' ? t('全部 Agent', 'All Agents') : `Agent: ${w.task_name}`}</Badge>
-                      {w.has_secret && <Badge tone="violet"><ShieldCheck className="h-3 w-3" /> {t('HMAC 签名', 'HMAC Signed')}</Badge>}
+          <div className={`${CLS.card} overflow-hidden`}>
+            {!webhooks.length ? (
+              <div className="flex flex-col items-center gap-2 py-12 text-center text-xs text-slate-400">
+                <Bell className="h-6 w-6 text-slate-300 dark:text-zinc-700" />
+                <span>{t('当前租户暂无事件订阅', 'No event subscriptions for this tenant.')}</span>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-zinc-800">
+                {webhooks.map((w) => (
+                  <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{w.name}</span>
+                        <Badge tone={w.enabled ? 'emerald' : 'slate'}>{w.enabled ? t('已启用', 'Enabled') : t('已暂停', 'Paused')}</Badge>
+                        <Badge tone="blue" mono>{w.task_name === '*' ? t('全部 Agent', 'All Agents') : `Agent: ${w.task_name}`}</Badge>
+                        {w.has_secret && <Badge tone="violet"><ShieldCheck className="h-3 w-3" /> {t('HMAC 签名', 'HMAC Signed')}</Badge>}
+                      </div>
+                      <div className="truncate font-mono text-xs text-slate-600 dark:text-zinc-400" title={w.url}>{w.url}</div>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {(w.events || []).map((ev) => <Badge key={ev} title={ev}>{eventLabel[ev] || ev}</Badge>)}
+                      </div>
                     </div>
-                    <div className="truncate font-mono text-xs text-slate-600 dark:text-zinc-400" title={w.url}>{w.url}</div>
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {(w.events || []).map((ev) => <Badge key={ev} title={ev}>{eventLabel[ev] || ev}</Badge>)}
-                    </div>
+                    {canManage && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Btn variant="soft" size="xs" disabled={testingID === w.id} onClick={() => void handleTest(w)}><Send className="h-3 w-3" /> {testingID === w.id ? t('推送中...', 'Sending...') : t('测试', 'Test')}</Btn>
+                        <Btn size="xs" onClick={() => void toggleEnabled(w)}>{w.enabled ? t('暂停', 'Pause') : t('启用', 'Enable')}</Btn>
+                        <Btn size="icon" title={t('编辑', 'Edit')} onClick={() => openModal(w)}><Pencil className="h-3.5 w-3.5" /></Btn>
+                        <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void handleDelete(w)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                      </div>
+                    )}
                   </div>
-                  {canManage && (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Btn variant="soft" size="xs" disabled={testingID === w.id} onClick={() => void handleTest(w)}><Send className="h-3 w-3" /> {testingID === w.id ? t('推送中...', 'Sending...') : t('测试', 'Test')}</Btn>
-                      <Btn size="xs" onClick={() => void toggleEnabled(w)}>{w.enabled ? t('暂停', 'Pause') : t('启用', 'Enable')}</Btn>
-                      <Btn size="icon" title={t('编辑', 'Edit')} onClick={() => openModal(w)}><Pencil className="h-3.5 w-3.5" /></Btn>
-                      <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void handleDelete(w)}><Trash2 className="h-3.5 w-3.5" /></Btn>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="space-y-2.5">
-        <h2 className="text-xs font-semibold text-slate-700 dark:text-zinc-300">{t('最近投递日志', 'Recent Deliveries')}</h2>
-        <div className={`${CLS.card} overflow-x-auto`}>
-          {!deliveries.length ? <div className="py-8 text-center text-xs text-slate-400">{t('暂无投递记录', 'No delivery records yet')}</div> : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <tr>
-                  <th className={CLS.th}>{t('状态', 'Status')}</th>
-                  <th className={CLS.th}>{t('事件', 'Event')}</th>
-                  <th className={CLS.th}>Agent / Run</th>
-                  <th className={CLS.th}>{t('目标地址', 'Target URL')}</th>
-                  <th className={CLS.th}>{t('HTTP / 重试 / 耗时', 'HTTP / Retries / Latency')}</th>
-                  <th className={CLS.th}>{t('详情', 'Details')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                {deliveries.map((d) => (
-                  <tr key={d.id} className={CLS.tr}>
-                    <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <Badge tone={d.status === 'succeeded' ? 'emerald' : 'red'}>
-                        {d.status === 'succeeded' ? <><CheckCircle2 className="h-3 w-3" /> {t('成功', 'Succeeded')}</> : <><XCircle className="h-3 w-3" /> {t('失败', 'Failed')}</>}
-                      </Badge>
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono text-[11px]">{d.event}</td>
-                    <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
-                      <div>{d.task_name || '-'}</div>
-                      {d.run_id && <div className="text-[10.5px] text-slate-400">{d.run_id}</div>}
-                    </td>
-                    <td className="max-w-[240px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.url}>{d.url}</td>
-                    <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-500">HTTP {d.http_status || '-'} · {d.attempts === 1 ? t('{n}次', '{n} attempt', { n: d.attempts }) : t('{n}次', '{n} attempts', { n: d.attempts })} · {d.duration_ms}ms</td>
-                    <td className="max-w-[220px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.error_message || d.response_body}>{d.error_message || d.response_body || 'OK'}</td>
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
 
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold">{t('最近投递日志', 'Recent Deliveries')}</h2>
+          <div className={`${CLS.card} overflow-x-auto`}>
+            {!deliveries.length ? <div className="py-8 text-center text-xs text-slate-400">{t('暂无投递记录', 'No delivery records yet')}</div> : (
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <tr>
+                    <th className={CLS.th}>{t('状态', 'Status')}</th>
+                    <th className={CLS.th}>{t('事件', 'Event')}</th>
+                    <th className={CLS.th}>Agent / Run</th>
+                    <th className={CLS.th}>{t('目标地址', 'Target URL')}</th>
+                    <th className={CLS.th}>{t('HTTP / 重试 / 耗时', 'HTTP / Retries / Latency')}</th>
+                    <th className={CLS.th}>{t('详情', 'Details')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                  {deliveries.map((d) => (
+                    <tr key={d.id} className={CLS.tr}>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <Badge tone={d.status === 'succeeded' ? 'emerald' : 'red'}>
+                          {d.status === 'succeeded' ? <><CheckCircle2 className="h-3 w-3" /> {t('成功', 'Succeeded')}</> : <><XCircle className="h-3 w-3" /> {t('失败', 'Failed')}</>}
+                        </Badge>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-mono text-[11px]">{d.event}</td>
+                      <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
+                        <div>{d.task_name || '-'}</div>
+                        {d.run_id && <div className="text-[10.5px] text-slate-400">{d.run_id}</div>}
+                      </td>
+                      <td className="max-w-[240px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.url}>{d.url}</td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-500">HTTP {d.http_status || '-'} · {d.attempts === 1 ? t('{n}次', '{n} attempt', { n: d.attempts }) : t('{n}次', '{n} attempts', { n: d.attempts })} · {d.duration_ms}ms</td>
+                      <td className="max-w-[220px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.error_message || d.response_body}>{d.error_message || d.response_body || 'OK'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+
+      </div>
       <Modal open={modalOpen} size="lg" title={f.id ? t('编辑回调通知', 'Edit Webhook') : t('新增回调通知', 'Add Webhook')} onClose={() => setModalOpen(false)} footer={<><Btn onClick={() => setModalOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={saving} onClick={() => void handleSave()}>{saving ? t('保存中...', 'Saving...') : t('保存配置', 'Save')}</Btn></>}>
         <div className="space-y-3.5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

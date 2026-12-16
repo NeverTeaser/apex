@@ -53,6 +53,7 @@ type MetadataStore interface {
 	GetUserByID(ctx context.Context, id string) (*domain.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*domain.User, error)
 	CreateUser(ctx context.Context, u domain.User) error
+	CreateUserWithMembership(ctx context.Context, u domain.User, tenantID, role string) error
 	UpdateUser(ctx context.Context, u domain.User) error
 	DeleteUser(ctx context.Context, id string) (bool, error)
 	CreateSession(ctx context.Context, s domain.UserSession) error

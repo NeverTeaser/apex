@@ -52,14 +52,12 @@ function meterColor(pct: number): string {
 export function SystemResourcesPage({
   activeTenant,
   sysInfo,
-  embedded = false,
   onOpenAgent,
   onRefreshAll,
   onNotify,
 }: {
   activeTenant: string;
   sysInfo: SystemInfo | null;
-  embedded?: boolean;
   onOpenAgent: (taskName: string) => void;
   onRefreshAll: () => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
@@ -196,30 +194,20 @@ export function SystemResourcesPage({
   );
 
   return (
-    <div className={embedded ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex h-full flex-col overflow-hidden'}>
-      {!embedded && (
-        <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-[17px] font-semibold tracking-tight">{t('系统资源', 'System Resources')}</h1>
-            {data?.collected_at && (
-              <span className="font-mono text-[11px] text-slate-400">
-                {t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) })}
-              </span>
-            )}
-          </div>
-          {pollControls}
-        </header>
-      )}
+    <div className="flex h-full flex-col overflow-hidden">
+      <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-[17px] font-semibold tracking-tight">{t('系统资源', 'System Resources')}</h1>
+          {data?.collected_at && (
+            <span className="font-mono text-[11px] text-slate-400">
+              {t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) })}
+            </span>
+          )}
+        </div>
+        {pollControls}
+      </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-7 py-5">
-        {embedded && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="font-mono text-[11px] text-slate-400">
-              {data?.collected_at ? t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) }) : ''}
-            </div>
-            {pollControls}
-          </div>
-        )}
         {loading && !data ? (
           <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin" /> {t('加载系统资源中...', 'Loading system resources...')}

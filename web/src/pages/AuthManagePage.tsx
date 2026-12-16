@@ -1,46 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ArrowRightLeft, Ban, Bell, Building2, Check, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRightLeft, Ban, Building2, Check, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
-import { Badge, Btn, Checkbox, CLS, Field, Modal, Select, Spinner, Tabs, ToggleChip, toggleItem } from '../components/ui';
-import { WebhooksTab } from '../components/WebhooksTab';
+import { Badge, Btn, Checkbox, CLS, Field, Modal, SearchInput, Select, Spinner, Tabs, ToggleChip, toggleItem } from '../components/ui';
+import { UserAccessModal, type AccessTarget } from '../components/UserAccessModal';
 import { hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { APIKey, AXTask, Tenant, TenantMember, User } from '../types/api';
 
 export function AuthManagePage({
-  currentUser, tenants, activeTenant, tenantRole = 'developer', tasks, onSelectTenant, onRefreshTenants, onCopy, onNotify,
+  currentUser, tenants, activeTenant, tasks, onSelectTenant, onRefreshTenants, onCopy, onNotify,
 }: {
-  currentUser: User; tenants: Tenant[]; activeTenant: string; tenantRole?: string; tasks: AXTask[];
+  currentUser: User; tenants: Tenant[]; activeTenant: string; tasks: AXTask[];
   onSelectTenant: (slug: string) => void; onRefreshTenants: () => void;
   onCopy: (text: string) => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { lang, t } = useI18n();
   const confirm = useConfirm();
   const isAdmin = currentUser.role === 'admin';
-  const canManageWebhooks = isAdmin || tenantRole === 'admin' || tenantRole === 'developer';
   const roleLabel = useCallback((role?: string) => (
     role === 'admin' ? t('空间管理员', 'Tenant Admin')
       : role === 'caller' ? t('调用者', 'Caller')
         : role === 'developer' ? t('开发者', 'Developer')
           : role || ''
   ), [t]);
-  const [tab, setTab] = useState<'tenants' | 'keys' | 'webhooks' | 'users' | 'password'>(() => {
+  const [tab, setTab] = useState<'tenants' | 'keys' | 'users' | 'password'>(() => {
     const s = localStorage.getItem('apex_auth_tab');
-    return s === 'keys' || s === 'webhooks' || s === 'password' || s === 'tenants' || (s === 'users' && isAdmin) ? s : 'tenants';
+    return s === 'keys' || s === 'password' || s === 'tenants' || (s === 'users' && isAdmin) ? s : 'tenants';
   });
-  const [webhookCount, setWebhookCount] = useState(0);
   useEffect(() => { localStorage.setItem('apex_auth_tab', tab); }, [tab]);
-  useEffect(() => {
-    void hubAPI.listWebhooks().then((r) => setWebhookCount(r.webhooks?.length ?? 0)).catch(() => {});
-  }, [activeTenant]);
-
   const [selectedSlug, setSelectedSlug] = useState(activeTenant || 'default');
   const [members, setMembers] = useState<TenantMember[]>([]), [loadingMembers, setLoadingMembers] = useState(false);
   const [tf, setTF] = useState({ slug: '', name: '', desc: '', saving: false });
-  const [mf, setMF] = useState({ username: '', role: 'developer' as 'admin' | 'developer' | 'caller', saving: false });
+  const [accessTarget, setAccessTarget] = useState<AccessTarget | null>(null);
+  const [userQuery, setUserQuery] = useState('');
+  const membersRequest = useRef(0);
   const [keys, setKeys] = useState<APIKey[]>([]), [showAllKeys, setShowAllKeys] = useState(isAdmin);
   const [kf, setKF] = useState({ name: '', tenant: activeTenant || 'default', scope: 'invoke' as '*' | 'manage' | 'invoke', allAgents: true, agents: [] as string[], customAgents: '', days: 90, saving: false });
   const [freshKey, setFreshKey] = useState<{ name: string; plaintext: string } | null>(null);
@@ -54,9 +50,7 @@ export function AuthManagePage({
     copyTimerRef.current = window.setTimeout(() => setFreshKeyCopied(false), 2000);
   }, [onCopy]);
   const [users, setUsers] = useState<User[]>([]), [resetTarget, setResetTarget] = useState<User | null>(null), [resetPwd, setResetPwd] = useState('');
-  const [showCreatePwd, setShowCreatePwd] = useState(false);
   const [showResetPwd, setShowResetPwd] = useState(false);
-  const [uf, setUF] = useState({ username: '', display: '', password: '', role: 'member' as 'member' | 'admin', saving: false });
   const [pf, setPF] = useState({ old: '', next: '', confirm: '', saving: false });
 
   useEffect(() => { setSelectedSlug((p) => (tenants.some((tn) => tn.slug === p) ? p : activeTenant || 'default')); }, [activeTenant, tenants]);
@@ -65,7 +59,6 @@ export function AuthManagePage({
   const selectedTenantObj = useMemo(() => tenants.find((tn) => tn.slug === selectedSlug) || tenants.find((tn) => tn.slug === activeTenant) || tenants[0] || null, [tenants, selectedSlug, activeTenant]);
   const canManageTenant = isAdmin || selectedTenantObj?.member_role === 'admin';
   const keyTargetRole = isAdmin ? 'admin' : tenants.find((tn) => tn.slug === kf.tenant)?.member_role || 'caller';
-  const assignableUsers = useMemo(() => users.filter((u) => u.role !== 'admin'), [users]);
 
   useEffect(() => {
     if (keyTargetRole === 'caller' && kf.scope !== 'invoke') setKF((p) => ({ ...p, scope: 'invoke' }));
@@ -74,9 +67,17 @@ export function AuthManagePage({
 
   const loadMembers = useCallback(async () => {
     if (!selectedSlug) return;
+    const request = ++membersRequest.current;
     setLoadingMembers(true);
-    try { setMembers((await hubAPI.listTenantMembers(selectedSlug)).members ?? []); }
-    catch (err) { onNotify(t('加载租户成员失败: {err}', 'Failed to load tenant members: {err}', { err: (err as Error).message }), 'err'); } finally { setLoadingMembers(false); }
+    setMembers([]);
+    try {
+      const result = await hubAPI.listTenantMembers(selectedSlug);
+      if (request === membersRequest.current) setMembers(result.members ?? []);
+    } catch (err) {
+      if (request === membersRequest.current) onNotify(t('加载租户成员失败: {err}', 'Failed to load tenant members: {err}', { err: (err as Error).message }), 'err');
+    } finally {
+      if (request === membersRequest.current) setLoadingMembers(false);
+    }
   }, [selectedSlug, onNotify, t]);
 
   const loadKeys = useCallback(async () => {
@@ -90,7 +91,8 @@ export function AuthManagePage({
   }, [isAdmin, onNotify, t]);
 
   useEffect(() => { void loadKeys(); }, [loadKeys]);
-  useEffect(() => { if (tab === 'tenants') { void loadMembers(); if (isAdmin) void loadUsers(); } else if (tab === 'users' && isAdmin) void loadUsers(); }, [tab, isAdmin, loadMembers, loadUsers]);
+  useEffect(() => { if (tab === 'tenants') void loadMembers(); }, [tab, loadMembers]);
+  useEffect(() => { if (tab === 'tenants' || tab === 'users') void loadUsers(); }, [tab, loadUsers]);
 
   const runConfirm = useCallback(async (opts: Parameters<typeof confirm>[0], fn: () => Promise<unknown>, okMsg: string, after?: () => void) => {
     if (!(await confirm(opts))) return;
@@ -105,14 +107,6 @@ export function AuthManagePage({
       const c = await hubAPI.createTenant({ slug, name: tf.name.trim() || slug, description: tf.desc.trim() });
       setTF({ slug: '', name: '', desc: '', saving: false }); onNotify(t('已创建租户空间「{name}」({slug})', 'Created tenant "{name}" ({slug})', { name: c.name, slug: c.slug }), 'ok'); onRefreshTenants(); setSelectedSlug(c.slug);
     } catch (err) { onNotify(t('创建租户失败: {err}', 'Failed to create tenant: {err}', { err: (err as Error).message }), 'err'); setTF((p) => ({ ...p, saving: false })); }
-  };
-  const handleAddMember = async () => {
-    if (!selectedSlug || !mf.username.trim()) return onNotify(t('请选择或输入用户名', 'Please select or enter a username'), 'err');
-    setMF((p) => ({ ...p, saving: true }));
-    try {
-      await hubAPI.upsertTenantMember(selectedSlug, { username: mf.username.trim(), role: mf.role });
-      setMF((p) => ({ ...p, username: '', saving: false })); onNotify(t('租户成员已更新', 'Tenant member updated'), 'ok'); void loadMembers(); onRefreshTenants();
-    } catch (err) { onNotify(t('添加成员失败: {err}', 'Failed to add member: {err}', { err: (err as Error).message }), 'err'); setMF((p) => ({ ...p, saving: false })); }
   };
   const handleCreateKey = async () => {
     if (!kf.name.trim()) return onNotify(t('请填写 API Key 名称', 'Please enter an API Key name'), 'err');
@@ -130,14 +124,6 @@ export function AuthManagePage({
       setKF((p) => ({ ...p, name: '', agents: [], customAgents: '', allAgents: true, saving: false }));
       onNotify(t('API Key「{name}」已签发，请立即复制保存', 'API Key "{name}" created — copy and save it now', { name: res.key.name }), 'ok'); void loadKeys();
     } catch (err) { onNotify(t('签发失败: {err}', 'Failed to issue key: {err}', { err: (err as Error).message }), 'err'); setKF((p) => ({ ...p, saving: false })); }
-  };
-  const handleCreateUser = async () => {
-    if (!uf.username.trim() || !uf.password) return onNotify(t('请填写用户名和初始密码', 'Please enter username and initial password'), 'err');
-    setUF((p) => ({ ...p, saving: true }));
-    try {
-      const c = await hubAPI.createUser({ username: uf.username.trim(), display_name: uf.display.trim() || uf.username.trim(), password: uf.password, role: uf.role });
-      setUF({ username: '', display: '', password: '', role: 'member', saving: false }); setShowCreatePwd(false); onNotify(t('已创建用户 {username}，并自动加入默认空间', 'Created user {username} and added to default tenant', { username: c.username }), 'ok'); void loadUsers(); onRefreshTenants();
-    } catch (err) { onNotify(t('创建用户失败: {err}', 'Failed to create user: {err}', { err: (err as Error).message }), 'err'); setUF((p) => ({ ...p, saving: false })); }
   };
   const handleResetPwd = async () => {
     if (!resetTarget || resetPwd.length < 6) return onNotify(t('新密码长度至少 6 位', 'New password must be at least 6 characters'), 'err');
@@ -179,6 +165,7 @@ export function AuthManagePage({
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: u } }) => (
         <div className="flex items-center gap-1.5">
+          {u.role !== 'admin' && <Btn size="xs" variant="soft" onClick={() => setAccessTarget({ mode: 'existing', tenant: activeTenant, user: u })}><Building2 size={13} />{t('绑定租户', 'Assign tenant')}</Btn>}
           <Btn size="xs" onClick={() => { setResetTarget(u); setResetPwd(''); }}>{t('重置密码', 'Reset Password')}</Btn>
           {u.id !== currentUser.id && <>
             <Btn size="xs" onClick={async () => { try { await hubAPI.updateUser(u.id, { disabled: !u.disabled }); onNotify(u.disabled ? t('已启用 {name}', 'Enabled {name}', { name: u.username }) : t('已停用 {name}', 'Disabled {name}', { name: u.username }), 'ok'); void loadUsers(); } catch (e) { onNotify(t('操作失败: {err}', 'Operation failed: {err}', { err: (e as Error).message }), 'err'); } }}>{u.disabled ? t('启用', 'Enable') : t('停用', 'Disable')}</Btn>
@@ -187,7 +174,7 @@ export function AuthManagePage({
         </div>
       ),
     },
-  ], [currentUser.id, loadUsers, onNotify, runConfirm, lang, t]);
+  ], [currentUser.id, activeTenant, loadUsers, onNotify, runConfirm, lang, t]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -198,9 +185,8 @@ export function AuthManagePage({
         </div>
         <Tabs variant="underline" value={tab} onChange={setTab} items={[
           { id: 'tenants', label: t('租户空间', 'Tenants'), badge: tenants.length, icon: Building2 },
-          { id: 'keys', label: 'API Key', badge: keys.length, icon: KeyRound },
-          { id: 'webhooks', label: t('回调通知', 'Webhooks'), badge: webhookCount, icon: Bell },
           ...(isAdmin ? [{ id: 'users' as const, label: t('用户管理', 'Users'), badge: users.length || undefined, icon: Users }] : []),
+          { id: 'keys', label: 'API Key', badge: keys.length, icon: KeyRound },
           { id: 'password', label: t('修改密码', 'Password'), icon: Lock },
         ]} />
       </header>
@@ -243,42 +229,15 @@ export function AuthManagePage({
               </div>
 
               <div className={`${CLS.card} p-5`}>
-                <div className="mb-4"><h3 className="text-sm font-semibold">{t('空间成员 · {name}', 'Members · {name}', { name: selectedTenantObj?.name || selectedSlug })}</h3><div className="mt-0.5 text-[11px] text-slate-500">{t('空间管理员可管理成员和密钥；开发者可创建/修改 Agent、工作区与网关；调用者仅可调试与调用。', 'Tenant Admins manage members and keys; Developers manage Agents, workspaces, and gateways; Callers can only debug and invoke.')}</div></div>
-                {canManageTenant && (
-                  <div className={`${CLS.subcard} mb-4 grid grid-cols-1 gap-2.5 p-3 md:grid-cols-[1.5fr_1fr_auto] md:items-end`}>
-                    <Field label={t('添加 / 更新成员', 'Add / Update Member')}>
-                      {isAdmin && users.length > 0 ? (
-                        <Select
-                          value={mf.username}
-                          onChange={(username) => setMF((p) => ({ ...p, username }))}
-                          searchable
-                          placeholder={assignableUsers.length > 0 ? t('选择平台用户...', 'Select a user...') : t('暂无普通用户可添加', 'No member users available')}
-                          emptyText={t('暂无可添加的普通用户', 'No regular users available')}
-                          options={assignableUsers.map((u) => ({
-                            value: u.username,
-                            label: `${u.display_name || u.username} (${u.username})`,
-                            searchText: `${u.display_name || ''} ${u.username}`,
-                          }))}
-                        />
-                      ) : (
-                        <input value={mf.username} onChange={(e) => setMF((p) => ({ ...p, username: e.target.value }))} placeholder={t('输入用户名', 'Enter username')} className={`${CLS.input} font-mono`} />
-                      )}
-                    </Field>
-                    <Field label={t('空间角色', 'Tenant Role')}>
-                      <Select
-                        value={mf.role}
-                        onChange={(role) => setMF((p) => ({ ...p, role }))}
-                        searchable={false}
-                        options={[
-                          { value: 'developer', label: t('开发者', 'Developer') },
-                          { value: 'caller', label: t('仅调用者', 'Caller Only') },
-                          { value: 'admin', label: t('空间管理员', 'Tenant Admin') },
-                        ]}
-                      />
-                    </Field>
-                    <Btn variant="primary" disabled={mf.saving} onClick={() => void handleAddMember()}><UserPlus className="h-3.5 w-3.5" /> {mf.saving ? t('保存中...', 'Saving...') : t('添加成员', 'Add Member')}</Btn>
-                  </div>
-                )}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-zinc-800">
+                  <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                    <Users className="h-4 w-4 text-blue-500" />
+                    {t('空间成员 · {name}', 'Members · {name}', { name: selectedTenantObj?.name || selectedSlug })}
+                  </h3>
+                  {canManageTenant && <Btn variant="primary" onClick={() => setAccessTarget({ mode: 'existing', tenant: selectedSlug })}>
+                    <UserPlus size={15} />{t('添加成员', 'Add member')}
+                  </Btn>}
+                </div>
                 {loadingMembers ? <Spinner label={t('加载成员中...', 'Loading members...')} className="py-10" /> : !members.length ? <div className="py-10 text-center text-xs text-slate-400">{t('暂无成员', 'No members yet')}</div> : (
                   <div className="divide-y divide-slate-100 dark:divide-zinc-800">
                     {members.map((m) => {
@@ -399,34 +358,13 @@ export function AuthManagePage({
 
         {tab === 'users' && isAdmin && (
           <div className="space-y-6">
-            <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); void handleCreateUser(); }} className={`${CLS.card} p-5`}>
-              <h3 className="mb-3 text-sm font-semibold">{t('创建新用户', 'Create User')}</h3>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-5 md:items-end">
-                <Field label={t('用户名', 'Username')}><input name="new-user-account" autoComplete="off" value={uf.username} onChange={(e) => setUF((p) => ({ ...p, username: e.target.value }))} placeholder={t('zhangsan', 'alice')} className={`${CLS.input} font-mono`} /></Field>
-                <Field label={t('显示名', 'Display Name')}><input name="new-user-display" autoComplete="off" value={uf.display} onChange={(e) => setUF((p) => ({ ...p, display: e.target.value }))} placeholder={t('张三', 'Alice')} className={CLS.input} /></Field>
-                <Field label={t('初始密码', 'Initial Password')}>
-                  <div className="relative">
-                    <input name="new-user-initial-password" type={showCreatePwd ? 'text' : 'password'} autoComplete="new-password" value={uf.password} onChange={(e) => setUF((p) => ({ ...p, password: e.target.value }))} placeholder={t('至少 6 位', 'Min 6 characters')} className={`${CLS.input} pr-8`} />
-                    <button type="button" tabIndex={-1} onClick={() => setShowCreatePwd((v) => !v)} aria-label={showCreatePwd ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')} className="absolute top-1/2 right-1.5 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200">
-                      {showCreatePwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                </Field>
-                <Field label={t('平台角色', 'Platform Role')}>
-                  <Select
-                    value={uf.role}
-                    onChange={(role) => setUF((p) => ({ ...p, role }))}
-                    searchable={false}
-                    options={[
-                      { value: 'member', label: t('普通用户', 'Member') },
-                      { value: 'admin', label: t('平台管理员', 'Platform Admin') },
-                    ]}
-                  />
-                </Field>
-                <Btn type="submit" variant="primary" disabled={uf.saving}><Plus className="h-3.5 w-3.5" /> {uf.saving ? t('创建中...', 'Creating...') : t('创建用户', 'Create User')}</Btn>
-              </div>
-            </form>
-            <DataTable data={users} columns={userCols} emptyText={t('暂无用户', 'No users yet')} />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SearchInput value={userQuery} onChange={setUserQuery} placeholder={t('搜索用户名或显示名', 'Search by username or display name')} className="w-72 max-w-full" />
+              <Btn variant="primary" onClick={() => setAccessTarget({ mode: 'new', tenant: activeTenant })}>
+                <UserPlus size={15} />{t('添加用户', 'Add user')}
+              </Btn>
+            </div>
+            <DataTable data={users} columns={userCols} globalFilter={userQuery} emptyText={t('暂无用户', 'No users yet')} />
             <Modal open={Boolean(resetTarget)} size="md" title={t('重置密码 · {user}', 'Reset Password · {user}', { user: resetTarget?.username || '' })} onClose={() => { setResetTarget(null); setResetPwd(''); setShowResetPwd(false); }} footer={<><Btn onClick={() => { setResetTarget(null); setResetPwd(''); setShowResetPwd(false); }}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" onClick={() => void handleResetPwd()}>{t('确认重置', 'Reset Password')}</Btn></>}>
               <Field label={t('新密码', 'New Password')}>
                 <div className="relative">
@@ -440,8 +378,20 @@ export function AuthManagePage({
           </div>
         )}
 
-        {tab === 'webhooks' && (
-          <WebhooksTab key={activeTenant} tasks={tasks} canManage={canManageWebhooks} onNotify={onNotify} onCountChange={setWebhookCount} />
+        {accessTarget && (
+          <UserAccessModal target={accessTarget} tenants={tenants} users={users} isAdmin={isAdmin}
+            onClose={() => setAccessTarget(null)}
+            onSaved={(message, slug) => {
+              setAccessTarget(null);
+              onNotify(message, 'ok');
+              onRefreshTenants();
+              void loadUsers();
+              if (slug && tab === 'tenants') {
+                if (selectedSlug === slug) void loadMembers();
+                else setSelectedSlug(slug);
+              }
+            }}
+          />
         )}
 
         {tab === 'password' && (

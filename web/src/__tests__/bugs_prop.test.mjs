@@ -131,11 +131,23 @@ test('Sidebar links round-trip through shared page tabs and old bookmarks', asyn
   for (const [item, view, tab] of [
     ['workspaces', 'storage', 'workspaces'], ['artifacts', 'storage', 'artifacts'],
     ['runtimes', 'platform', 'runtimes'], ['env-profiles', 'platform', 'env-profiles'],
-    ['resources', 'observability', 'resources'],
   ]) {
     assert.deepEqual(nav.normalizeNavView(item), { view, tab });
     const params = new URLSearchParams(nav.buildAppURLSearch({ view, tab }));
     assert.equal(nav.sidebarItemFor(params.get('view'), params.get('tab')), item);
+  }
+  for (const [old, view] of [['observability', 'resources'], ['auth', 'webhooks']]) {
+    const before = globalThis.window;
+    try {
+      globalThis.window = { location: { search: `?view=${old}&tab=${view}&tenant=design` } };
+      const route = nav.readAppURLState('hub', null);
+      assert.equal(route.view, view);
+      assert.equal(nav.buildAppURLSearch(route), `?view=${view}&tenant=design`);
+      assert.deepEqual(nav.normalizeNavView(view), { view });
+    } finally {
+      if (before === undefined) delete globalThis.window;
+      else globalThis.window = before;
+    }
   }
   assert.equal(nav.sidebarItemFor('agent-detail'), 'hub');
   assert.equal(nav.sidebarItemFor('platform', 'gw'), 'platform');

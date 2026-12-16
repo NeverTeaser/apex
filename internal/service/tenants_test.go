@@ -101,3 +101,34 @@ func TestTenantMembersHideAndProtectPlatformAdmins(t *testing.T) {
 		t.Fatalf("expected regular member charlie in default tenant members, got %+v", defMembers)
 	}
 }
+
+func TestCreateUserInitialMembership(t *testing.T) {
+	meta := testutil.NewMemMeta()
+	svc := service.NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, service.NewSessionHub(), nil, "").WithMetadataStore(meta)
+	meta.Tenants["design"] = domain.Tenant{ID: "design", Slug: "design"}
+	ctx := domain.WithAuthPrincipal(t.Context(), domain.AuthPrincipal{AuthType: "session", User: domain.User{Role: "admin"}})
+	req := domain.CreateUserRequest{Username: "designer", Password: "test-password", TenantID: "design", TenantRole: "caller"}
+	memberCtx := domain.WithAuthPrincipal(t.Context(), domain.AuthPrincipal{AuthType: "session", User: domain.User{Role: "member"}})
+	if _, err := svc.CreateUser(memberCtx, req); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("non-admin create: %v", err)
+	}
+	for _, bad := range []domain.CreateUserRequest{
+		{TenantID: "missing"}, {TenantID: "design", TenantRole: "unknown"}, {Role: "admin", TenantID: "design"}, {TenantRole: "admin"},
+	} {
+		bad.Username, bad.Password = req.Username, req.Password
+		if _, err := svc.CreateUser(ctx, bad); err == nil {
+			t.Fatal("invalid assignment accepted")
+		}
+		if u, _ := meta.GetUserByUsername(ctx, req.Username); u != nil {
+			t.Fatal("failed assignment left a user")
+		}
+	}
+	u, err := svc.CreateUser(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenants, err := meta.ListUserTenants(ctx, u.ID)
+	if err != nil || len(tenants) != 1 || tenants[0].ID != "design" || tenants[0].MemberRole != "caller" {
+		t.Fatalf("unexpected access: %+v, %v", tenants, err)
+	}
+}

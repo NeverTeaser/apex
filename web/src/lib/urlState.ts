@@ -1,10 +1,10 @@
 export type NavView =
   | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'collab' | 'storage'
-  | 'debug' | 'observability' | 'platform' | 'apidocs' | 'sdk' | 'auth';
+  | 'debug' | 'resources' | 'webhooks' | 'observability' | 'platform' | 'apidocs' | 'sdk' | 'auth';
 
 export const VALID_VIEWS: ReadonlySet<NavView> = new Set([
   'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'collab', 'storage',
-  'debug', 'observability', 'platform', 'apidocs', 'sdk', 'auth',
+  'debug', 'resources', 'webhooks', 'observability', 'platform', 'apidocs', 'sdk', 'auth',
 ]);
 
 const TAB_LINKS = {
@@ -12,7 +12,6 @@ const TAB_LINKS = {
   artifacts: { view: 'storage', tab: 'artifacts' },
   runtimes: { view: 'platform', tab: 'runtimes' },
   'env-profiles': { view: 'platform', tab: 'env-profiles' },
-  resources: { view: 'observability', tab: 'resources' },
 } as const;
 
 type TabLink = keyof typeof TAB_LINKS;
@@ -22,7 +21,6 @@ export function sidebarItemFor(view: NavView, tab?: string): SidebarItem {
   if (view === 'agent-detail') return 'hub';
   if (view === 'storage') return tab === 'artifacts' ? 'artifacts' : 'workspaces';
   if (view === 'platform' && (tab === 'runtimes' || tab === 'env-profiles')) return tab;
-  if (view === 'observability' && tab === 'resources') return 'resources';
   return view;
 }
 
@@ -52,6 +50,8 @@ export function readAppURLState(fallbackView: NavView, fallbackTask: string | nu
   const mapped = normalizeNavView(rawView);
   let view: NavView = mapped ? mapped.view : fallbackView;
   const tab = sp.get('tab')?.trim() || mapped?.tab || undefined;
+  if (view === 'observability' && tab === 'resources') view = 'resources';
+  if (view === 'auth' && tab === 'webhooks') view = 'webhooks';
   if (view === 'agent-detail' && !task) {
     view = 'hub';
   }

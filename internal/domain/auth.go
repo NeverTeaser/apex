@@ -41,7 +41,9 @@ type CreateUserRequest struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Password    string `json:"password"`
-	Role        string `json:"role"`
+	Role        string `json:"role" doc:"平台角色 member 或 admin"`
+	TenantID    string `json:"tenant_id,omitempty" doc:"普通用户首次加入的租户，省略时加入 default"`
+	TenantRole  string `json:"tenant_role,omitempty" doc:"租户角色 caller、developer 或 admin，默认 developer"`
 }
 type UpdateUserRequest struct {
 	DisplayName *string `json:"display_name,omitempty"`

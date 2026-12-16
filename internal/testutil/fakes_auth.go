@@ -18,8 +18,15 @@ func (m *MemMeta) TouchAPIKeyLastUsed(cx, string) error              { return ni
 func (m *MemMeta) ListUsers(cx) ([]domain.User, error)               { return gList(&m.Mu, m.Users, nil) }
 func (m *MemMeta) GetUserByID(_ cx, id string) (*domain.User, error) { return gGet(&m.Mu, m.Users, id) }
 func (m *MemMeta) CreateUser(_ cx, u domain.User) error              { return gPut(&m.Mu, m.Users, u.ID, u) }
-func (m *MemMeta) UpdateUser(_ cx, u domain.User) error              { return gPut(&m.Mu, m.Users, u.ID, u) }
-func (m *MemMeta) DeleteUser(_ cx, id string) (bool, error)          { return gDel(&m.Mu, m.Users, id) }
+func (m *MemMeta) CreateUserWithMembership(_ cx, u domain.User, tid, role string) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	m.Users[u.ID] = u
+	m.Members[tid+":"+u.ID] = domain.TenantMember{TenantID: tid, UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, UserRole: u.Role, Role: role, CreatedAt: u.CreatedAt}
+	return nil
+}
+func (m *MemMeta) UpdateUser(_ cx, u domain.User) error     { return gPut(&m.Mu, m.Users, u.ID, u) }
+func (m *MemMeta) DeleteUser(_ cx, id string) (bool, error) { return gDel(&m.Mu, m.Users, id) }
 func (m *MemMeta) GetUserByUsername(_ cx, un string) (*domain.User, error) {
 	return gFind(&m.Mu, m.Users, func(u domain.User) bool { return strings.EqualFold(u.Username, un) })
 }
@@ -90,6 +97,7 @@ func (m *MemMeta) ListUserTenants(_ cx, uid string) ([]domain.Tenant, error) {
 	var out []domain.Tenant
 	for _, mb := range m.Members {
 		if t, ok := m.Tenants[mb.TenantID]; mb.UserID == uid && ok {
+			t.MemberRole = mb.Role
 			out = append(out, t)
 		}
 	}

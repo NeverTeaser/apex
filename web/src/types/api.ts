@@ -140,6 +140,11 @@ export interface TeamRunResponse {
   board: TeamBoardMessage[];
 }
 export interface User { id: string; username: string; display_name: string; role: 'admin' | 'member' | string; disabled: boolean; created_at?: string; updated_at?: string }
+export type TenantRole = 'admin' | 'developer' | 'caller';
+export type CreateUserRequest = {
+  username: string; display_name: string; password: string; role: 'member' | 'admin';
+  tenant_id?: string; tenant_role?: TenantRole;
+}
 export interface Tenant {
   id: string; slug: string; name: string; description?: string; is_default: boolean;
   created_by?: string; member_role?: 'admin' | 'developer' | 'caller' | string; member_count?: number; created_at?: string; updated_at?: string;

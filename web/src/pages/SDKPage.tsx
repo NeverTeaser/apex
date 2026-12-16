@@ -1,6 +1,7 @@
+import { DocsCode } from '../components/DocsCode';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ExternalLink, Package } from 'lucide-react';
-import { Badge, CLS, CodeBox, Select, Tabs } from '../components/ui';
+import { Badge, CLS, Select, Tabs } from '../components/ui';
 import { APP_BASE, APP_HOME, FULL_RPC_BASE, getActiveTenant } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { buildSDKCards } from '../lib/snippets';
@@ -89,7 +90,7 @@ export function SDKPage({
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {sdk.cards.map((c) => <CodeBox key={c.title} title={c.title} code={c.code} onCopy={onCopy} />)}
+        {sdk.cards.map((c) => <DocsCode key={c.title} title={c.title} code={c.code} onCopy={onCopy} />)}
       </div>
 
       <div className={`${CLS.card} overflow-hidden`}>
@@ -123,7 +124,7 @@ export function SDKPage({
   );
 
   if (embedded) {
-    return <div className="flex-1 overflow-y-auto px-7 py-6">{body}</div>;
+    return <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">{body}</div>;
   }
 
   return (
@@ -162,7 +163,7 @@ export function SDKPage({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-7 py-6">{body}</div>
+      <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">{body}</div>
     </div>
   );
 }

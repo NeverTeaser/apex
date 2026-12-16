@@ -93,8 +93,8 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "user.create", Group: "user", Scope: "manage",
-		SummaryZH: "创建用户", SummaryEN: "Create a user",
-		Example: map[string]any{"username": "alice", "display_name": "Alice", "role": "user", "password": "strong-password"},
+		SummaryZH: "创建用户并为普通用户绑定租户", SummaryEN: "Create a user and assign an initial tenant to members",
+		Example: map[string]any{"username": "alice", "display_name": "Alice", "role": "member", "password": "strong-password", "tenant_id": "default", "tenant_role": "developer"},
 	}, func(ctx context.Context, _ string, req rpcUserCreateReq) (domain.User, error) {
 		return svc.CreateUser(ctx, req.CreateUserRequest)
 	})

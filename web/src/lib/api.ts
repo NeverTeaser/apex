@@ -148,7 +148,7 @@ export const hubAPI = {
   changePassword: (old_password: string, new_password: string) => rpcCall<{ updated: boolean }>('auth.changePassword', { old_password, new_password }),
 
   listUsers: () => rpcCall<{ users: T.User[] }>('user.list'),
-  createUser: (p: { username: string; display_name: string; password: string; role: string }) => rpcCall<T.User>('user.create', p),
+  createUser: (p: T.CreateUserRequest) => rpcCall<T.User>('user.create', p),
   updateUser: (id: string, p: { display_name?: string; role?: string; disabled?: boolean; password?: string }) => rpcCall<T.User>('user.update', { id, ...p }),
   deleteUser: (id: string) => rpcCall<{ deleted: boolean }>('user.delete', { id }),
 

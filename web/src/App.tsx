@@ -19,9 +19,11 @@ import { MemoriesPage } from './pages/MemoriesPage';
 import { LoginPage } from './pages/LoginPage';
 import { ObservabilityPage, type ObservabilityPageTab } from './pages/ObservabilityPage';
 import { PlatformConfigPage, type PlatformTab } from './pages/PlatformConfigPage';
+import { SystemResourcesPage } from './pages/SystemResourcesPage';
 import { SDKPage } from './pages/SDKPage';
 import { SessionsPage, type SessionScope } from './pages/SessionsPage';
 import { StoragePage, type StorageTab } from './pages/StoragePage';
+import { WebhooksPage } from './pages/WebhooksPage';
 import type { AXGateway, AXTask, AXWorkspace, AgentTeam, ArtifactInfo, SystemInfo, Tenant, User } from './types/api';
 
 interface Toast { id: number; msg: string; kind?: 'ok' | 'err' }
@@ -33,7 +35,7 @@ const SELECTED_TASK_KEY = 'apex_selected_task';
 
 const DOC_SECTIONS = new Set<DocSection>(['rpc', 'a2a', 'sdk', 'protocols', 'spec', 'openapi']);
 const PLATFORM_TABS = new Set<PlatformTab>(['models', 'gw', 'runtimes', 'env-profiles']);
-const OBS_TABS = new Set<ObservabilityPageTab>(['overview', 'lifecycle', 'traces', 'resources']);
+const OBS_TABS = new Set<ObservabilityPageTab>(['overview', 'lifecycle', 'traces']);
 
 function readInitialURLState() {
   const savedTask = localStorage.getItem(SELECTED_TASK_KEY);
@@ -339,9 +341,8 @@ export function App() {
         setPlatformTab(item === 'platform' ? 'models' : item);
         return setView('platform');
       case 'observability':
-      case 'resources':
-        setObsTab(item === 'resources' ? 'resources' : 'overview');
-        return setView('observability');
+        setObsTab('overview');
+        break;
     }
     setView(item);
   }, []);
@@ -364,8 +365,12 @@ export function App() {
   const isAdmin = currentUser?.role === 'admin';
   const tenantRole = tenants.find((t) => t.slug === activeTenant)?.member_role;
   useEffect(() => {
-    if (view === 'observability' && obsTab === 'resources' && currentUser && !isAdmin) setObsTab('overview');
-  }, [view, obsTab, currentUser, isAdmin]);
+    if (view === 'resources' && currentUser && !isAdmin) {
+      skipPushRef.current = true;
+      setObsTab('overview');
+      setView('observability');
+    }
+  }, [view, currentUser, isAdmin]);
 
   if (!authReady) {
     return <div className="grid h-screen w-screen place-items-center bg-slate-100 text-xs text-slate-500 dark:bg-zinc-950 dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
@@ -407,18 +412,20 @@ export function App() {
               onOpenAgent={openAgent} onCopy={copyText} onNotify={notify}
             />
           )}
+          {view === 'webhooks' && (
+            <WebhooksPage key={activeTenant} tasks={tasks} canManage={isAdmin || tenantRole === 'admin' || tenantRole === 'developer'} onNotify={notify} />
+          )}
+          {view === 'resources' && isAdmin && (
+            <SystemResourcesPage key={activeTenant} activeTenant={activeTenant} sysInfo={sysInfo} onOpenAgent={openAgent} onRefreshAll={refreshAll} onNotify={notify} />
+          )}
           {view === 'observability' && (
             <ObservabilityPage
               key={activeTenant}
               tab={obsTab}
               onTabChange={setObsTab}
-              isAdmin={isAdmin}
-              activeTenant={activeTenant}
-              sysInfo={sysInfo}
               onOpenAgent={openAgent}
               onOpenSessions={(task, sessionID) => openSessions({ task, sessionID })}
               onOpenApplication={(agentID) => openSessions({ agentID })}
-              onRefreshAll={refreshAll}
               onCopy={copyText}
               onNotify={notify}
             />
@@ -482,7 +489,7 @@ export function App() {
             />
           )}
           {view === 'sdk' && standaloneSDK && <SDKPage tasks={tasks} standalone brandName={effectiveBrand} onCopy={copyText} />}
-          {view === 'auth' && <AuthManagePage currentUser={currentUser} tenants={tenants} activeTenant={activeTenant} tenantRole={tenantRole} tasks={tasks} onSelectTenant={handleSelectTenant} onRefreshTenants={refreshAll} onCopy={copyText} onNotify={notify} />}
+          {view === 'auth' && <AuthManagePage currentUser={currentUser} tenants={tenants} activeTenant={activeTenant} tasks={tasks} onSelectTenant={handleSelectTenant} onRefreshTenants={refreshAll} onCopy={copyText} onNotify={notify} />}
         </main>
       </div>
 

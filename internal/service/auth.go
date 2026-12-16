@@ -171,23 +171,55 @@ func (s *HubService) CreateUser(ctx context.Context, req domain.CreateUserReques
 	username, role := strings.TrimSpace(req.Username), strings.ToLower(defaultStr(req.Role, "member"))
 	if err := firstErr(s.requireAdminMeta(ctx, ""), invalidIf(!usernameRegexp.MatchString(username), "用户名仅允许字母、数字、点、下划线和连字符（2-40位）"), invalidIf(len(req.Password) < 6, "密码长度至少为 6 位"), invalidIf(role != "admin" && role != "member", "角色仅支持 admin 或 member")); err != nil {
 		return domain.User{}, err
-	} else if existing, _ := s.meta.GetUserByUsername(ctx, username); existing != nil {
-		return domain.User{}, errInvalid("用户名 %q 已存在", username)
-	} else if hash, err := hashPassword(req.Password); err != nil {
-		return domain.User{}, err
-	} else {
-		idHex, _ := randomHexBytes(8)
-		now := time.Now().UTC()
-		u := domain.User{ID: "usr-" + idHex, Username: username, DisplayName: defaultStr(req.DisplayName, username), Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now}
-		if err := s.meta.CreateUser(ctx, u); err != nil {
-			return domain.User{}, errUp(err)
-		}
-		if u.Role != "admin" {
-			_ = s.meta.UpsertTenantMember(ctx, "default", u.ID, "developer")
-		}
-		s.RecordAudit(ctx, "", "user.create", "user", u.ID, "ok", map[string]any{"username": u.Username, "role": u.Role})
-		return u, nil
 	}
+	var tenant *domain.Tenant
+	var tenantRole string
+	var err error
+	if role == "admin" {
+		if req.TenantID != "" || req.TenantRole != "" {
+			return domain.User{}, errInvalid("平台管理员无需绑定租户")
+		}
+	} else {
+		if strings.TrimSpace(req.TenantID) == "" && req.TenantRole != "" {
+			return domain.User{}, errInvalid("指定租户角色时必须指定租户")
+		}
+		tenantRole, err = normalizeTenantRole(defaultStr(req.TenantRole, "developer"))
+		if err != nil {
+			return domain.User{}, err
+		}
+		tenant, err = s.lookupTenantWithAccess(ctx, defaultStr(req.TenantID, "default"), "admin")
+		if err != nil {
+			return domain.User{}, err
+		}
+	}
+	if existing, lookupErr := s.meta.GetUserByUsername(ctx, username); lookupErr != nil {
+		return domain.User{}, errUp(lookupErr)
+	} else if existing != nil {
+		return domain.User{}, errInvalid("用户名 %q 已存在", username)
+	}
+	hash, err := hashPassword(req.Password)
+	if err != nil {
+		return domain.User{}, err
+	}
+	idHex, err := randomHexBytes(8)
+	if err != nil {
+		return domain.User{}, errUp(err)
+	}
+	now := time.Now().UTC()
+	u := domain.User{ID: "usr-" + idHex, Username: username, DisplayName: defaultStr(req.DisplayName, username), Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now}
+	if tenant == nil {
+		err = s.meta.CreateUser(ctx, u)
+	} else {
+		err = s.meta.CreateUserWithMembership(ctx, u, tenant.ID, tenantRole)
+	}
+	if err != nil {
+		return domain.User{}, errUp(err)
+	}
+	s.RecordAudit(ctx, "", "user.create", "user", u.ID, "ok", map[string]any{"username": u.Username, "role": u.Role})
+	if tenant != nil {
+		s.RecordAudit(ctx, tenant.Slug, "tenant.member.upsert", "tenant_member", u.ID, "ok", map[string]any{"username": u.Username, "role": tenantRole})
+	}
+	return u, nil
 }
 func (s *HubService) UpdateUser(ctx context.Context, actorID, targetID string, req domain.UpdateUserRequest) (domain.User, error) {
 	if err := s.requireAdminMeta(ctx, ""); err != nil {

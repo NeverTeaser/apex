@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Blocks, Box, Brain, Check, ChevronDown, ChevronsUpDown, Cpu, ExternalLink, FileCode2, FolderGit2, KeyRound,
+  Activity, Bell, Blocks, Box, Brain, Check, ChevronDown, ChevronsUpDown, Cpu, ExternalLink, FileCode2, FolderGit2, KeyRound,
   Languages, Layers, LayoutGrid, LogOut, MessagesSquare, Moon, Network,
   Puzzle, Server, SlidersHorizontal, Sun, Terminal,
 } from 'lucide-react';
@@ -148,6 +148,7 @@ export function Sidebar({
       id: 'management', title: t('观测与管理', 'Monitoring & Admin'),
       items: [
         { id: 'observability', label: t('运行观测', 'Observability'), icon: Activity },
+        { id: 'webhooks', label: t('回调通知', 'Webhooks'), icon: Bell },
         ...(currentUser?.role === 'admin' ? [{ id: 'resources' as const, label: t('系统资源', 'System Resources'), icon: Server }] : []),
         { id: 'auth', label: t('租户与密钥', 'Tenants & Keys'), icon: KeyRound },
       ],
@@ -229,7 +230,7 @@ export function Sidebar({
         <div
           ref={navScrollRef}
           onScroll={handleNavScroll}
-          className="sidebar-scroll -mr-2.5 -ml-1 h-full space-y-2 overflow-y-auto py-0.5 pr-1.5 pl-1"
+          className="sidebar-scroll -mr-2.5 -ml-1 h-full space-y-2 overflow-y-auto [@media(max-height:790px)]:space-y-1 py-0.5 pr-1.5 pl-1"
         >
           {navGroups.map((group) => {
             const folded = collapsed.includes(group.id);
@@ -249,7 +250,7 @@ export function Sidebar({
                   {group.title}
                   <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${folded ? '-rotate-90' : ''}`} />
                 </button>
-                <nav id={`sidebar-${group.id}`} aria-label={group.title} hidden={folded} className="space-y-0.5">
+                <nav id={`sidebar-${group.id}`} aria-label={group.title} hidden={folded} className="space-y-0.5 [@media(max-height:790px)]:space-y-0">
                   {group.items.map(({ id, label, icon: Icon }) => {
                     const active = activeItem === id;
                     return (

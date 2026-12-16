@@ -1,6 +1,7 @@
+import { DocsCode } from '../components/DocsCode';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Copy, ExternalLink } from 'lucide-react';
-import { Badge, Btn, CLS, CodeBox, Modal, SearchInput, Tabs } from '../components/ui';
+import { Badge, Btn, CLS, Modal, SearchInput, Tabs } from '../components/ui';
 import { useI18n } from '../lib/i18n';
 import { buildAgentSnippet, type CodeLang } from '../lib/snippets';
 
@@ -221,8 +222,8 @@ export function A2ADocsSection({
   ] as const, [t]);
 
   return (
-    <div className="flex-1 overflow-x-hidden overflow-y-auto px-7 py-6">
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,0.78fr)]">
+    <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
         <div className="min-w-0 space-y-4">
           <div className={`${CLS.card} divide-y divide-slate-100 overflow-hidden dark:divide-zinc-800/80`}>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
@@ -260,7 +261,7 @@ export function A2ADocsSection({
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+              <div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
                 {t('A2A v1.0 方法参考', 'A2A v1.0 Methods')}
               </div>
               <SearchInput value={query} onChange={setQuery} placeholder={t('搜索 A2A 方法...', 'Filter A2A methods...')} className="w-56" />
@@ -337,10 +338,10 @@ export function A2ADocsSection({
 
         <div className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">{t('A2A 快速接入示例', 'A2A Quickstart')}</h2>
+            <h2 className="text-sm font-semibold text-slate-800 dark:text-zinc-100">{t('A2A 快速接入示例', 'A2A Quickstart')}</h2>
             <Tabs value={lang} onChange={onLangChange} items={[{ id: 'curl', label: 'cURL' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
           </div>
-          <CodeBox code={quickstart} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />
+          <DocsCode code={quickstart} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />
           <div className={`${CLS.card} space-y-2 p-4 text-xs text-slate-600 dark:text-zinc-400`}>
             <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('A2A 协议约定', 'A2A Conventions')}</div>
             <div>• {t('鉴权统一使用 Authorization: Bearer <API_KEY>，响应头固定返回 A2A-Version: 1.0。', 'Authenticate with Authorization: Bearer <API_KEY>. Responses include A2A-Version: 1.0.')}</div>
@@ -398,7 +399,7 @@ export function A2ADocsSection({
                 </div>
               </div>
             )}
-            <CodeBox title="cURL" code={activeMethod.curl} lang="bash" onCopy={onCopy} />
+            <DocsCode title="cURL" code={activeMethod.curl} lang="bash" onCopy={onCopy} />
           </div>
         )}
       </Modal>

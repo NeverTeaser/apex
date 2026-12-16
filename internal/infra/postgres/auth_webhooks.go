@@ -31,6 +31,14 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*domain
 func (s *Store) CreateUser(ctx context.Context, u domain.User) error {
 	return s.exec(ctx, `INSERT INTO users (`+userCols+`) VALUES ($1,$2,$3,$4,$5,$6,NOW(),NOW())`, u.ID, u.Username, u.DisplayName, u.Role, u.PasswordHash, u.Disabled)
 }
+
+// CreateUserWithMembership inserts both rows in one atomic statement.
+func (s *Store) CreateUserWithMembership(ctx context.Context, u domain.User, tenantID, role string) error {
+	return s.exec(ctx, `WITH created AS (
+		INSERT INTO users (`+userCols+`) VALUES ($1,$2,$3,$4,$5,$6,NOW(),NOW()) RETURNING id
+	) INSERT INTO tenant_members (tenant_id,user_id,role,created_at)
+	SELECT $7,id,$8,NOW() FROM created`, u.ID, u.Username, u.DisplayName, u.Role, u.PasswordHash, u.Disabled, tenantID, role)
+}
 func (s *Store) UpdateUser(ctx context.Context, u domain.User) error {
 	return s.exec(ctx, `UPDATE users SET display_name=$2, role=$3, password_hash=$4, disabled=$5, updated_at=NOW() WHERE id=$1`, u.ID, u.DisplayName, u.Role, u.PasswordHash, u.Disabled)
 }
