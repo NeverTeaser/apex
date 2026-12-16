@@ -20,7 +20,12 @@ import (
 var (
 	defaultWebhookEvents = []string{domain.WebhookEventCompleted, domain.WebhookEventFailed, domain.WebhookEventCanceled}
 	//nolint:misspell // accept both US and UK spellings as webhook event aliases
-	webhookEventAliases        = map[string]string{"completed": domain.WebhookEventCompleted, domain.WebhookEventCompleted: domain.WebhookEventCompleted, "failed": domain.WebhookEventFailed, domain.WebhookEventFailed: domain.WebhookEventFailed, "canceled": domain.WebhookEventCanceled, "cancelled": domain.WebhookEventCanceled, domain.WebhookEventCanceled: domain.WebhookEventCanceled}
+	webhookEventAliases = map[string]string{
+		"completed": domain.WebhookEventCompleted, domain.WebhookEventCompleted: domain.WebhookEventCompleted,
+		"failed": domain.WebhookEventFailed, domain.WebhookEventFailed: domain.WebhookEventFailed,
+		"canceled": domain.WebhookEventCanceled, "cancelled": domain.WebhookEventCanceled, domain.WebhookEventCanceled: domain.WebhookEventCanceled,
+		"approval": domain.WebhookEventApprovalRequested, domain.WebhookEventApprovalRequested: domain.WebhookEventApprovalRequested,
+	}
 	safeOutboundTransport      = newSafeOutboundTransport()
 	noRedirectPolicy           = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	defaultWebhookHTTPClient   = &http.Client{Timeout: 15 * time.Second, Transport: safeOutboundTransport, CheckRedirect: noRedirectPolicy}

@@ -67,6 +67,10 @@ type WebhookPayload struct {
 	Artifacts  []protocol.ArtifactInfo `json:"artifacts,omitempty"`
 	DurationMs int64                   `json:"duration_ms,omitempty"`
 	Error      string                  `json:"error,omitempty"`
+	ApprovalID string                  `json:"approval_id,omitempty"`
+	ToolName   string                  `json:"tool_name,omitempty"`
+	ToolInput  string                  `json:"tool_input,omitempty"`
+	ExpiresAt  string                  `json:"expires_at,omitempty"`
 }
 type WebhookOutboxItem struct {
 	ID            string            `json:"id"`

@@ -38,9 +38,11 @@ func (s *HubService) recordApprovalRequest(ctx context.Context, ev protocol.Brid
 		return
 	}
 	smartAgentID := ""
+	var run *domain.AgentRun
 	if s.meta != nil && ev.ReqID != "" {
-		if run, err := s.meta.GetRun(ctx, ev.ReqID); err == nil && run != nil {
-			smartAgentID = run.SmartAgentID
+		if r, err := s.meta.GetRun(ctx, ev.ReqID); err == nil && r != nil {
+			run = r
+			smartAgentID = r.SmartAgentID
 		}
 	}
 	now := nonZeroTime(ev.Timestamp, time.Now().UTC())
@@ -57,6 +59,7 @@ func (s *HubService) recordApprovalRequest(ctx context.Context, ev protocol.Brid
 		CreatedAt:    now,
 	}
 	s.warnErr("persist tool approval request failed", as.CreateToolApproval(ctx, ap), "approval_id", ap.ID, "run_id", ap.RunID)
+	s.DispatchApprovalCallback(ap, run)
 }
 
 func (s *HubService) cancelPendingApprovalsForRun(ctx context.Context, runID, reason string) {

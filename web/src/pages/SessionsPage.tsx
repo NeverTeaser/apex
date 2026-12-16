@@ -23,7 +23,8 @@ const EMPTY_WS: AXWorkspace[] = [];
 const EMPTY_MODELS: ModelConfig[] = [];
 
 export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODELS, canManage = true, scope, onScopeChange, onOpenAgent, onApprovalsChanged, onNotify, onCopy, onPreviewArtifact }: {
-  tasks: AXTask[]; workspaces?: AXWorkspace[]; models?: ModelConfig[]; canManage?: boolean; scope: SessionScope; onScopeChange: (s: SessionScope) => void;
+  tasks: AXTask[]; workspaces?: AXWorkspace[]; models?: ModelConfig[]; canManage?: boolean;
+  scope: SessionScope; onScopeChange: (s: SessionScope) => void;
   onOpenAgent: (name: string) => void; onApprovalsChanged?: () => void; onCopy: (text: string) => void;
   onPreviewArtifact: (art: { key: string; filename: string; downloadPath: string }) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;

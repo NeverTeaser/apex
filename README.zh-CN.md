@@ -21,14 +21,14 @@
 | Agent 实例与多运行时管理 | 多 Agent 协作编排拓扑 |
 | :---: | :---: |
 | ![Agent 实例列表](docs/images/console-hub.png) | ![多 Agent 协作流](docs/images/console-collab.png) |
-| **人工审批中心与流式拦截** | **调用链路、延迟与费用观测** |
-| ![人工审批中心](docs/images/console-approvals.png) | ![可观测性与成本面板](docs/images/console-observability.png) |
+| **对话流实时人工审批** | **调用链路、延迟与费用观测** |
+| ![对话流实时审批](docs/images/console-inline-approval.png) | ![可观测性与成本面板](docs/images/console-observability.png) |
 
 ---
 
 ## 核心特性
 
-- **多运行时托管与人工审批**：内置进程内 Go `builtin-react`、通用 **ACP v1** stdio JSON-RPC 2.0、**OMP**、**Pi** 及自定义 CLI/镜像运行时。兼容 ACP 的 Coding Agent 无需修改 `agent-bridge` 即可直接托管，支持常驻热会话、休眠唤醒 `session/load`、工具级 HITL 人工审批与 MinIO 产物持久化，接入规范见 [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md)。
+- **多运行时托管与人工审批**：内置进程内 Go `builtin-react`、通用 **ACP v1** stdio JSON-RPC 2.0、**OMP**、**Pi** 及自定义 CLI/镜像运行时。兼容 ACP 的 Coding Agent 无需修改 `agent-bridge` 即可直接托管，支持常驻热会话、休眠唤醒 `session/load`、工具级 HITL 人工审批（支持调试对话流实时审批与 `approval.requested` Webhook 通知）与 MinIO 产物持久化，接入规范见 [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md)。
 - **会话记忆与 Dreaming**：支持上传或编辑 Markdown 记忆文档、版本回滚，以及从历史会话异步提炼合并记忆；在复用实例新建会话时可按需挂载记忆、环境变量模板与执行步数上限。
 - **会话工作台与可观测性**：单沙箱多 `session_id` 并发隔离，提供启动与唤醒生命周期追踪、TTFT、P50/P95 延迟、Token 与费用统计、父子 Span 瀑布图，内置 Prometheus `/metrics` 与 OTLP/HTTP 链路导出。
 - **MCP 代理、技能库与零明文出网**：统一管理 Skills 与 HTTP/SSE/stdio MCP 服务，提供工具发现、白名单过滤与服务端凭证注入；沙箱出网经由 `atenet-egress` 读取 K8s Secret 注入鉴权头，并为裸 IP 自动同步 CoreDNS 别名。

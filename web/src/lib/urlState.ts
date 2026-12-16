@@ -1,7 +1,7 @@
 import type { NavView } from '../components/Sidebar';
 
 export const VALID_VIEWS: ReadonlySet<NavView> = new Set([
-  'sessions', 'approvals', 'memories', 'capabilities', 'hub', 'agent-detail', 'collab', 'workspaces',
+  'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'collab', 'workspaces',
   'debug', 'observability', 'resources', 'artifacts', 'platform', 'runtimes', 'env-profiles', 'apidocs', 'sdk', 'auth',
 ]);
 

@@ -28,18 +28,54 @@ func (s *HubService) DispatchRunCallbacks(run *domain.AgentRun) {
 		durMs = max(int64(0), ptrOr(run.FinishedAt, time.Now()).Sub(run.CreatedAt).Milliseconds())
 	}
 	basePayload := domain.WebhookPayload{Event: event, Timestamp: time.Now().UTC().Format(time.RFC3339), Tenant: run.Atespace, Task: run.TaskName, TeamID: run.TeamID, RunID: run.ID, SessionID: run.SessionID, Runner: run.Runner, Status: run.Status, Prompt: run.Prompt, Content: run.Content, Artifacts: nonNil(run.Artifacts), DurationMs: durMs, Error: run.ErrorMessage}
+	s.dispatchWebhookTargets(run.Atespace, run.TaskName, run.ID, event, run.CallbackURL, run.CallbackSecret, run.CallbackHeaders, basePayload)
+}
+
+func (s *HubService) DispatchApprovalCallback(ap domain.ToolApproval, run *domain.AgentRun) {
+	if strings.TrimSpace(ap.ID) == "" {
+		return
+	}
+	event := domain.WebhookEventApprovalRequested
+	basePayload := domain.WebhookPayload{
+		Event:      event,
+		Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		Tenant:     ap.Atespace,
+		Task:       ap.TaskName,
+		RunID:      ap.RunID,
+		Status:     "waiting_approval",
+		ApprovalID: ap.ID,
+		ToolName:   ap.ToolName,
+		ToolInput:  ap.ToolInput,
+		ExpiresAt:  ap.ExpiresAt.UTC().Format(time.RFC3339),
+	}
+	var cbURL, cbSecret string
+	var cbHeaders map[string]string
+	if run != nil {
+		basePayload.TeamID = run.TeamID
+		basePayload.SessionID = run.SessionID
+		basePayload.Runner = run.Runner
+		basePayload.Prompt = run.Prompt
+		cbURL, cbSecret, cbHeaders = run.CallbackURL, run.CallbackSecret, run.CallbackHeaders
+	}
+	s.dispatchWebhookTargets(ap.Atespace, ap.TaskName, ap.RunID, event, cbURL, cbSecret, cbHeaders, basePayload)
+}
+
+func (s *HubService) dispatchWebhookTargets(atespace, taskName, runID, event, callbackURL, callbackSecret string, callbackHeaders map[string]string, basePayload domain.WebhookPayload) {
 	var targets []webhookTarget
-	if u := strings.TrimSpace(run.CallbackURL); u != "" {
-		targets = append(targets, webhookTarget{TenantID: run.Atespace, RunID: run.ID, TaskName: run.TaskName, URL: u, Secret: run.CallbackSecret, Headers: run.CallbackHeaders})
+	if u := strings.TrimSpace(callbackURL); u != "" {
+		targets = append(targets, webhookTarget{TenantID: atespace, RunID: runID, TaskName: taskName, URL: u, Secret: callbackSecret, Headers: callbackHeaders})
 	}
 	if s.meta != nil {
 		withTimeout(context.Background(), 5*time.Second, func(qCtx context.Context) {
-			if hooks, err := s.meta.ListWebhooks(qCtx, run.Atespace); err == nil {
+			if hooks, err := s.meta.ListWebhooks(qCtx, atespace); err == nil {
 				for _, w := range hooks {
-					appendIf(&targets, w.Enabled && strings.TrimSpace(w.URL) != "" && (w.TaskName == "" || w.TaskName == "*" || w.TaskName == run.TaskName) && slices.ContainsFunc(w.Events, func(e string) bool { return e == "*" || strings.EqualFold(e, event) }), webhookTarget{TenantID: w.TenantID, WebhookID: w.ID, RunID: run.ID, TaskName: run.TaskName, URL: w.URL, Secret: w.Secret, Headers: w.Headers})
+					appendIf(&targets, w.Enabled && strings.TrimSpace(w.URL) != "" && (w.TaskName == "" || w.TaskName == "*" || w.TaskName == taskName) && slices.ContainsFunc(w.Events, func(e string) bool { return e == "*" || strings.EqualFold(e, event) }), webhookTarget{TenantID: w.TenantID, WebhookID: w.ID, RunID: runID, TaskName: taskName, URL: w.URL, Secret: w.Secret, Headers: w.Headers})
 				}
 			}
 		})
+	}
+	if len(targets) == 0 {
+		return
 	}
 	if s.outboxWorkerRunning.Load() {
 		if osStore, ok := s.meta.(webhookOutboxStore); ok {

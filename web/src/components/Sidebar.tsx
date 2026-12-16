@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Blocks, Box, Brain, Check, ChevronsUpDown, ExternalLink, FileCode2, FolderGit2, KeyRound,
   Languages, Layers, LayoutGrid, LogOut, MessagesSquare, Moon, Network, Package, Puzzle,
-  Server, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal,
+  Server, Settings, SlidersHorizontal, Sun, Terminal,
 } from 'lucide-react';
 import logoImg from '../assets/logo.svg';
 import { APP_HOME } from '../lib/api';
@@ -10,7 +10,7 @@ import { useI18n } from '../lib/i18n';
 import type { Tenant, User } from '../types/api';
 
 export type NavView =
-  | 'sessions' | 'approvals' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'collab' | 'workspaces'
+  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'collab' | 'workspaces'
   | 'debug' | 'observability' | 'resources' | 'artifacts' | 'platform' | 'runtimes' | 'env-profiles'
   | 'apidocs' | 'sdk' | 'auth';
 
@@ -21,7 +21,6 @@ interface SidebarProps {
   onToggleTheme: () => void;
   taskCount: number;
   teamCount: number;
-  pendingApprovalCount?: number;
   workspaceCount: number;
   artifactCount: number;
   runtimeCount: number;
@@ -35,7 +34,7 @@ interface SidebarProps {
 
 export function Sidebar({
   activeView, onSelectView, theme, onToggleTheme,
-  taskCount, teamCount, pendingApprovalCount = 0, workspaceCount, artifactCount, runtimeCount,
+  taskCount, teamCount, workspaceCount, artifactCount, runtimeCount,
   currentUser, tenants, activeTenant, onSelectTenant, onLogout, brandName = 'Apex',
 }: SidebarProps) {
   const { lang, toggleLang, t } = useI18n();
@@ -107,7 +106,6 @@ export function Sidebar({
         { id: 'sessions', label: t('会话', 'Sessions'), icon: MessagesSquare },
         { id: 'collab', label: t('多 Agent 协作', 'Multi-Agent Teams'), icon: Network, count: teamCount },
         { id: 'debug', label: t('调试 Playground', 'Debug Playground'), icon: Terminal },
-        { id: 'approvals', label: t('人工审批', 'Approvals'), icon: ShieldCheck, count: pendingApprovalCount, alert: pendingApprovalCount > 0 },
       ],
     },
     {
@@ -137,7 +135,7 @@ export function Sidebar({
         ...(currentUser?.role === 'admin' ? [{ id: 'resources' as NavView, label: t('系统资源', 'System Resources'), icon: Server }] : []),
       ],
     },
-  ], [t, taskCount, teamCount, pendingApprovalCount, workspaceCount, artifactCount, runtimeCount, currentUser?.role]);
+  ], [t, taskCount, teamCount, workspaceCount, artifactCount, runtimeCount, currentUser?.role]);
 
   const currentTenantObj = tenants.find((t) => t.slug === activeTenant) || tenants[0] || null;
 

@@ -6,7 +6,7 @@ import type { AXTask, Webhook, WebhookDelivery } from '../types/api';
 import { useConfirm } from './ConfirmDialog';
 import { Badge, Btn, CLS, Field, Modal, Select, toggleItem } from './ui';
 
-const DEF_EVENTS = ['run.completed', 'run.failed', 'run.canceled'] as const;
+const DEF_EVENTS = ['run.completed', 'run.failed', 'run.canceled', 'approval.requested'] as const;
 const EMPTY_FORM = { id: undefined as string | undefined, name: '', taskName: '*', url: '', secret: '', events: [...DEF_EVENTS] as string[], enabled: true };
 
 export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
@@ -26,6 +26,7 @@ export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
     ['run.completed', t('执行成功', 'Run Completed')],
     ['run.failed', t('执行失败', 'Run Failed')],
     ['run.canceled', t('任务取消', 'Run Canceled')],
+    ['approval.requested', t('人工审批请求', 'Approval Requested')],
   ];
   const eventLabel = Object.fromEntries(eventOptions) as Record<string, string>;
 
@@ -103,7 +104,7 @@ export function WebhooksTab({ tasks, canManage, onNotify, onCountChange }: {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-slate-500 dark:text-zinc-400">
-            {t('任务完成、失败或取消时自动异步 POST 通知，支持 HMAC-SHA256 签名与 3 次失败重试；也可在调用 API 时按次传 ', 'Asynchronously POSTs notifications on run completion, failure, or cancellation with HMAC-SHA256 signing and 3 retries; you can also pass ')}
+            {t('任务完成、失败、取消或触发人工审批时自动异步 POST 通知，支持 HMAC-SHA256 签名与失败重试；也可在调用 API 时按次传 ', 'Asynchronously POSTs notifications on run completion, failure, cancellation, or human approval requests with HMAC-SHA256 signing and retries; you can also pass ')}
             <code className="font-mono">callback_url</code>
             {t(' 与 ', ' and ')}
             <code className="font-mono">async: true</code>

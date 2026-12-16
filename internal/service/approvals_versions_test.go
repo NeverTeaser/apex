@@ -2,7 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -119,5 +123,73 @@ func TestSmartAgentVersionHistoryAndRollback(t *testing.T) {
 	versions, _ = svc.ListSmartAgentVersions(adminCtx, "agt-ver", 10)
 	if len(versions) != 3 || versions[0].Version != 3 || versions[0].ChangeNote != "revert regression" {
 		t.Fatalf("expected 3 immutable versions after rollback, got %+v", versions)
+	}
+}
+
+func TestToolApprovalWebhookNotification(t *testing.T) {
+	meta, hub := testutil.NewMemMeta(), NewSessionHub()
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, testutil.NewMemAX(), nil, nil, hub, nil, "").WithMetadataStore(meta)
+	adminCtx := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{User: domain.User{ID: "u1", Username: "admin", Role: "admin"}})
+
+	type gotHook struct {
+		payload domain.WebhookPayload
+		sig     string
+		ts      string
+		raw     []byte
+	}
+	subCh := make(chan gotHook, 2)
+	cbCh := make(chan gotHook, 2)
+	makeSrv := func(ch chan gotHook) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			var p domain.WebhookPayload
+			_ = json.Unmarshal(raw, &p)
+			ch <- gotHook{payload: p, sig: r.Header.Get("X-Apex-Signature-256"), ts: r.Header.Get("X-Apex-Timestamp"), raw: raw}
+			w.WriteHeader(http.StatusOK)
+		}))
+	}
+	subSrv := makeSrv(subCh)
+	defer subSrv.Close()
+	cbSrv := makeSrv(cbCh)
+	defer cbSrv.Close()
+
+	secret := "whsec_approval_test"
+	if _, err := svc.UpsertWebhook(adminCtx, "default", domain.UpsertWebhookRequest{
+		Name: "HITL Notifier", TaskName: "*", URL: subSrv.URL, Secret: &secret,
+		Events: []string{domain.WebhookEventApprovalRequested},
+	}); err != nil {
+		t.Fatalf("UpsertWebhook: %v", err)
+	}
+
+	runID := "run-apr-wh-1"
+	_ = svc.StartRunWithOptions(adminCtx, StartRunOptions{
+		RunID: runID, Atespace: "default", TaskName: "coder", SessionID: "s-wh",
+		Prompt: "deploy", CallbackURL: cbSrv.URL, CallbackSecret: "cb_secret_1",
+	})
+	svc.RecordBridgeEvent(adminCtx, protocol.BridgeEvent{
+		Atespace: "default", Task: "coder", ReqID: runID,
+		Type: protocol.EventApprovalRequest, ApprovalID: "apr-wh-99",
+		Tool: "run_shell", ToolInput: `{"command":"echo hi"}`, Timestamp: time.Now().UTC(),
+	})
+
+	for label, item := range map[string]struct {
+		ch     chan gotHook
+		secret string
+	}{
+		"tenant webhook": {subCh, secret},
+		"run callback":   {cbCh, "cb_secret_1"},
+	} {
+		select {
+		case got := <-item.ch:
+			if got.payload.Event != domain.WebhookEventApprovalRequested || got.payload.ApprovalID != "apr-wh-99" || got.payload.ToolName != "run_shell" || got.payload.RunID != runID || got.payload.SessionID != "s-wh" {
+				t.Fatalf("%s unexpected payload: %+v", label, got.payload)
+			}
+			wantSig := SignWebhookPayload(item.secret, got.ts, got.raw)
+			if got.sig != wantSig {
+				t.Fatalf("%s signature mismatch: got=%q want=%q", label, got.sig, wantSig)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s did not receive approval.requested webhook", label)
+		}
 	}
 }

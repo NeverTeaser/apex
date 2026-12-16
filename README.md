@@ -19,13 +19,13 @@ External applications integrate via Action JSON-RPC v1, SSE, Webhooks, OpenAI-co
 | Agent Instances & Multi-Runtime | Multi-Agent Collaboration Flow |
 | :---: | :---: |
 | ![Agent Instances](docs/images/console-hub.png) | ![Multi-Agent Collaboration](docs/images/console-collab.png) |
-| **Human-in-the-Loop Approvals** | **Observability & Cost Analytics** |
-| ![Human Approvals](docs/images/console-approvals.png) | ![Observability & Cost](docs/images/console-observability.png) |
+| **Inline Human-in-the-Loop Approval** | **Observability & Cost Analytics** |
+| ![Inline Human Approval](docs/images/console-inline-approval.png) | ![Observability & Cost](docs/images/console-observability.png) |
 
 ## Core Features
 
 - **Multi-Runtime Hosting & HITL Approvals**:
-  - Native in-process Go `builtin-react` with OpenAI and Anthropic SSE, tool calling, MCP, and configurable tool-level HITL approvals.
+  - Native in-process Go `builtin-react` with OpenAI and Anthropic SSE, tool calling, MCP, and configurable tool-level HITL approvals with inline chat prompts and `approval.requested` webhooks.
   - Generic **ACP v1** stdio JSON-RPC 2.0 runner that hosts any ACP-compliant coding agent without modifying `agent-bridge`, supporting persistent warm sessions, `session/load` resume across gVisor suspend/resume, allowlist-filtered MCP forwarding, cross-agent `/workspace/.agents/skills/` sync, and HITL `session/request_permission`.
   - Built-in **OMP** with persistent ACP mode and JSONL fallback, **Pi**, and custom CLI or container image runners over a reverse `agent-bridge` tunnel with MinIO artifact sync. See [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md).
 - **Memories & Async Dreaming**: Upload or author Markdown memories with version rollback, consolidate historical sessions asynchronously via Dreaming jobs, and mount memories, env profiles, and step limits when creating sessions on reused instances.

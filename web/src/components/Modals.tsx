@@ -585,7 +585,7 @@ export function CreateAgentModal({
                 extra={<span className="font-mono text-[11px] text-slate-500">{effectiveApprovalTools.length ? effectiveApprovalTools.join(', ') : t('未开启', 'Off')}</span>}
               >
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  {t('命中以下规则的工具调用会暂停执行，等待在「人工审批」页或对话流中批准后继续。', 'Matching tool calls pause before execution until approved in the Approvals page or inline chat.')}
+                  {t('命中以下规则的工具调用会暂停执行，在对话流中实时审批，并通过 Webhook 推送 approval.requested 通知。', 'Matching tool calls pause for inline approval in chat and dispatch approval.requested webhooks for headless runs.')}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {([

@@ -21,16 +21,17 @@ var (
 )
 
 const (
-	RunSourceUIChat       = "ui_chat"
-	RunSourceAPIInvoke    = "api_invoke"
-	RunSourceA2A          = "a2a"
-	RunSourceOpenAI       = "openai"
-	RunSourceTeam         = "team"
-	RunSourceCollab       = "collab"
-	WebhookEventCompleted = "run.completed"
-	WebhookEventFailed    = "run.failed"
-	WebhookEventCanceled  = "run.canceled"
-	WebhookEventPing      = "webhook.ping"
+	RunSourceUIChat               = "ui_chat"
+	RunSourceAPIInvoke            = "api_invoke"
+	RunSourceA2A                  = "a2a"
+	RunSourceOpenAI               = "openai"
+	RunSourceTeam                 = "team"
+	RunSourceCollab               = "collab"
+	WebhookEventCompleted         = "run.completed"
+	WebhookEventFailed            = "run.failed"
+	WebhookEventCanceled          = "run.canceled"
+	WebhookEventApprovalRequested = "approval.requested"
+	WebhookEventPing              = "webhook.ping"
 )
 
 type TemplateFile struct {

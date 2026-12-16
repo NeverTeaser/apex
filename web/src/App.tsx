@@ -11,7 +11,6 @@ import { readAppURLState, VALID_VIEWS, writeAppURLState } from './lib/urlState';
 import { AgentDetailPage } from './pages/AgentDetailPage';
 import { AgentHubPage } from './pages/AgentHubPage';
 import { APIDocsPage } from './pages/APIDocsPage';
-import { ApprovalsPage } from './pages/ApprovalsPage';
 import { ArtifactsPage } from './pages/ArtifactsPage';
 import { AuthManagePage } from './pages/AuthManagePage';
 import { CapabilitiesPage } from './pages/CapabilitiesPage';
@@ -68,7 +67,6 @@ export function App() {
   const [gateways, setGateways] = useState<AXGateway[]>([]);
   const [workspaces, setWorkspaces] = useState<AXWorkspace[]>([]);
   const [artifacts, setArtifacts] = useState<ArtifactInfo[]>([]);
-  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const [artifactBucket, setArtifactBucket] = useState('ax-artifacts');
   const [artifactFilter, setArtifactFilter] = useState(() => (initURL.view === 'artifacts' ? initURL.filter || '' : ''));
   const [selectedTask, setSelectedTask] = useState<string | null>(() => initURL.task || localStorage.getItem(SELECTED_TASK_KEY));
@@ -183,10 +181,9 @@ export function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [tenantsRes, infoRes, tasksRes, teamsRes, gwRes, wsRes, artRes, aprRes] = await Promise.allSettled([
+    const [tenantsRes, infoRes, tasksRes, teamsRes, gwRes, wsRes, artRes] = await Promise.allSettled([
       hubAPI.listTenants(), hubAPI.getInfo(), hubAPI.listTasks(), hubAPI.listTeams(),
       hubAPI.listGateways(), hubAPI.listWorkspaces(), hubAPI.listArtifacts(),
-      hubAPI.listApprovals({ status: 'pending', limit: 100 }),
     ]);
     if (tenantsRes.status === 'fulfilled') syncTenantsFromList(tenantsRes.value.tenants || []);
     if (infoRes.status === 'fulfilled') setSysInfo(infoRes.value);
@@ -198,9 +195,6 @@ export function App() {
       setArtifacts(artRes.value.artifacts || []);
       if (artRes.value.bucket) setArtifactBucket(artRes.value.bucket);
     }
-    if (aprRes.status === 'fulfilled') {
-      setPendingApprovalCount((aprRes.value.approvals || []).length);
-    }
   }, [syncTenantsFromList]);
 
   const handleSelectTenant = useCallback((slug: string) => {
@@ -211,7 +205,7 @@ export function App() {
     setSelectedTeamID('');
     setDebugSession('default');
     setSessionScope({});
-    setTasks([]); setTeams([]); setGateways([]); setWorkspaces([]); setArtifacts([]); setPendingApprovalCount(0);
+    setTasks([]); setTeams([]); setGateways([]); setWorkspaces([]); setArtifacts([]);
     notify(t('已切换至租户空间：{slug}', 'Switched to tenant: {slug}', { slug }), 'ok');
   }, [activeTenant, notify, t]);
 
@@ -325,7 +319,7 @@ export function App() {
         <Sidebar
           activeView={view} onSelectView={(next) => (next === 'sessions' ? openSessions() : setView(next))}
           theme={theme} onToggleTheme={toggleTheme}
-          taskCount={tasks.length} teamCount={teams.length} pendingApprovalCount={pendingApprovalCount} workspaceCount={workspaces.length}
+          taskCount={tasks.length} teamCount={teams.length} workspaceCount={workspaces.length}
           artifactCount={artifacts.length} runtimeCount={templates.length}
           currentUser={currentUser} tenants={tenants} activeTenant={activeTenant}
           onSelectTenant={handleSelectTenant} onLogout={handleLogout} brandName={effectiveBrand}
@@ -335,7 +329,6 @@ export function App() {
       <div className={standaloneSDK ? 'flex min-w-0 flex-1' : 'flex min-w-0 flex-1 py-2.5 pr-2.5 pl-0'}>
         <main className={standaloneSDK ? 'min-w-0 flex-1 overflow-hidden bg-slate-50/60 dark:bg-zinc-900/60' : 'min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/60 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60'}>
           {view === 'sessions' && <SessionsPage key={activeTenant} tasks={tasks} workspaces={workspaces} models={models} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onPreviewArtifact={setPreviewTarget} scope={sessionScope} onScopeChange={setSessionScope} onOpenAgent={openAgent} onApprovalsChanged={refreshAll} onCopy={copyText} onNotify={notify} />}
-          {view === 'approvals' && <ApprovalsPage key={activeTenant} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onOpenAgent={openAgent} onApprovalsChanged={refreshAll} onCopy={copyText} onNotify={notify} />}
           {view === 'memories' && <MemoriesPage key={activeTenant} models={models} isAdmin={isAdmin} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onNotify={notify} />}
           {view === 'capabilities' && <CapabilitiesPage gateways={gateways} defaultGateway={defaultGateway} initialTab={capInitialTab} onTabChange={setCapInitialTab} isAdmin={isAdmin} canManage={isAdmin || tenantRole !== 'caller'} onNotify={notify} />}
           {view === 'collab' && <CollabPage teams={teams} templates={templates} models={models} gateways={gateways} workspaces={workspaces} defaultGateway={defaultGateway} selectedTeamID={selectedTeamID} onSelectTeamID={(id) => { setSelectedTeamID(id); if (!id) setCollabSessionID(''); }} selectedSessionID={collabSessionID} onSelectSessionID={setCollabSessionID} flowTab={collabFlowTab} onFlowTabChange={setCollabFlowTab} isAdmin={isAdmin} onRefresh={refreshAll} onOpenDebug={openDebug} onOpenIntegrateTeam={setIntegrateTeam} onPreviewArtifact={setPreviewTarget} onNotify={notify} />}
