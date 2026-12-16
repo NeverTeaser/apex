@@ -739,3 +739,25 @@ func TestBuildOpenCodeConfigJSONProtocolMapping(t *testing.T) {
 		}
 	}
 }
+
+func TestACPFSWriteAndReadRespectDenyPolicy(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "existing.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := New(bridgecfg.Config{
+		WorkspaceDir:    ws,
+		Runner:          "acp",
+		CLICommand:      helperACPCmd(t),
+		ToolPermissions: map[string]string{"write_file": "deny", "read_file": "deny"},
+		Model:           bridgecfg.ModelConfig{BaseURL: "http://llm.local/v1", Model: "test-model"},
+	})
+	defer func() { _ = r.Close() }()
+
+	if err := r.HandleTurn(context.Background(), "req-fs-deny", "s-deny", "WRITE_FS", "", func(protocol.BridgeEvent) {}); err != nil {
+		t.Fatalf("HandleTurn: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "hello.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected fs/write_text_file to be blocked by write_file=deny, stat err=%v", err)
+	}
+}

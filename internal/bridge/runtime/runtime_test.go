@@ -387,6 +387,15 @@ func TestEvaluateToolPolicyAllowAskDeny(t *testing.T) {
 		{"reject alias normalizes to deny", map[string]string{"write_file": "reject"}, nil, "write_file", "", false, ToolActionDeny},
 		{"wildcard ask skips readonly", map[string]string{"*": "ask"}, nil, "list_files", "read", true, ToolActionAllow},
 		{"explicit readonly deny still denies", map[string]string{"read_file": "deny"}, nil, "read_file", "read", true, ToolActionDeny},
+		{"list_files allow overrides wildcard deny for builtin find_files", map[string]string{"*": "deny", "list_files": "allow"}, nil, "find_files", "", true, ToolActionAllow},
+		{"list_files deny blocks builtin find_files", map[string]string{"list_files": "deny"}, nil, "find_files", "", true, ToolActionDeny},
+		{"grep deny blocks builtin grep_search", map[string]string{"grep": "deny"}, nil, "grep_search", "", true, ToolActionDeny},
+		{"omp prefixed write title denied by write_file", map[string]string{"write_file": "deny", "edit_file": "allow"}, nil, "write: /workspace/a.txt", "edit", false, ToolActionDeny},
+		{"omp prefixed edit title stays allowed when only write_file denied", map[string]string{"write_file": "deny", "edit_file": "allow"}, nil, "edit: /workspace/a.txt", "edit", false, ToolActionAllow},
+		{"opencode edit stays allowed when only write_file denied", map[string]string{"write_file": "deny"}, nil, "edit", "edit", false, ToolActionAllow},
+		{"opencode read stays allowed when only list_files denied", map[string]string{"list_files": "deny"}, nil, "read", "read", true, ToolActionAllow},
+		{"omp prefixed glob denied by list_files", map[string]string{"list_files": "deny"}, nil, "glob: *.go", "read", true, ToolActionDeny},
+		{"generic acp edit title still caught by write_file deny via kind", map[string]string{"write_file": "deny"}, nil, "Apply changes to disk", "edit", false, ToolActionDeny},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

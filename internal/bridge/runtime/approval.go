@@ -93,16 +93,16 @@ var (
 		"edit": "edit_file", "edit_file": "edit_file", "patch": "edit_file",
 		"delete": "delete_file", "delete_file": "delete_file", "rm": "delete_file",
 		"read": "read_file", "read_file": "read_file",
-		"glob": "list_files", "list_files": "list_files",
-		"grep": "grep", "search": "grep",
+		"glob": "list_files", "list_files": "list_files", "find_files": "list_files", "find": "list_files", "ls": "list_files", "list": "list_files",
+		"grep": "grep", "grep_search": "grep", "search": "grep",
 		"fetch": "web_fetch", "web_fetch": "web_fetch",
 	}
 	patternToACPKind = map[string]string{
 		"run_shell": "execute", "bash": "execute", "shell": "execute", "exec": "execute", "execute": "execute", "terminal": "execute",
 		"write": "edit", "write_file": "edit", "edit": "edit", "edit_file": "edit", "patch": "edit",
 		"delete": "delete", "delete_file": "delete", "rm": "delete",
-		"read": "read", "read_file": "read", "glob": "read", "list_files": "read",
-		"grep": "search", "search": "search",
+		"read": "read", "read_file": "read", "glob": "read", "list_files": "read", "find_files": "read", "find": "read", "ls": "read", "list": "read",
+		"grep": "search", "grep_search": "search", "search": "search",
 		"fetch": "fetch", "web_fetch": "fetch",
 	}
 )
@@ -155,7 +155,31 @@ func actionRestrictiveness(a ToolPermissionAction) int {
 	}
 }
 
-func matchToolPatternTier(pattern, name, kind, nameCanon string, isShellTarget bool) int {
+func isToolIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// extractBaseToolName extracts the leading tool identifier from ACP titles such as "write: /workspace/a.txt".
+func extractBaseToolName(name string) string {
+	if head, _, ok := strings.Cut(name, ":"); ok {
+		head = strings.TrimSpace(head)
+		if isToolIdent(head) {
+			return head
+		}
+	}
+	return name
+}
+
+func matchToolPatternTier(pattern, name, baseName, kind, nameCanon string, isShellTarget bool) int {
 	p := strings.ToLower(strings.TrimSpace(pattern))
 	if p == "" {
 		return 0
@@ -163,40 +187,51 @@ func matchToolPatternTier(pattern, name, kind, nameCanon string, isShellTarget b
 	if p == "*" {
 		return 1
 	}
-	if p == name || (kind != "" && p == kind) {
-		return 3
+	patCanon := canonicalToolAliases[p]
+	// Tier 4: exact tool name, extracted ACP base name, or canonical tool alias.
+	if p == name || p == baseName {
+		return 4
 	}
 	if isShellTarget && shellApprovalAliases[p] {
+		return 4
+	}
+	if nameCanon != "" && patCanon == nameCanon {
+		return 4
+	}
+	// Tier 3: ACP kind match (never cross-matches two distinct known canonical tools such as write_file vs edit_file).
+	if kind != "" && p == kind {
 		return 3
 	}
-	if nameCanon != "" && canonicalToolAliases[p] == nameCanon {
+	if kind != "" && patternToACPKind[p] == kind && (nameCanon == "" || patCanon == "" || patCanon == nameCanon) {
 		return 3
 	}
-	if kind != "" && patternToACPKind[p] == kind {
-		return 3
-	}
-	if prefix, ok := strings.CutSuffix(p, "*"); ok && (strings.HasPrefix(name, prefix) || (kind != "" && strings.HasPrefix(kind, prefix))) {
+	// Tier 2: prefix wildcard such as "mcp_*".
+	if prefix, ok := strings.CutSuffix(p, "*"); ok && (strings.HasPrefix(name, prefix) || strings.HasPrefix(baseName, prefix) || (kind != "" && strings.HasPrefix(kind, prefix))) {
 		return 2
 	}
 	return 0
 }
 
 // EvaluateToolPolicy evaluates per-tool allow/ask/deny permissions combined with legacy approvalTools.
-// Precedence: exact/alias/ACP-kind (tier 3) > prefix wildcard (tier 2) > global wildcard "*" (tier 1);
+// Precedence: exact/alias (tier 4) > ACP kind (tier 3) > prefix wildcard (tier 2) > global wildcard "*" (tier 1);
 // within the same specificity tier, deny > ask > allow. Unmatched tools default to allow.
 func EvaluateToolPolicy(perms map[string]string, approvalTools []string, toolName, toolKind string, isReadOnly bool) ToolPermissionAction {
 	if len(perms) == 0 && len(approvalTools) == 0 {
 		return ToolActionAllow
 	}
 	name := strings.ToLower(strings.TrimSpace(toolName))
+	baseName := extractBaseToolName(name)
 	kind := strings.ToLower(strings.TrimSpace(toolKind))
 	nameCanon := canonicalToolAliases[name]
-	isShellTarget := shellApprovalAliases[name] || shellApprovalAliases[kind]
+	if nameCanon == "" {
+		nameCanon = canonicalToolAliases[baseName]
+	}
+	isShellTarget := shellApprovalAliases[name] || shellApprovalAliases[baseName] || shellApprovalAliases[kind]
 
 	bestTier := 0
 	var bestAction ToolPermissionAction
 	consider := func(pat string, act ToolPermissionAction) {
-		tier := matchToolPatternTier(pat, name, kind, nameCanon, isShellTarget)
+		tier := matchToolPatternTier(pat, name, baseName, kind, nameCanon, isShellTarget)
 		if tier == 0 {
 			return
 		}

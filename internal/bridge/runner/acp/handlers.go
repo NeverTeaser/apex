@@ -248,14 +248,32 @@ func (p *acpProcess) resolveWorkspacePath(raw string) (string, error) {
 	return cleaned, nil
 }
 
+func (p *acpProcess) activeProfileForSession(sessionID string) *protocol.BridgeRuntimeProfile {
+	if sessionID == "" {
+		return nil
+	}
+	p.turnMu.RLock()
+	turn := p.activeTurns[sessionID]
+	p.turnMu.RUnlock()
+	if turn != nil {
+		return turn.prof
+	}
+	return nil
+}
+
 func (p *acpProcess) handleFSRead(rawID json.RawMessage, params json.RawMessage) {
 	var req struct {
-		Path  string `json:"path"`
-		Line  int    `json:"line"`
-		Limit int    `json:"limit"`
+		SessionID string `json:"sessionId"`
+		Path      string `json:"path"`
+		Line      int    `json:"line"`
+		Limit     int    `json:"limit"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		p.replyError(rawID, -32602, err.Error())
+		return
+	}
+	if p.runner != nil && p.runner.evaluateToolPolicy("read_file", "read", p.activeProfileForSession(req.SessionID)) == runtime.ToolActionDeny {
+		p.replyError(rawID, -32000, "fs/read_text_file denied by tool permission policy")
 		return
 	}
 	target, err := p.resolveWorkspacePath(req.Path)
@@ -313,11 +331,16 @@ func sliceLines(data []byte, line, limit int) string {
 
 func (p *acpProcess) handleFSWrite(rawID json.RawMessage, params json.RawMessage) {
 	var req struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
+		SessionID string `json:"sessionId"`
+		Path      string `json:"path"`
+		Content   string `json:"content"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		p.replyError(rawID, -32602, err.Error())
+		return
+	}
+	if p.runner != nil && p.runner.evaluateToolPolicy("write_file", "edit", p.activeProfileForSession(req.SessionID)) == runtime.ToolActionDeny {
+		p.replyError(rawID, -32000, "fs/write_text_file denied by tool permission policy")
 		return
 	}
 	target, err := p.resolveWorkspacePath(req.Path)
