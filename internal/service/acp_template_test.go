@@ -67,13 +67,20 @@ func TestACPTemplateRegistrationTaskCreationAndCollab(t *testing.T) {
 	// 5. CreateTask succeeds with registered custom ACP template ("opencode") and wires AGENT_RUNNER=acp + AGENT_CLI_CMD.
 	axFake.existingWS = map[string]any{"metadata": map[string]any{"name": tpl.DefaultWorkspace + "-500m-1gi"}}
 	if _, err := svc.CreateTask(ctx, domain.CreateTaskRequest{
-		Name:          "opencode-dev",
-		Runner:        "opencode",
-		GatewayName:   "platform-ai-gw",
-		CPULimit:      "500m",
-		MemoryLimit:   "1Gi",
-		ApprovalTools: []string{"run_shell"},
-		AutoResume:    &autoResume,
+		Name: "opencode-bad-perm", Runner: "opencode", GatewayName: "platform-ai-gw",
+		ToolPermissions: map[string]string{"run_shell": "maybe"}, AutoResume: &autoResume,
+	}); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("expected ErrInvalidArgument for invalid tool_permissions value, got %v", err)
+	}
+	if _, err := svc.CreateTask(ctx, domain.CreateTaskRequest{
+		Name:            "opencode-dev",
+		Runner:          "opencode",
+		GatewayName:     "platform-ai-gw",
+		CPULimit:        "500m",
+		MemoryLimit:     "1Gi",
+		ApprovalTools:   []string{"run_shell"},
+		ToolPermissions: map[string]string{"run_shell": "ask", "write_file": "deny"},
+		AutoResume:      &autoResume,
 	}); err != nil {
 		t.Fatalf("CreateTask(opencode) failed: %v", err)
 	}
@@ -82,7 +89,7 @@ func TestACPTemplateRegistrationTaskCreationAndCollab(t *testing.T) {
 		m := raw.(map[string]any)
 		envMap[m["name"].(string)] = m["value"].(string)
 	}
-	if envMap["AGENT_RUNNER"] != "acp" || envMap["AGENT_CLI_CMD"] != "opencode acp" || envMap["AX_APPROVAL_TOOLS"] != "run_shell" {
+	if envMap["AGENT_RUNNER"] != "acp" || envMap["AGENT_CLI_CMD"] != "opencode acp" || envMap["AX_APPROVAL_TOOLS"] != "run_shell" || envMap["AX_TOOL_PERMISSIONS"] != `{"run_shell":"ask","write_file":"deny"}` {
 		t.Fatalf("unexpected task env for acp template: %+v", envMap)
 	}
 	if envMap["AX_MCP_JSON"] == "" {

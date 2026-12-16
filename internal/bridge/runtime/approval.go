@@ -107,42 +107,124 @@ var (
 	}
 )
 
-// MatchApprovalPolicy evaluates whether a tool invocation matches any configured approval pattern
-// across builtin-react and ACP runtimes (e.g. run_shell/bash <-> ACP kind "execute", write_file <-> "edit").
-func MatchApprovalPolicy(patterns []string, toolName, toolKind string, isReadOnly bool) bool {
-	if len(patterns) == 0 {
-		return false
+type ToolPermissionAction string
+
+const (
+	ToolActionAllow ToolPermissionAction = "allow"
+	ToolActionAsk   ToolPermissionAction = "ask"
+	ToolActionDeny  ToolPermissionAction = "deny"
+)
+
+// NormalizeToolPermissionAction canonicalizes user-supplied action values (allow/ask/deny).
+func NormalizeToolPermissionAction(raw string) (ToolPermissionAction, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "allow":
+		return ToolActionAllow, true
+	case "ask", "approve", "approval":
+		return ToolActionAsk, true
+	case "deny", "reject", "block":
+		return ToolActionDeny, true
+	default:
+		return "", false
+	}
+}
+
+// HasRestrictiveToolPolicy reports whether any rule can pause (ask) or reject (deny) a tool call.
+func HasRestrictiveToolPolicy(perms map[string]string, approvalTools []string) bool {
+	if len(approvalTools) > 0 {
+		return true
+	}
+	for _, raw := range perms {
+		if act, ok := NormalizeToolPermissionAction(raw); ok && (act == ToolActionAsk || act == ToolActionDeny) {
+			return true
+		}
+	}
+	return false
+}
+
+func actionRestrictiveness(a ToolPermissionAction) int {
+	switch a {
+	case ToolActionDeny:
+		return 3
+	case ToolActionAsk:
+		return 2
+	case ToolActionAllow:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func matchToolPatternTier(pattern, name, kind, nameCanon string, isShellTarget bool) int {
+	p := strings.ToLower(strings.TrimSpace(pattern))
+	if p == "" {
+		return 0
+	}
+	if p == "*" {
+		return 1
+	}
+	if p == name || (kind != "" && p == kind) {
+		return 3
+	}
+	if isShellTarget && shellApprovalAliases[p] {
+		return 3
+	}
+	if nameCanon != "" && canonicalToolAliases[p] == nameCanon {
+		return 3
+	}
+	if kind != "" && patternToACPKind[p] == kind {
+		return 3
+	}
+	if prefix, ok := strings.CutSuffix(p, "*"); ok && (strings.HasPrefix(name, prefix) || (kind != "" && strings.HasPrefix(kind, prefix))) {
+		return 2
+	}
+	return 0
+}
+
+// EvaluateToolPolicy evaluates per-tool allow/ask/deny permissions combined with legacy approvalTools.
+// Precedence: exact/alias/ACP-kind (tier 3) > prefix wildcard (tier 2) > global wildcard "*" (tier 1);
+// within the same specificity tier, deny > ask > allow. Unmatched tools default to allow.
+func EvaluateToolPolicy(perms map[string]string, approvalTools []string, toolName, toolKind string, isReadOnly bool) ToolPermissionAction {
+	if len(perms) == 0 && len(approvalTools) == 0 {
+		return ToolActionAllow
 	}
 	name := strings.ToLower(strings.TrimSpace(toolName))
 	kind := strings.ToLower(strings.TrimSpace(toolKind))
 	nameCanon := canonicalToolAliases[name]
 	isShellTarget := shellApprovalAliases[name] || shellApprovalAliases[kind]
-	for _, pat := range patterns {
-		p := strings.ToLower(strings.TrimSpace(pat))
-		if p == "" {
-			continue
+
+	bestTier := 0
+	var bestAction ToolPermissionAction
+	consider := func(pat string, act ToolPermissionAction) {
+		tier := matchToolPatternTier(pat, name, kind, nameCanon, isShellTarget)
+		if tier == 0 {
+			return
 		}
-		if p == "*" {
-			if !isReadOnly {
-				return true
-			}
-			continue
+		if tier == 1 && act == ToolActionAsk && isReadOnly {
+			return
 		}
-		if p == name || (kind != "" && p == kind) {
-			return true
-		}
-		if prefix, ok := strings.CutSuffix(p, "*"); ok && (strings.HasPrefix(name, prefix) || (kind != "" && strings.HasPrefix(kind, prefix))) {
-			return true
-		}
-		if isShellTarget && shellApprovalAliases[p] {
-			return true
-		}
-		if nameCanon != "" && canonicalToolAliases[p] == nameCanon {
-			return true
-		}
-		if kind != "" && patternToACPKind[p] == kind {
-			return true
+		if tier > bestTier || (tier == bestTier && actionRestrictiveness(act) > actionRestrictiveness(bestAction)) {
+			bestTier = tier
+			bestAction = act
 		}
 	}
-	return false
+
+	for _, pat := range approvalTools {
+		consider(pat, ToolActionAsk)
+	}
+	for pat, rawAct := range perms {
+		if act, ok := NormalizeToolPermissionAction(rawAct); ok {
+			consider(pat, act)
+		}
+	}
+	if bestTier == 0 {
+		return ToolActionAllow
+	}
+	return bestAction
+}
+
+// MatchApprovalPolicy evaluates whether a tool invocation matches any configured approval pattern
+// across builtin-react and ACP runtimes (e.g. run_shell/bash <-> ACP kind "execute", write_file <-> "edit").
+func MatchApprovalPolicy(patterns []string, toolName, toolKind string, isReadOnly bool) bool {
+	return EvaluateToolPolicy(nil, patterns, toolName, toolKind, isReadOnly) == ToolActionAsk
 }

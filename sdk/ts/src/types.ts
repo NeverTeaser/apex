@@ -22,7 +22,7 @@ export interface CreateTaskRequest {
   model_config_id?: string; model?: string; system_prompt?: string;
   cpu_limit?: string; memory_limit?: string;
   tool_preset?: 'full' | 'files' | 'readonly' | 'none' | 'custom';
-  enabled_tools?: string[]; approval_tools?: string[]; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  enabled_tools?: string[]; approval_tools?: string[]; tool_permissions?: Record<string, 'allow' | 'ask' | 'deny'>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
   enable_collab?: boolean; collab_allowed_agents?: string[];
   env_profile_ids?: string[]; env?: Record<string, string>;
 }

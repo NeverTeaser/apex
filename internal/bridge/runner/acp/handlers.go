@@ -189,29 +189,34 @@ func (p *acpProcess) handlePermissionRequest(rawID json.RawMessage, params json.
 	toolName := cmp.Or(strings.TrimSpace(req.ToolCall.Title), strings.TrimSpace(req.ToolCall.Kind), "tool")
 	approved := true
 
-	// If human-in-the-loop approval policy is configured for this tool, pause and await reviewer decision!
-	if turn != nil && p.runner.requiresApproval(toolName, req.ToolCall.Kind, turn.prof) {
-		if broker := runtime.ApprovalBrokerFrom(turn.ctx); broker != nil {
-			var rb [6]byte
-			_, _ = rand.Read(rb[:])
-			aprID := "apr-" + hex.EncodeToString(rb[:])
-			rawIn := rawJSONToString(req.ToolCall.RawInput)
-			dec, err := broker.Request(turn.ctx, aprID, 10*time.Minute, func() {
-				turn.flushAndEmit(protocol.BridgeEvent{
-					ReqID:      turn.reqID,
-					SessionID:  turn.sid,
-					Runner:     p.runner.Name(),
-					Type:       protocol.EventApprovalRequest,
-					ApprovalID: aprID,
-					Tool:       toolName,
-					ToolInput:  rawIn,
+	// Evaluate per-tool allow / ask / deny policy.
+	if turn != nil {
+		switch p.runner.evaluateToolPolicy(toolName, req.ToolCall.Kind, turn.prof) {
+		case runtime.ToolActionDeny:
+			approved = false
+		case runtime.ToolActionAsk:
+			if broker := runtime.ApprovalBrokerFrom(turn.ctx); broker != nil {
+				var rb [6]byte
+				_, _ = rand.Read(rb[:])
+				aprID := "apr-" + hex.EncodeToString(rb[:])
+				rawIn := rawJSONToString(req.ToolCall.RawInput)
+				dec, err := broker.Request(turn.ctx, aprID, 10*time.Minute, func() {
+					turn.flushAndEmit(protocol.BridgeEvent{
+						ReqID:      turn.reqID,
+						SessionID:  turn.sid,
+						Runner:     p.runner.Name(),
+						Type:       protocol.EventApprovalRequest,
+						ApprovalID: aprID,
+						Tool:       toolName,
+						ToolInput:  rawIn,
+					})
 				})
-			})
-			if err != nil {
-				p.replyResult(rawID, map[string]any{"outcome": map[string]any{"outcome": acpOutcomeCancelled}})
-				return
+				if err != nil {
+					p.replyResult(rawID, map[string]any{"outcome": map[string]any{"outcome": acpOutcomeCancelled}})
+					return
+				}
+				approved = dec.Approved
 			}
-			approved = dec.Approved
 		}
 	}
 
@@ -331,11 +336,16 @@ func (p *acpProcess) handleFSWrite(rawID json.RawMessage, params json.RawMessage
 	p.replyResult(rawID, struct{}{})
 }
 
-func (r *Runner) requiresApproval(toolName, toolKind string, prof *protocol.BridgeRuntimeProfile) bool {
-	list := r.cfg.ApprovalTools
-	if prof != nil && len(prof.ApprovalTools) > 0 {
-		list = prof.ApprovalTools
+func (r *Runner) evaluateToolPolicy(toolName, toolKind string, prof *protocol.BridgeRuntimeProfile) runtime.ToolPermissionAction {
+	perms, list := r.cfg.ToolPermissions, r.cfg.ApprovalTools
+	if prof != nil {
+		if len(prof.ToolPermissions) > 0 {
+			perms = prof.ToolPermissions
+		}
+		if len(prof.ApprovalTools) > 0 {
+			list = prof.ApprovalTools
+		}
 	}
 	kind := strings.ToLower(strings.TrimSpace(toolKind))
-	return runtime.MatchApprovalPolicy(list, toolName, kind, readOnlyACPKinds[kind])
+	return runtime.EvaluateToolPolicy(perms, list, toolName, kind, readOnlyACPKinds[kind])
 }

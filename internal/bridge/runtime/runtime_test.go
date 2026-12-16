@@ -364,3 +364,41 @@ func TestMatchApprovalPolicyCrossRuntimeAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateToolPolicyAllowAskDeny(t *testing.T) {
+	cases := []struct {
+		name     string
+		perms    map[string]string
+		legacy   []string
+		tool     string
+		kind     string
+		readOnly bool
+		want     ToolPermissionAction
+	}{
+		{"default allow when empty", nil, nil, "run_shell", "", false, ToolActionAllow},
+		{"explicit deny blocks run_shell", map[string]string{"run_shell": "deny"}, nil, "run_shell", "", false, ToolActionDeny},
+		{"explicit deny matches ACP execute", map[string]string{"run_shell": "deny"}, nil, "echo hi", "execute", false, ToolActionDeny},
+		{"exact allow overrides wildcard deny", map[string]string{"*": "deny", "read_file": "allow"}, nil, "read_file", "read", true, ToolActionAllow},
+		{"wildcard deny blocks unmatched tool", map[string]string{"*": "deny", "read_file": "allow"}, nil, "write_file", "edit", false, ToolActionDeny},
+		{"exact deny overrides prefix ask", map[string]string{"mcp_*": "ask", "mcp_danger": "deny"}, nil, "mcp_danger", "", false, ToolActionDeny},
+		{"prefix ask matches sibling mcp", map[string]string{"mcp_*": "ask", "mcp_danger": "deny"}, nil, "mcp_safe", "", false, ToolActionAsk},
+		{"exact allow overrides legacy wildcard ask", map[string]string{"edit_file": "allow"}, []string{"*"}, "edit_file", "", false, ToolActionAllow},
+		{"same-tier conflict picks deny over ask", map[string]string{"bash": "deny"}, []string{"run_shell"}, "run_shell", "", false, ToolActionDeny},
+		{"reject alias normalizes to deny", map[string]string{"write_file": "reject"}, nil, "write_file", "", false, ToolActionDeny},
+		{"wildcard ask skips readonly", map[string]string{"*": "ask"}, nil, "list_files", "read", true, ToolActionAllow},
+		{"explicit readonly deny still denies", map[string]string{"read_file": "deny"}, nil, "read_file", "read", true, ToolActionDeny},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := EvaluateToolPolicy(tc.perms, tc.legacy, tc.tool, tc.kind, tc.readOnly); got != tc.want {
+				t.Fatalf("EvaluateToolPolicy(%v, %v, %q, %q, %v) = %q, want %q", tc.perms, tc.legacy, tc.tool, tc.kind, tc.readOnly, got, tc.want)
+			}
+		})
+	}
+	if !HasRestrictiveToolPolicy(map[string]string{"run_shell": "deny"}, nil) {
+		t.Fatal("expected HasRestrictiveToolPolicy=true for deny")
+	}
+	if HasRestrictiveToolPolicy(map[string]string{"run_shell": "allow"}, nil) {
+		t.Fatal("expected HasRestrictiveToolPolicy=false when all rules are allow")
+	}
+}

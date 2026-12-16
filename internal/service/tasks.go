@@ -179,12 +179,14 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 		var js map[string]any
 		reqCPU, reqMem, wsPath := strings.TrimSpace(req.CPULimit), strings.TrimSpace(req.MemoryLimit), defaultStr(req.WorkspacePath, "/workspace")
 		apiProtocol, protoErr := normalizeAPIProtocol(defaultStr(req.APIProtocol, mc.APIProtocol))
+		toolPerms, permErr := normalizeToolPermissions(req.ToolPermissions)
 		if err := firstErr(
 			invalidIf((actualBridgeRunner == "cli-json" || actualBridgeRunner == "acp") && cliCmd == "", "cli_command is required when runner="+actualBridgeRunner),
 			invalidIf(mcpJSON != "" && json.Unmarshal([]byte(mcpJSON), &js) != nil, "mcp_json 格式不合法"),
 			workspace.ValidateResourceLimits(reqCPU, reqMem),
 			invalidIf(!strings.HasPrefix(wsPath, "/") || strings.Contains(wsPath, ".."), "workspace_path 必须是以 / 开头的合法绝对路径（如 /workspace）"),
 			protoErr,
+			permErr,
 		); err != nil {
 			return nil, err
 		}
@@ -241,6 +243,7 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 			{"AX_SECRET_ENV_KEYS", strings.Join(resolvedEnv.SecretKeys, ",")}, {"AX_MCP_BINDINGS_JSON", jsonStrIf(len(resolvedMCPBindings) > 0, resolvedMCPBindings)}, {"AX_SKILLS_JSON", jsonStrIf(len(skills) > 0, skills)},
 			{"AX_TOOL_PRESET", pick(hasToolLimit, toolPreset, "")}, {"AX_TOOL_MODE", pick(hasToolLimit && toolMode != "default", toolMode, "")}, {"AX_ENABLED_TOOLS", pick(hasToolLimit, strings.Join(enabledTools, ","), "")},
 			{"AX_APPROVAL_TOOLS", strings.Join(dedupeTrimStrings(req.ApprovalTools), ",")},
+			{"AX_TOOL_PERMISSIONS", jsonStrIf(len(toolPerms) > 0, toolPerms)},
 			{"AX_ENABLE_COLLAB", pick(req.EnableCollab, "1", "")}, {"AX_COLLAB_ALLOWED_AGENTS", collabAllow},
 		} {
 			appendIf(&env, p[1] != "", any(map[string]any{"name": p[0], "value": p[1]}))

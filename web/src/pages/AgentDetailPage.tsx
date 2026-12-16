@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Box, Code2, Coins, Globe, Network, Pause, Pencil, Play, ShieldCheck, Terminal, Trash2, Wrench } from 'lucide-react';
+import { ArrowLeft, Ban, Box, Code2, Coins, Globe, Network, Pause, Pencil, Play, ShieldCheck, Terminal, Trash2, Wrench } from 'lucide-react';
 import { ObservabilityPanel } from '../components/ObservabilityPanel';
 import { Badge, Btn, CLS } from '../components/ui';
 import { isSystemWorkspace } from '../lib/api';
@@ -37,7 +37,22 @@ export function AgentDetailPage({
   };
   const toolLabel = task ? presetLabels[getTaskEnv(task, 'AX_TOOL_PRESET')] || '' : '';
   const rawApproval = task ? getTaskEnv(task, 'AX_APPROVAL_TOOLS') : '';
-  const approvalTools = rawApproval && rawApproval !== '-' ? rawApproval.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const rawPerms = task ? getTaskEnv(task, 'AX_TOOL_PERMISSIONS') : '';
+  const askSet = new Set<string>(rawApproval && rawApproval !== '-' ? rawApproval.split(',').map((s) => s.trim()).filter(Boolean) : []);
+  const denySet = new Set<string>();
+  if (rawPerms && rawPerms !== '-') {
+    try {
+      const parsed = JSON.parse(rawPerms) as Record<string, string>;
+      for (const [k, v] of Object.entries(parsed || {})) {
+        const act = String(v ?? '').toLowerCase();
+        if (act === 'ask') { askSet.add(k); denySet.delete(k); }
+        else if (act === 'deny') { denySet.add(k); askSet.delete(k); }
+        else if (act === 'allow') { askSet.delete(k); denySet.delete(k); }
+      }
+    } catch { /* ignore */ }
+  }
+  const approvalTools = [...askSet];
+  const deniedTools = [...denySet];
   const matchedModel = models.find((m) => m.id === modelCfgID) || models.find((m) => m.model_id === modelID || m.name === modelID);
   const isSuspended = Boolean(task && (task.status?.state || '').includes('SUSPENDED'));
 
@@ -65,7 +80,13 @@ export function AgentDetailPage({
                 {approvalTools.length > 0 && (
                   <Badge tone="amber" title={approvalTools.join(', ')}>
                     <ShieldCheck className="h-3 w-3" />
-                    {approvalTools.includes('*') ? t('人工审批 · 全部执行', 'Approval · All Mutating') : t('人工审批 · {tools}', 'Approval · {tools}', { tools: approvalTools.join(', ') })}
+                    {approvalTools.includes('*') ? t('审批 · 全部执行', 'Ask · All Mutating') : t('审批 · {tools}', 'Ask · {tools}', { tools: approvalTools.join(', ') })}
+                  </Badge>
+                )}
+                {deniedTools.length > 0 && (
+                  <Badge tone="red" title={deniedTools.join(', ')}>
+                    <Ban className="h-3 w-3" />
+                    {t('拒绝 · {tools}', 'Deny · {tools}', { tools: deniedTools.join(', ') })}
                   </Badge>
                 )}
               </div>

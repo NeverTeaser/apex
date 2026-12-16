@@ -61,20 +61,21 @@ type (
 		Description string `json:"description,omitempty"`
 	}
 	BridgeRuntimeProfile struct {
-		ProfileID      string                       `json:"profile_id"`
-		AgentName      string                       `json:"agent_name,omitempty"`
-		TeamID         string                       `json:"team_id,omitempty"`
-		ConfigVersion  int64                        `json:"config_version"`
-		PromptMode     string                       `json:"prompt_mode,omitempty"`
-		SystemPrompt   string                       `json:"system_prompt,omitempty"`
-		ToolMode       string                       `json:"tool_mode,omitempty"`
-		EnabledTools   []string                     `json:"enabled_tools,omitempty"`
-		ApprovalTools  []string                     `json:"approval_tools,omitempty"`
-		Skills         []BridgeRuntimeSkill         `json:"skills,omitempty"`
-		MCPServers     []BridgeRuntimeMCPServer     `json:"mcp_servers,omitempty"`
-		CallableAgents []BridgeRuntimeCallableAgent `json:"callable_agents,omitempty"`
-		Model          string                       `json:"model,omitempty"`
-		WebSearch      *bool                        `json:"web_search,omitempty"`
+		ProfileID       string                       `json:"profile_id"`
+		AgentName       string                       `json:"agent_name,omitempty"`
+		TeamID          string                       `json:"team_id,omitempty"`
+		ConfigVersion   int64                        `json:"config_version"`
+		PromptMode      string                       `json:"prompt_mode,omitempty"`
+		SystemPrompt    string                       `json:"system_prompt,omitempty"`
+		ToolMode        string                       `json:"tool_mode,omitempty"`
+		EnabledTools    []string                     `json:"enabled_tools,omitempty"`
+		ApprovalTools   []string                     `json:"approval_tools,omitempty"`
+		ToolPermissions map[string]string            `json:"tool_permissions,omitempty"`
+		Skills          []BridgeRuntimeSkill         `json:"skills,omitempty"`
+		MCPServers      []BridgeRuntimeMCPServer     `json:"mcp_servers,omitempty"`
+		CallableAgents  []BridgeRuntimeCallableAgent `json:"callable_agents,omitempty"`
+		Model           string                       `json:"model,omitempty"`
+		WebSearch       *bool                        `json:"web_search,omitempty"`
 	}
 	ArtifactInfo struct {
 		Key          string    `json:"key"`

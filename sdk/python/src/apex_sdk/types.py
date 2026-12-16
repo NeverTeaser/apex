@@ -151,6 +151,7 @@ class CreateTaskRequest:
     tool_preset: Optional[str] = None
     enabled_tools: Optional[list[str]] = None
     approval_tools: Optional[list[str]] = None
+    tool_permissions: Optional[dict[str, str]] = None
     skill_ids: Optional[list[str]] = None
     mcp_bindings: Optional[list[Union[MCPBinding, Mapping[str, Any]]]] = None
     enable_collab: Optional[bool] = None
@@ -180,6 +181,7 @@ class CreateTaskRequest:
                 "tool_preset": self.tool_preset,
                 "enabled_tools": self.enabled_tools,
                 "approval_tools": self.approval_tools,
+                "tool_permissions": self.tool_permissions,
                 "skill_ids": self.skill_ids,
                 "mcp_bindings": bindings,
                 "enable_collab": self.enable_collab,

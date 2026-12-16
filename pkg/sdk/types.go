@@ -24,6 +24,7 @@ type (
 		ToolPreset          string            `json:"tool_preset,omitempty"`
 		EnabledTools        []string          `json:"enabled_tools,omitempty"`
 		ApprovalTools       []string          `json:"approval_tools,omitempty"`
+		ToolPermissions     map[string]string `json:"tool_permissions,omitempty"`
 		SkillIDs            []string          `json:"skill_ids,omitempty"`
 		MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
 		EnableCollab        bool              `json:"enable_collab,omitempty"`

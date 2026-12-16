@@ -257,6 +257,8 @@ export interface SessionConfig {
   title?: string; memory_ids?: string[]; env_profile_ids?: string[];
   extra_env?: Record<string, string>; max_steps?: number;
 }
+export type ToolPermissionAction = 'allow' | 'ask' | 'deny';
+
 export interface ToolApproval {
   id: string;
   run_id: string;

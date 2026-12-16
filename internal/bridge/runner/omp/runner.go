@@ -222,11 +222,14 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 	}
 
 	toolMode, enabled := r.cfg.ToolMode, r.cfg.EnabledTools
-	approvalTools := r.cfg.ApprovalTools
+	approvalTools, toolPerms := r.cfg.ApprovalTools, r.cfg.ToolPermissions
 	if prof != nil {
 		toolMode, enabled = prof.ToolMode, prof.EnabledTools
 		if len(prof.ApprovalTools) > 0 {
 			approvalTools = prof.ApprovalTools
+		}
+		if len(prof.ToolPermissions) > 0 {
+			toolPerms = prof.ToolPermissions
 		}
 	}
 	args := []string{
@@ -236,7 +239,7 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 		"--api-key=" + r.cfg.Model.APIKey,
 		"--no-pty", "--no-title", "--no-lsp",
 	}
-	if len(approvalTools) > 0 {
+	if runtime.HasRestrictiveToolPolicy(toolPerms, approvalTools) {
 		args = append(args, "--approval-mode=always-ask")
 	} else {
 		args = append(args, "--auto-approve")

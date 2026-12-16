@@ -103,3 +103,75 @@ func TestBuiltinRunnerToolApprovalApproveAndReject(t *testing.T) {
 		t.Fatalf("approve case: expected marker=true text=executed, got exists=%v text=%q", exists, text)
 	}
 }
+
+func TestBuiltinRunnerToolPermissionDenySkipsApprovalAndExecution(t *testing.T) {
+	ws := t.TempDir()
+	marker := filepath.Join(ws, "denied.txt")
+	var step atomic.Int32
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := step.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n == 1 {
+			args, _ := json.Marshal(map[string]any{"command": "echo nope > " + marker})
+			chunk := map[string]any{
+				"choices": []any{map[string]any{
+					"delta": map[string]any{
+						"tool_calls": []any{map[string]any{
+							"index": 0, "id": "call_deny", "type": "function",
+							"function": map[string]any{"name": "run_shell", "arguments": string(args)},
+						}},
+					},
+				}},
+			}
+			b, _ := json.Marshal(chunk)
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
+			return
+		}
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reply := "unexpected"
+		for _, m := range body.Messages {
+			if m.Role == "tool" && strings.Contains(m.Content, "denied by tool permission policy") {
+				reply = "policy_denied"
+			}
+		}
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": reply}}}})
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
+	}))
+	defer llm.Close()
+
+	cfg := bridgecfg.Config{
+		WorkspaceDir:    ws,
+		Runner:          "builtin-react",
+		ToolPermissions: map[string]string{"run_shell": "deny"},
+		Model:           bridgecfg.ModelConfig{BaseURL: llm.URL, Model: "test-model", Protocol: "openai-completions"},
+	}
+	r := New(cfg, nil)
+	ctx := runtime.WithApprovalBroker(context.Background(), runtime.NewApprovalBroker())
+	var out strings.Builder
+	var sawReq atomic.Bool
+	if err := r.HandleTurn(ctx, "req-deny-1", "s1", "run command", "", func(ev protocol.BridgeEvent) {
+		if ev.Type == protocol.EventApprovalRequest {
+			sawReq.Store(true)
+		}
+		if ev.Type == protocol.EventDelta {
+			out.WriteString(ev.Content)
+		}
+	}); err != nil {
+		t.Fatalf("HandleTurn: %v", err)
+	}
+	if sawReq.Load() {
+		t.Fatal("denied tool should NOT emit EventApprovalRequest")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("denied tool should NOT execute command")
+	}
+	if out.String() != "policy_denied" {
+		t.Fatalf("expected policy_denied, got %q", out.String())
+	}
+}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -31,12 +32,13 @@ type (
 		OMPBin, PIBin, MCPJSON, SkillsJSON, ToolMode, EgressIPHints string
 		EnabledTools                                                []string
 		ApprovalTools                                               []string
+		ToolPermissions                                             map[string]string
 		Model                                                       ModelConfig
 		Collab                                                      CollabConfig
 	}
 )
 
-const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=builtin-react|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT cli_command=|AGENT_CLI_CMD max_steps=30|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID`
+const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=builtin-react|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT cli_command=|AGENT_CLI_CMD max_steps=30|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS tool_permissions=|AX_TOOL_PERMISSIONS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID`
 
 func (m ModelConfig) EffectiveBaseURLForWebSearch(ws bool) string {
 	if !ws && strings.TrimSpace(m.DirectBaseURL) != "" {
@@ -104,7 +106,7 @@ func Load(configPath string) (Config, error) {
 		Runner: cmp.Or(gs("runner"), "builtin-react"), SystemPrompt: gs("system_prompt"), CLICommand: gs("cli_command"),
 		MaxSteps: maxSteps, Offline: offline, WebSearch: webSearch, OMPBin: gs("omp_bin"), PIBin: gs("pi_bin"),
 		MCPJSON: gs("mcp_json"), SkillsJSON: gs("skills_json"), ToolMode: strings.ToLower(gs("tool_mode")),
-		EnabledTools: splitCSV(gs("enabled_tools")), ApprovalTools: splitCSV(gs("approval_tools")), EgressIPHints: gs("egress_ip_hints"),
+		EnabledTools: splitCSV(gs("enabled_tools")), ApprovalTools: splitCSV(gs("approval_tools")), ToolPermissions: parseToolPermissions(gs("tool_permissions")), EgressIPHints: gs("egress_ip_hints"),
 		Model: ModelConfig{
 			BaseURL: strings.TrimRight(cmp.Or(gs("ai_base_url"), "https://api.openai.com/v1"), "/"),
 			APIKey:  cmp.Or(gs("openai_api_key"), "placeholder"), Model: cmp.Or(gs("ai_model"), "gpt-4o-mini"),
@@ -123,6 +125,42 @@ func splitCSV(raw string) (out []string) {
 		if s := strings.TrimSpace(p); s != "" {
 			out = append(out, s)
 		}
+	}
+	return out
+}
+func parseToolPermissions(raw string) map[string]string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	out := map[string]string{}
+	if strings.HasPrefix(s, "{") {
+		var m map[string]string
+		if json.Unmarshal([]byte(s), &m) == nil {
+			for k, v := range m {
+				if kk, vv := strings.TrimSpace(k), strings.ToLower(strings.TrimSpace(v)); kk != "" && vv != "" {
+					out[kk] = vv
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+			return nil
+		}
+	}
+	for _, entry := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok {
+			k, v, ok = strings.Cut(entry, ":")
+		}
+		if ok {
+			if kk, vv := strings.TrimSpace(k), strings.ToLower(strings.TrimSpace(v)); kk != "" && vv != "" {
+				out[kk] = vv
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

@@ -32,6 +32,33 @@ type (
 	}
 )
 
+func normalizeToolPermissions(raw map[string]string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		pat := strings.TrimSpace(k)
+		if pat == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "allow":
+			out[pat] = "allow"
+		case "ask", "approve", "approval":
+			out[pat] = "ask"
+		case "deny", "reject", "block":
+			out[pat] = "deny"
+		default:
+			return nil, errInvalid("tool_permissions[%q] 的策略值 %q 不合法，仅支持 allow / ask / deny", pat, v)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 func (s *HubService) recordApprovalRequest(ctx context.Context, ev protocol.BridgeEvent) {
 	as, ok := s.meta.(toolApprovalStore)
 	if !ok || strings.TrimSpace(ev.ApprovalID) == "" {

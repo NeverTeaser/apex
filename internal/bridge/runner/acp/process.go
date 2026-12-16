@@ -214,9 +214,9 @@ func (r *Runner) buildOpenCodeConfigJSON(skillsDir string) string {
 			},
 		},
 	}
-	// When HITL approval tools are configured on the task, instruct OpenCode to delegate
-	// permission checks through ACP `session/request_permission` -> Apex ApprovalBroker.
-	if len(r.cfg.ApprovalTools) > 0 {
+	// When per-tool ask/deny policies are configured on the task, instruct OpenCode to delegate
+	// permission checks through ACP `session/request_permission` -> Apex policy/ApprovalBroker.
+	if runtime.HasRestrictiveToolPolicy(r.cfg.ToolPermissions, r.cfg.ApprovalTools) {
 		cfg["permission"] = "ask"
 	}
 	b, err := json.Marshal(cfg)

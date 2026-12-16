@@ -337,13 +337,17 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 			return nil
 		}
 		parallel := len(msg.ToolCalls) > 1 && !slices.ContainsFunc(msg.ToolCalls, func(tc toolCall) bool {
-			return !readOnlyTool[tc.Function.Name] || r.requiresApproval(tc.Function.Name, rt.prof)
+			return !readOnlyTool[tc.Function.Name] || r.evaluateToolPolicy(tc.Function.Name, rt.prof) != runtime.ToolActionAllow
 		})
 		outs, codes, wg := make([]string, len(msg.ToolCalls)), make([]int, len(msg.ToolCalls)), sync.WaitGroup{}
 		for i, tc := range msg.ToolCalls {
 			emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolCall, Tool: tc.Function.Name, ToolInput: tc.Function.Arguments, SessionID: sess.SessionID, Runner: r.Name()})
 			run := func() {
-				if r.requiresApproval(tc.Function.Name, rt.prof) {
+				switch r.evaluateToolPolicy(tc.Function.Name, rt.prof) {
+				case runtime.ToolActionDeny:
+					outs[i], codes[i] = fmt.Sprintf("Tool execution %q denied by tool permission policy.", tc.Function.Name), 1
+					return
+				case runtime.ToolActionAsk:
 					if broker := runtime.ApprovalBrokerFrom(ctx); broker != nil {
 						var rb [6]byte
 						_, _ = rand.Read(rb[:])
@@ -386,11 +390,16 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 	return nil
 }
 
-func (r *Runner) requiresApproval(toolName string, prof *protocol.BridgeRuntimeProfile) bool {
-	list := r.cfg.ApprovalTools
-	if prof != nil && len(prof.ApprovalTools) > 0 {
-		list = prof.ApprovalTools
+func (r *Runner) evaluateToolPolicy(toolName string, prof *protocol.BridgeRuntimeProfile) runtime.ToolPermissionAction {
+	perms, list := r.cfg.ToolPermissions, r.cfg.ApprovalTools
+	if prof != nil {
+		if len(prof.ToolPermissions) > 0 {
+			perms = prof.ToolPermissions
+		}
+		if len(prof.ApprovalTools) > 0 {
+			list = prof.ApprovalTools
+		}
 	}
 	name := strings.ToLower(strings.TrimSpace(toolName))
-	return runtime.MatchApprovalPolicy(list, name, "", readOnlyTool[name])
+	return runtime.EvaluateToolPolicy(perms, list, name, "", readOnlyTool[name])
 }
