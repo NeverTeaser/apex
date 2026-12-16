@@ -560,7 +560,7 @@ export function CreateAgentModal({
                 {wsQuotaKnown && (
                   wsQuotaMatches && !runnerImgMismatch ? (
                     <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <span>{t('已对齐工作区「{ws}」快照配额（{cpu} CPU / {mem}），部署将直接复用快照秒启。', 'Aligned with workspace "{ws}" snapshot quota ({cpu} CPU / {mem}) for fast startup.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
+                      <span>{t('已对齐工作区「{ws}」快照配额（{cpu} CPU / {mem}），部署将直接复用快照快速启动。', 'Aligned with workspace "{ws}" snapshot quota ({cpu} CPU / {mem}) for fast startup.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
                     </div>
                   ) : runnerImgMismatch ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
@@ -803,7 +803,7 @@ export function CreateAgentModal({
                           <div key={m.id} className={`rounded-lg border transition ${on ? 'border-violet-600 bg-violet-50/70 ring-1 ring-violet-600 dark:border-violet-500 dark:bg-violet-500/10' : 'border-slate-200 bg-white dark:border-zinc-700 dark:bg-zinc-900'}`}>
                             <button type="button" className="flex w-full items-start justify-between gap-3 p-2.5 text-left" onClick={() => patch((p) => { const next = { ...p.selectedMCPBindings }; if (m.id in next) delete next[m.id]; else next[m.id] = []; return { selectedMCPBindings: next }; })}>
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2"><span className="truncate text-xs font-semibold">{m.name}</span><Badge mono>{m.transport} · {t('{n} 工具', '{n} tools', { n: tools.length })}</Badge>{m.has_secret && <Badge tone="emerald">{t('零明文代理', 'Secret Proxy')}</Badge>}</div>
+                                <div className="flex flex-wrap items-center gap-2"><span className="truncate text-xs font-semibold">{m.name}</span><Badge mono>{m.transport} · {t('{n} 工具', '{n} tools', { n: tools.length })}</Badge>{m.has_secret && <Badge tone="emerald">{t('密钥代理', 'Secret Proxy')}</Badge>}</div>
                                 {m.description && <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500 dark:text-zinc-400">{m.description}</p>}
                               </div>
                               <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${on ? 'border-violet-600 bg-violet-600 text-white' : 'border-slate-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>{on && <Check className="h-3 w-3" />}</span>
@@ -886,7 +886,7 @@ export function CreateAgentModal({
 
         {tab === 'env' && (
           <div className="space-y-4">
-            <SectionCard title={t('选择治理环境变量配置集', 'Managed Env Profiles')} extra={onNavigate && <LibLink label={t('管理环境变量库', 'Manage Env Profiles')} onClick={() => onNavigate('env-profiles')} />}>
+            <SectionCard title={t('环境变量配置集', 'Env Profiles')} extra={onNavigate && <LibLink label={t('管理环境变量库', 'Manage Env Profiles')} onClick={() => onNavigate('env-profiles')} />}>
               {!autoEnvs.length && !pickEnvs.length ? <EmptyLibBanner text={t('暂无可用环境变量配置集，可先在环境变量库统一维护脱敏变量后再直接勾选关联。', 'No env profiles available. Create secret-managed env profiles in the Env Profile Library first.')} btnLabel={t('前往环境变量库', 'Open Env Profiles')} onAction={onNavigate ? () => onNavigate('env-profiles') : undefined} /> : (
                 <>
                   {autoEnvs.length > 0 && <div className="space-y-1.5"><div className="text-[11px] text-slate-500">{t('已自动注入', 'Auto-injected')}</div><div className="flex flex-wrap gap-1.5">{autoEnvs.map((p) => <Badge key={p.id} tone="emerald" title={p.entries.map((e) => e.key).join(', ')}>{p.name} · {t('{n} 项', '{n} vars', { n: p.entries.length })}</Badge>)}</div></div>}

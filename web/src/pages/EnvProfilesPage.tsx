@@ -78,7 +78,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, onNotify }: {
               <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
               {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组全局自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
             </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('统一治理租户与全局沙箱环境变量，支持敏感值脱敏存储、按运行时范围自动注入或在部署实例时一键挂载。', 'Manage tenant and global sandbox environment variables with secret masking, runtime-scoped auto-injection, or one-click attach on deploy.')}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('集中管理租户与全局环境变量，支持敏感值脱敏存储、按运行时自动注入或在部署实例时挂载。', 'Manage tenant and global environment variables with secret masking, runtime-scoped auto-injection, or attach on deploy.')}</p>
           </div>
           <div className="flex items-center gap-2">
             <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称或变量键...', 'Search by name or variable key...')} className="w-52" />

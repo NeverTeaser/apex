@@ -342,42 +342,115 @@ export function PlatformConfigPage({
   ], [currentUser?.id, isAdmin, defGW, t]);
 
   const gwCols = useMemo<ColumnDef<AXGateway, unknown>[]>(() => {
+    const parseRules = (g: AXGateway) => {
+      const authHosts: Array<{ host: string; header: string }> = [], customEps: Array<{ url: string; ip?: string }> = [];
+      let plainHttps = 0, plainHttp = 0, platformURL = '';
+      for (const r of g.spec?.egress ?? []) {
+        for (const [proto, rule] of [['https', r.https], ['http', r.http]] as const) {
+          if (!rule) continue;
+          const hdrs = rule.effects?.replaceHeaders ?? [], ports = rule.ports?.numbers ?? [], hosts = rule.hostnames ?? [];
+          if (hdrs.length) hosts.forEach((h) => authHosts.push({ host: proto === 'http' ? `http://${h}` : `${h}${ports.length && ports[0] !== 443 ? `:${ports[0]}` : ''}`, header: `${hdrs[0].header || 'Auth'} (${(hdrs[0].prefix || '').trim() || 'Header'})` }));
+          else if (ports.length) hosts.forEach((h) => {
+            if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}:${ports[0]}`; return; }
+            ports.forEach((p) => customEps.push({ url: `${proto}://${h}:${p}`, ip: decodeIPAlias(h, aliasDomain) }));
+          });
+          else {
+            hosts.forEach((h) => {
+              if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}`; return; }
+              const ip = decodeIPAlias(h, aliasDomain);
+              if (ip) customEps.push({ url: `${proto}://${h}`, ip });
+            });
+            if (proto === 'https') plainHttps += hosts.length;
+            else plainHttp += hosts.filter((h) => !isPlatformBridgeHost(h, platformEp.host)).length;
+          }
+        }
+      }
+      return { authHosts, customEps, plainHttps, plainHttp, platformURL };
+    };
     return [
-      { id: 'name', header: t('网关名称', 'Gateway Name'), accessorFn: (r) => r.metadata.name, cell: ({ row }) => <span className="font-semibold">{row.original.metadata.name}</span> },
-      { id: 'atespace', header: t('命名空间', 'Namespace'), accessorFn: (r) => r.metadata.atespace || 'default', cell: ({ row }) => <Badge>{row.original.metadata.atespace || 'default'}</Badge> },
+      {
+        id: 'name', header: t('网关名称', 'Gateway'), accessorFn: (r) => `${r.metadata.name} ${r.metadata.atespace || 'default'}`,
+        cell: ({ row: { original: g } }) => (
+          <div className="whitespace-nowrap">
+            <div className="font-semibold text-slate-900 dark:text-zinc-100">{g.metadata.name}</div>
+            <div className="mt-0.5 font-mono text-[11px] text-slate-400">{g.metadata.atespace || 'default'}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'auth', header: t('鉴权域名', 'Auth Hosts'), enableSorting: false,
+        cell: ({ row: { original: g } }) => {
+          const { authHosts } = parseRules(g);
+          if (!authHosts.length) return <span className="text-xs text-slate-400">—</span>;
+          return (
+            <div className="space-y-0.5 font-mono text-xs text-slate-700 dark:text-zinc-200">
+              {authHosts.slice(0, 2).map((a, i) => (
+                <div key={`a${i}`} title={a.header} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <KeyRound className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>{a.host}</span>
+                </div>
+              ))}
+              {authHosts.length > 2 && <div className="text-[11px] text-slate-400" title={authHosts.map((a) => a.host).join('\n')}>+{authHosts.length - 2}</div>}
+            </div>
+          );
+        },
+      },
       {
         id: 'rules', header: t('放行规则', 'Egress Rules'), enableSorting: false,
-        cell: ({ row }) => {
-          const authHosts: Array<{ host: string; header: string }> = [], customEps: Array<{ url: string; ip?: string }> = [];
-          let plainHttps = 0, plainHttp = 0, platformURL = '';
-          for (const r of row.original.spec?.egress ?? []) {
-            for (const [proto, rule] of [['https', r.https], ['http', r.http]] as const) {
-              if (!rule) continue;
-              const hdrs = rule.effects?.replaceHeaders ?? [], ports = rule.ports?.numbers ?? [], hosts = rule.hostnames ?? [];
-              if (hdrs.length) hosts.forEach((h) => authHosts.push({ host: proto === 'http' ? `http://${h}` : `${h}${ports.length && ports[0] !== 443 ? `:${ports[0]}` : ''}`, header: `${hdrs[0].header || 'Auth'} (${(hdrs[0].prefix || '').trim() || 'Header'})` }));
-              else if (ports.length) hosts.forEach((h) => {
-                if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}:${ports[0]}`; return; }
-                ports.forEach((p) => customEps.push({ url: `${proto}://${h}:${p}`, ip: decodeIPAlias(h, aliasDomain) }));
-              });
-              else {
-                hosts.forEach((h) => {
-                  if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}`; return; }
-                  const ip = decodeIPAlias(h, aliasDomain);
-                  if (ip) customEps.push({ url: `${proto}://${h}`, ip });
-                });
-                if (proto === 'https') plainHttps += hosts.length;
-                else plainHttp += hosts.filter((h) => !isPlatformBridgeHost(h, platformEp.host)).length;
-              }
-            }
-          }
+        cell: ({ row: { original: g } }) => {
+          const { customEps, plainHttps, plainHttp, platformURL } = parseRules(g);
           return (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              {authHosts.map((a, i) => <Badge key={`a${i}`} tone="emerald" mono title={a.header}><KeyRound className="h-3 w-3" /> {a.host}</Badge>)}
-              {platformURL
-                ? <Badge tone="indigo" mono title={platformURL}><Server className="h-3 w-3" /> {t('控制面', 'Control Plane')}</Badge>
-                : <Badge tone="amber" title={t('缺少控制面地址，编辑保存或创建实例时将自动补全', 'Missing control-plane egress; will be auto-added on save or instance creation')}>{t('待补全控制面', 'Control Plane Pending')}</Badge>}
-              {customEps.map((ep, i) => <button key={`c${i}`} type="button" title={ep.ip ? t('点击复制沙箱内访问地址（映射到 {ip}）', 'Click to copy sandbox access URL (mapped to {ip})', { ip: ep.ip }) : t('点击复制自定义端口地址', 'Click to copy custom port URL')} onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制沙箱访问地址 {url}', 'Copied sandbox URL {url}', { url: ep.url }), 'ok'); }} className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300">{ep.url}{ep.ip && <span className="text-[10px] opacity-75">({ep.ip})</span>}</button>)}
-              {plainHttps > 0 && <Badge mono>HTTPS +{plainHttps}</Badge>}{plainHttp > 0 && <Badge mono>HTTP +{plainHttp}</Badge>}
+            <div className="min-w-0 space-y-1 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600 dark:text-zinc-300">
+                {platformURL ? (
+                  <span title={platformURL} className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-zinc-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    {t('控制面', 'Control Plane')}
+                  </span>
+                ) : (
+                  <Badge tone="amber" title={t('缺少控制面地址，保存或创建实例时会自动补全', 'Missing control-plane egress; auto-added on save')}>
+                    {t('待补全控制面', 'Control Plane Pending')}
+                  </Badge>
+                )}
+                {plainHttps > 0 && (
+                  <>
+                    <span className="text-slate-300 dark:text-zinc-700">·</span>
+                    <span className="font-mono text-slate-500 dark:text-zinc-400">HTTPS {plainHttps}</span>
+                  </>
+                )}
+                {plainHttp > 0 && (
+                  <>
+                    <span className="text-slate-300 dark:text-zinc-700">·</span>
+                    <span className="font-mono text-slate-500 dark:text-zinc-400">HTTP {plainHttp}</span>
+                  </>
+                )}
+                {customEps.length > 0 && (
+                  <>
+                    <span className="text-slate-300 dark:text-zinc-700">·</span>
+                    <span className="text-slate-500 dark:text-zinc-400">{t('自定义端点 {n}', '{n} custom', { n: customEps.length })}</span>
+                  </>
+                )}
+              </div>
+              {customEps.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
+                  {customEps.slice(0, 2).map((ep, i) => (
+                    <button
+                      key={`c${i}`}
+                      type="button"
+                      title={ep.ip ? t('点击复制：{url} -> {ip}', 'Click to copy: {url} -> {ip}', { url: ep.url, ip: ep.ip }) : t('点击复制：{url}', 'Click to copy: {url}', { url: ep.url })}
+                      onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制 {url}', 'Copied {url}', { url: ep.url }), 'ok'); }}
+                      className="max-w-[260px] truncate text-left text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      {ep.url}
+                    </button>
+                  ))}
+                  {customEps.length > 2 && (
+                    <span className="text-slate-400" title={customEps.map((e) => e.ip ? `${e.url} (${e.ip})` : e.url).join('\n')}>
+                      +{customEps.length - 2}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           );
         },
