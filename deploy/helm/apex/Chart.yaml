@@ -1,0 +1,19 @@
+apiVersion: v2
+name: apex
+description: Apex multi-runtime Cloud Agent Platform control plane on Kubernetes, AX, and gVisor
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - ai
+  - agent
+  - sandbox
+  - gvisor
+  - kubernetes
+  - a2a
+  - mcp
+home: https://github.com/NeverTeaser/apex
+sources:
+  - https://github.com/NeverTeaser/apex
+annotations:
+  licenses: Apache-2.0

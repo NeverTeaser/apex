@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Blocks, BookOpen, CheckCircle2, CloudDownload, FileArchive, KeyRound, Loader2, Pencil, Plug, Plus, Radar, RefreshCw, Trash2, Upload, Wrench } from 'lucide-react';
+import { useConfirm } from '../components/ConfirmDialog';
+import { Badge, Btn, Checkbox, CLS, Field, GatewaySelect, Modal, SearchInput, Select, Tabs } from '../components/ui';
+import { hubAPI } from '../lib/api';
+import { useI18n } from '../lib/i18n';
+import type { AXGateway, MCPServerItem, SkillItem } from '../types/api';
+
+const CAP_TAB_KEY = 'apex_capabilities_tab';
+
+export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabChange, isAdmin, canManage, onNotify }: {
+  gateways: AXGateway[]; defaultGateway: string; initialTab?: 'skills' | 'mcps'; onTabChange?: (tab: 'skills' | 'mcps') => void; isAdmin: boolean;
+  canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+}) {
+  const { t } = useI18n();
+  const confirm = useConfirm();
+  const [tab, setTab] = useState<'skills' | 'mcps'>(() => initialTab || (localStorage.getItem(CAP_TAB_KEY) === 'mcps' ? 'mcps' : 'skills'));
+  const [skills, setSkills] = useState<SkillItem[]>([]), [mcps, setMcps] = useState<MCPServerItem[]>([]);
+  const [loading, setLoading] = useState(false), [search, setSearch] = useState(''), [discoveringID, setDiscoveringID] = useState<string | null>(null);
+  const initSkill = () => ({
+    id: '', name: '', slug: '', desc: '', category: 'general',
+    content: t(
+      '---\nname: my-skill\ndescription: 简短描述该技能适用场景\n---\n\n在这里编写技能执行步骤与规范...\n',
+      '---\nname: my-skill\ndescription: Brief description of when to use this skill\n---\n\nWrite skill instructions and guidelines here...\n',
+    ),
+    sourceType: 'local' as 'local' | 'skillhub' | 'git', externalID: '', sourceURL: '', bundleURL: '', version: '1.0.0', shared: true,
+  });
+  const initZip = () => ({ file: null as File | null, name: '', slug: '', category: 'general', version: '1.0.0', shared: true });
+  const initMCP = () => ({ id: '', name: '', slug: '', desc: '', transport: 'http' as 'http' | 'sse' | 'stdio', endpoint: '', command: '', argsText: '', apiKey: '', authMode: 'bearer' as 'bearer' | 'x-api-key', gateway: gateways[0]?.metadata.name || defaultGateway, defaultAllowed: '', sourceType: 'local' as 'local' | 'skillhub', externalID: '', shared: true, enabled: true });
+  const [skOpen, setSkOpen] = useState(false), [sk, setSk] = useState(initSkill), [skSaving, setSkSaving] = useState(false);
+  const [zipOpen, setZipOpen] = useState(false), [zf, setZF] = useState(initZip), [zipUploading, setZipUploading] = useState(false);
+  const [replaceZipUploading, setReplaceZipUploading] = useState(false);
+  const zipInputRef = useRef<HTMLInputElement | null>(null), replaceZipRef = useRef<HTMLInputElement | null>(null);
+  const [mcpOpen, setMcpOpen] = useState(false), [mf, setMF] = useState(initMCP), [mSaving, setMSaving] = useState(false);
+
+  useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
+  useEffect(() => { localStorage.setItem(CAP_TAB_KEY, tab); onTabChange?.(tab); }, [tab, onTabChange]);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try { const [s, m] = await Promise.all([hubAPI.listSkills(), hubAPI.listMCPServers()]); setSkills(s.skills || []); setMcps(m.mcp_servers || []); }
+    catch (err) { onNotify(t('加载能力库失败: {err}', 'Failed to load capabilities: {err}', { err: (err as Error).message }), 'err'); } finally { setLoading(false); }
+  }, [onNotify, t]);
+  useEffect(() => { void loadAll(); }, [loadAll]);
+
+  const handleSaveSkill = async () => {
+    if (!sk.name.trim() || !sk.content.trim()) return onNotify(t('请填写 Skill 名称和正文内容', 'Please enter a Skill name and content'), 'err');
+    setSkSaving(true);
+    try {
+      await hubAPI.upsertSkill({ id: sk.id || undefined, name: sk.name.trim(), slug: sk.slug.trim() || undefined, description: sk.desc.trim(), category: sk.category.trim() || 'general', content: sk.content, source_type: sk.sourceType, external_id: sk.externalID.trim(), source_url: sk.sourceURL.trim(), bundle_url: sk.bundleURL.trim() || undefined, version: sk.version.trim() || '1.0.0', is_shared: sk.shared });
+      setSkOpen(false); onNotify(t('Skill「{name}」已保存', 'Skill "{name}" saved', { name: sk.name.trim() }), 'ok'); void loadAll();
+    } catch (err) { onNotify(t('保存 Skill 失败: {err}', 'Failed to save Skill: {err}', { err: (err as Error).message }), 'err'); } finally { setSkSaving(false); }
+  };
+
+  const handleUploadSkillZip = async () => {
+    if (!zf.file) return onNotify(t('请先选择一个 .zip 压缩包', 'Please select a .zip archive first'), 'err');
+    setZipUploading(true);
+    try {
+      const res = await hubAPI.uploadSkillZip(zf.file, { name: zf.name.trim() || undefined, slug: zf.slug.trim() || undefined, category: zf.category.trim() || undefined, version: zf.version.trim() || undefined, is_shared: zf.shared });
+      const totalFiles = Object.values(res.file_counts || {}).reduce((a, b) => a + b, 0);
+      setZipOpen(false); setZF(initZip());
+      onNotify(
+        res.skills.length === 1
+          ? t('已上传并导入 Skill「{name}」（含 {files} 个文件），可在创建/编辑 Agent 时直接勾选挂载', 'Imported Skill "{name}" ({files} files) — ready to mount on any Agent', { name: res.skills[0].name, files: totalFiles })
+          : t('已批量导入 {count} 个 Skill（共 {files} 个文件）', 'Batch imported {count} Skills ({files} files total)', { count: res.skills.length, files: totalFiles }),
+        'ok',
+      );
+      void loadAll();
+    } catch (err) { onNotify(t('上传 Skill ZIP 失败: {err}', 'Skill ZIP upload failed: {err}', { err: (err as Error).message }), 'err'); } finally { setZipUploading(false); }
+  };
+
+  const handleReplaceEditZip = async (file: File | null) => {
+    if (!file || !sk.id) return;
+    setReplaceZipUploading(true);
+    try {
+      const res = await hubAPI.uploadSkillZip(file, { id: sk.id, name: sk.name.trim() || undefined, slug: sk.slug.trim() || undefined, description: sk.desc.trim() || undefined, category: sk.category.trim() || undefined, version: sk.version.trim() || undefined, is_shared: sk.shared });
+      const updated = res.skills[0];
+      if (updated) {
+        setSk((p) => ({ ...p, name: updated.name, slug: updated.slug, desc: updated.description || p.desc, content: updated.content, bundleURL: updated.bundle_url || '' }));
+        onNotify(t('已替换为新 ZIP 包（含 {files} 个文件）', 'Replaced with new ZIP bundle ({files} files)', { files: res.file_counts?.[updated.id] || 1 }), 'ok');
+        void loadAll();
+      }
+    } catch (err) { onNotify(t('替换 ZIP 失败: {err}', 'Replace ZIP failed: {err}', { err: (err as Error).message }), 'err'); } finally { setReplaceZipUploading(false); }
+  };
+
+  const handleSaveMCP = async () => {
+    if (!mf.name.trim()) return onNotify(t('请填写 MCP 服务名称', 'Please enter an MCP server name'), 'err');
+    setMSaving(true);
+    try {
+      const saved = await hubAPI.upsertMCPServer({ id: mf.id || undefined, name: mf.name.trim(), slug: mf.slug.trim() || undefined, description: mf.desc.trim(), transport: mf.transport, endpoint: mf.transport !== 'stdio' ? mf.endpoint.trim() : '', command: mf.transport === 'stdio' ? mf.command.trim() : '', args: mf.transport === 'stdio' ? mf.argsText.split('\n').map((x) => x.trim()).filter(Boolean) : [], api_key: mf.apiKey.trim(), auth_header_mode: mf.authMode, gateway_name: mf.gateway, default_allowed_tools: mf.defaultAllowed.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean), source_type: mf.sourceType, external_id: mf.externalID.trim(), is_shared: mf.shared, enabled: mf.enabled });
+      setMcpOpen(false); onNotify(t('MCP「{name}」已保存', 'MCP "{name}" saved', { name: saved.name }), 'ok'); void loadAll();
+    } catch (err) { onNotify(t('保存 MCP 失败: {err}', 'Failed to save MCP: {err}', { err: (err as Error).message }), 'err'); } finally { setMSaving(false); }
+  };
+
+  const handleDiscover = async (m: MCPServerItem) => {
+    setDiscoveringID(m.id);
+    try { const r = await hubAPI.discoverMCPTools(m.id); onNotify(t('已从「{name}」探测到 {count} 个工具', 'Discovered {count} tools from "{name}"', { name: m.name, count: r.tools.length }), 'ok'); void loadAll(); }
+    catch (err) { onNotify(t('探测工具失败: {err}', 'Failed to discover tools: {err}', { err: (err as Error).message }), 'err'); } finally { setDiscoveringID(null); }
+  };
+
+  const confirmDel = async (title: string, target: string, description: string, fn: () => Promise<unknown>, okMsg: string) => {
+    if (!(await confirm({ title, target, description }))) return;
+    try { await fn(); onNotify(okMsg, 'ok'); void loadAll(); } catch (err) { onNotify(t('删除失败: {err}', 'Delete failed: {err}', { err: (err as Error).message }), 'err'); }
+  };
+
+  const q = search.trim().toLowerCase();
+  const match = (x: { name: string; slug: string; description?: string }) => !q || `${x.name} ${x.slug} ${x.description || ''}`.toLowerCase().includes(q);
+  const fSkills = skills.filter(match), fMCPs = mcps.filter(match);
+
+  return (
+    <div className="h-full overflow-y-auto p-6">
+      <div className="mx-auto max-w-7xl space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight"><Blocks className="h-5 w-5 text-blue-600 dark:text-blue-400" />{t('能力库', 'Capabilities')}</h1>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{t('管理运行时可用的 Skill、MCP 服务和工具权限。', 'Manage Skills, MCP servers, and tool permissions available to runtimes.')}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Btn onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
+            {canManage && tab === 'skills' && <Btn variant="soft" onClick={() => { setZF(initZip()); setZipOpen(true); }}><Upload className="h-3.5 w-3.5" />{t('上传 Skill (.zip)', 'Upload Skill (.zip)')}</Btn>}
+            {canManage && <Btn variant="primary" onClick={() => { if (tab === 'skills') { setSk(initSkill()); setSkOpen(true); } else { setMF(initMCP()); setMcpOpen(true); } }}><Plus className="h-3.5 w-3.5" />{tab === 'skills' ? t('新建 Skill', 'New Skill') : t('新建 MCP 服务', 'New MCP Server')}</Btn>}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs value={tab} onChange={setTab} items={[{ id: 'skills', label: t('Skill 技能库 ({count})', 'Skills ({count})', { count: skills.length }), icon: BookOpen }, { id: 'mcps', label: t('MCP 服务库 ({count})', 'MCP Servers ({count})', { count: mcps.length }), icon: Plug }]} />
+          <div className="flex items-center gap-2">
+            <SearchInput value={search} onChange={setSearch} placeholder={tab === 'skills' ? t('搜索 Skill 名称、描述...', 'Search Skills by name or description...') : t('搜索 MCP 名称、工具...', 'Search MCP servers by name or tool...')} className="w-64" />
+            <span title={t('表结构已预留 source_type=skillhub / external_id / version / bundle_url，对接内部 SkillHub API 后可直接一键同步', 'Schema reserves source_type=skillhub / external_id / version / bundle_url for one-click sync with internal SkillHub APIs')} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+              <CloudDownload className="h-3.5 w-3.5 text-blue-500" />{t('SkillHub 同步已就绪', 'SkillHub Sync Ready')}
+            </span>
+          </div>
+        </div>
+
+        {tab === 'skills' && (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {!fSkills.length ? <div className="col-span-full rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center text-xs text-slate-400 dark:border-zinc-800 dark:bg-zinc-900">{t('暂无 Skill，点击右上角「新建 Skill」创建首个可复用技能包', 'No Skills yet. Click "New Skill" above to create your first reusable skill.')}</div> : fSkills.map((s) => (
+              <div key={s.id} className={`${CLS.card} flex flex-col justify-between p-4 transition hover:border-blue-200 dark:hover:border-blue-500/30`}>
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5"><h3 className="truncate text-sm font-semibold">{s.name}</h3><Badge tone={s.source_type === 'skillhub' ? 'violet' : 'slate'}>{s.source_type === 'skillhub' ? 'SkillHub' : s.source_type === 'git' ? 'Git' : t('本地', 'Local')}</Badge>{s.bundle_url && <Badge tone="blue"><FileArchive className="h-2.5 w-2.5" />{t('ZIP 包', 'ZIP')}</Badge>}{s.is_shared && <Badge tone="emerald">{t('共享', 'Shared')}</Badge>}</div>
+                      <div className="mt-0.5 font-mono text-[11px] text-slate-400">{s.slug} · v{s.version || '1.0.0'}</div>
+                    </div>
+                    {canManage && (
+                      <div className="flex shrink-0 gap-1">
+                        <Btn variant="ghost" size="icon" title={t('编辑', 'Edit')} onClick={() => { setSk({ id: s.id, name: s.name, slug: s.slug, desc: s.description || '', category: s.category || 'general', content: s.content, sourceType: (s.source_type as 'local' | 'skillhub' | 'git') || 'local', externalID: s.external_id || '', sourceURL: s.source_url || '', bundleURL: s.bundle_url || '', version: s.version || '1.0.0', shared: Boolean(s.is_shared) }); setSkOpen(true); }}><Pencil className="h-3.5 w-3.5" /></Btn>
+                        <Btn variant="ghost" size="icon" title={t('删除', 'Delete')} className="hover:bg-red-50 hover:text-red-600" onClick={() => void confirmDel(t('删除 Skill', 'Delete Skill'), s.name, t('确认从能力库删除该 Skill？相关配置将在下次刷新时解除对该 Skill 的绑定。', 'Delete this Skill from Capabilities? Related configs will unbind it on next refresh.'), () => hubAPI.deleteSkill(s.id), t('已删除 Skill「{name}」', 'Deleted Skill "{name}"', { name: s.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-xs text-slate-600 dark:text-zinc-400">{s.description || s.content.slice(0, 120)}</p>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-400 dark:border-zinc-800"><Badge>{s.category || 'general'}</Badge><span>{s.owner_username || t('平台', 'Platform')}</span></div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'mcps' && (
+          <div className="space-y-3">
+            {!fMCPs.length ? <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center text-xs text-slate-400 dark:border-zinc-800 dark:bg-zinc-900">{t('暂无 MCP 服务，点击右上角「新建 MCP 服务」接入并探测工具列表', 'No MCP servers yet. Click "New MCP Server" above to connect and discover tools.')}</div> : fMCPs.map((m) => (
+              <div key={m.id} className={`${CLS.card} p-4`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{m.name}</h3><Badge tone="blue" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>
+                    <div className="font-mono text-[11.5px] text-slate-500">{m.slug} · {m.transport === 'stdio' ? `${m.command} ${(m.args || []).join(' ')}` : m.endpoint}</div>
+                    {m.description && <p className="text-xs text-slate-600 dark:text-zinc-400">{m.description}</p>}
+                  </div>
+                  {canManage && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {m.transport !== 'stdio' && <Btn variant="soft" size="xs" disabled={discoveringID === m.id} onClick={() => void handleDiscover(m)}>{discoveringID === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}{t('探测工具', 'Discover Tools')}</Btn>}
+                      <Btn size="xs" onClick={() => { setMF({ id: m.id, name: m.name, slug: m.slug, desc: m.description || '', transport: (m.transport as 'http' | 'sse' | 'stdio') || 'http', endpoint: m.endpoint || '', command: m.command || '', argsText: (m.args || []).join('\n'), apiKey: '', authMode: m.auth_header_name?.toLowerCase() === 'x-api-key' ? 'x-api-key' : 'bearer', gateway: m.gateway_name || defaultGateway, defaultAllowed: (m.default_allowed_tools || []).join(', '), sourceType: (m.source_type as 'local' | 'skillhub') || 'local', externalID: m.external_id || '', shared: Boolean(m.is_shared), enabled: m.enabled }); setMcpOpen(true); }}>{t('编辑', 'Edit')}</Btn>
+                      <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除 MCP 服务', 'Delete MCP Server'), m.name, t('确认从能力库移除该 MCP 服务？', 'Remove this MCP server from Capabilities?'), () => hubAPI.deleteMCPServer(m.id), t('已删除 MCP「{name}」', 'Deleted MCP "{name}"', { name: m.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                    </div>
+                  )}
+                </div>
+                <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
+                  {m.cached_tools?.length ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500"><Wrench className="h-3 w-3" /> {t('已探测 {count} 个工具：', '{count} tools discovered:', { count: m.cached_tools.length })}</span>
+                      {m.cached_tools.map((tl) => { const restricted = (m.default_allowed_tools || []).length > 0 && !(m.default_allowed_tools || []).includes(tl.name); return <Badge key={tl.name} mono title={tl.description || tl.name} tone={restricted ? 'slate' : 'emerald'} className={restricted ? 'line-through opacity-60' : ''}>{!restricted && <CheckCircle2 className="h-2.5 w-2.5" />}{tl.name}</Badge>; })}
+                    </div>
+                  ) : <div className="text-[11px] text-slate-400">{m.transport !== 'stdio' ? t('尚未探测工具列表，点击「探测工具」查看可用工具', 'Tools not discovered yet. Click "Discover Tools" to inspect available tools.') : t('Stdio MCP 可在编辑中配置默认允许工具白名单', 'Configure default allowed tools whitelist in Edit for Stdio MCP')}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Modal open={skOpen} size="2xl" title={sk.id ? t('编辑 Skill', 'Edit Skill') : t('新建 Skill', 'New Skill')} onClose={() => setSkOpen(false)} footer={<><Btn onClick={() => setSkOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={skSaving} onClick={() => void handleSaveSkill()}>{skSaving ? t('保存中...', 'Saving...') : t('保存 Skill', 'Save Skill')}</Btn></>}>
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('名称 *', 'Name *')}><input value={sk.name} onChange={(e) => setSk((p) => ({ ...p, name: e.target.value }))} placeholder={t('例如：周报自动生成', 'e.g. Weekly Report Generator')} className={CLS.input} /></Field>
+            <Field label={t('目录标识', 'Slug')}><input value={sk.slug} onChange={(e) => setSk((p) => ({ ...p, slug: e.target.value }))} placeholder={t('自动生成，如 weekly-report', 'Auto-generated, e.g. weekly-report')} className={`${CLS.input} font-mono`} /></Field>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label={t('分类', 'Category')}><input value={sk.category} onChange={(e) => setSk((p) => ({ ...p, category: e.target.value }))} placeholder="ops / coding / office" className={CLS.input} /></Field>
+            <Field label={t('来源', 'Source')}>
+              <Select
+                value={sk.sourceType}
+                onChange={(sourceType) => setSk((p) => ({ ...p, sourceType }))}
+                searchable={false}
+                options={[
+                  { value: 'local', label: t('站内自建', 'Built in Hub') },
+                  { value: 'skillhub', label: t('内部 SkillHub', 'Internal SkillHub') },
+                  { value: 'git', label: t('Git 仓库', 'Git Repository') },
+                ]}
+              />
+            </Field>
+            <Field label={t('版本号', 'Version')}><input value={sk.version} onChange={(e) => setSk((p) => ({ ...p, version: e.target.value }))} className={`${CLS.input} font-mono`} /></Field>
+          </div>
+          {sk.sourceType !== 'local' && (
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-purple-200/70 bg-purple-50/40 p-3 dark:border-purple-500/20 dark:bg-purple-500/5">
+              <Field label="SkillHub ID"><input value={sk.externalID} onChange={(e) => setSk((p) => ({ ...p, externalID: e.target.value }))} placeholder={t('例如：sre/loki-triage', 'e.g. sre/loki-triage')} className={`${CLS.input} font-mono`} /></Field>
+              <Field label={t('来源地址', 'Source URL')}><input value={sk.sourceURL} onChange={(e) => setSk((p) => ({ ...p, sourceURL: e.target.value }))} placeholder="https://skillhub.internal/..." className={`${CLS.input} font-mono`} /></Field>
+            </div>
+          )}
+          <Field label={t('简介', 'Description')}><input value={sk.desc} onChange={(e) => setSk((p) => ({ ...p, desc: e.target.value }))} placeholder={t('一句话介绍该技能的用途', 'One-line summary of what this skill does')} className={CLS.input} /></Field>
+          <Field label={t('SKILL.md 正文 *', 'SKILL.md Content *')}><textarea rows={10} value={sk.content} onChange={(e) => setSk((p) => ({ ...p, content: e.target.value }))} className={`${CLS.textarea} font-mono`} /></Field>
+          {sk.id && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
+              <div className="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-zinc-300">
+                <FileArchive className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>{sk.bundleURL ? t('已挂载完整 Skill ZIP 文件包（含 scripts / references 等附属文件）', 'Complete Skill ZIP bundle attached (includes scripts/references)') : t('当前为纯文本 SKILL.md，可上传 .zip 包附加脚本与资源文件', 'Text-only SKILL.md; upload a .zip bundle to attach scripts & assets')}</span>
+              </div>
+              <input ref={replaceZipRef} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { void handleReplaceEditZip(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+              <Btn size="xs" variant="soft" disabled={replaceZipUploading} onClick={() => replaceZipRef.current?.click()}>
+                {replaceZipUploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+                {sk.bundleURL ? t('替换 ZIP 包', 'Replace ZIP') : t('附加 ZIP 包', 'Attach ZIP')}
+              </Btn>
+            </div>
+          )}
+          <Checkbox checked={sk.shared} onChange={(shared) => setSk((p) => ({ ...p, shared }))} label={isAdmin ? t('平台/租户共享（租户成员可用）', 'Platform / tenant shared (available to tenant members)') : t('租户内共享', 'Share within tenant')} />
+        </div>
+      </Modal>
+
+      <Modal open={zipOpen} size="lg" title={t('上传 Skill 压缩包 (.zip)', 'Upload Skill Archive (.zip)')} onClose={() => { if (!zipUploading) setZipOpen(false); }} footer={<><Btn disabled={zipUploading} onClick={() => setZipOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={zipUploading || !zf.file} onClick={() => void handleUploadSkillZip()}>{zipUploading ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('上传解析中...', 'Uploading...')}</> : <><Upload className="h-3.5 w-3.5" /> {t('上传并导入', 'Upload & Import')}</>}</Btn></>}>
+        <div className="space-y-3 text-xs">
+          <input ref={zipInputRef} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => { const file = e.target.files?.[0] ?? null; if (file) setZF((p) => ({ ...p, file })); e.target.value = ''; }} />
+          <div
+            onClick={() => zipInputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); const file = e.dataTransfer.files?.[0]; if (file) setZF((p) => ({ ...p, file })); }}
+            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-7 text-center transition hover:border-blue-400 hover:bg-blue-50/40 dark:border-zinc-700 dark:bg-zinc-900/50 dark:hover:border-blue-500/60"
+          >
+            <FileArchive className="h-7 w-7 text-blue-600 dark:text-blue-400" />
+            {zf.file ? (
+              <div>
+                <div className="font-mono text-xs font-semibold text-slate-800 dark:text-zinc-100">{zf.file.name}</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">{(zf.file.size / 1024).toFixed(1)} KiB · {t('点击可重新选择', 'Click to choose another file')}</div>
+              </div>
+            ) : (
+              <div>
+                <div className="font-medium text-slate-700 dark:text-zinc-200">{t('点击或拖拽 .zip 文件到此处上传（≤ 50 MiB）', 'Click or drop a .zip file here (≤ 50 MiB)')}</div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('支持单个 Skill（含 SKILL.md 及 scripts/、references/ 等附属文件）或包含多个 Skill 子目录的合集 ZIP；挂到 Agent 后会自动解压挂载到沙箱技能目录。', 'Supports a single Skill (SKILL.md + scripts/references) or a multi-Skill ZIP pack; automatically extracted into the sandbox skills directory when mounted on an Agent.')}</div>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('覆盖名称（可选，默认读 SKILL.md）', 'Override Name (optional)')}><input value={zf.name} onChange={(e) => setZF((p) => ({ ...p, name: e.target.value }))} placeholder={t('留空自动提取', 'Auto from SKILL.md')} className={CLS.input} /></Field>
+            <Field label={t('覆盖标识 Slug（可选）', 'Override Slug (optional)')}><input value={zf.slug} onChange={(e) => setZF((p) => ({ ...p, slug: e.target.value }))} placeholder={t('留空自动生成', 'Auto-generated')} className={`${CLS.input} font-mono`} /></Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('分类', 'Category')}><input value={zf.category} onChange={(e) => setZF((p) => ({ ...p, category: e.target.value }))} placeholder="general / coding / ops" className={CLS.input} /></Field>
+            <Field label={t('版本号', 'Version')}><input value={zf.version} onChange={(e) => setZF((p) => ({ ...p, version: e.target.value }))} className={`${CLS.input} font-mono`} /></Field>
+          </div>
+          <Checkbox checked={zf.shared} onChange={(shared) => setZF((p) => ({ ...p, shared }))} label={isAdmin ? t('平台/租户共享（租户成员可直接挂载）', 'Platform / tenant shared (mountable by tenant members)') : t('租户内共享', 'Share within tenant')} />
+        </div>
+      </Modal>
+
+      <Modal open={mcpOpen} size="2xl" title={mf.id ? t('编辑 MCP 服务', 'Edit MCP Server') : t('新建 MCP 服务', 'New MCP Server')} onClose={() => setMcpOpen(false)} footer={<><Btn onClick={() => setMcpOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={mSaving} onClick={() => void handleSaveMCP()}>{mSaving ? t('保存中...', 'Saving...') : t('保存 MCP 服务', 'Save MCP Server')}</Btn></>}>
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('名称 *', 'Name *')}><input value={mf.name} onChange={(e) => setMF((p) => ({ ...p, name: e.target.value }))} placeholder={t('例如：Loki 日志查询', 'e.g. Loki Log Query')} className={CLS.input} /></Field>
+            <Field label={t('服务标识', 'Slug')}><input value={mf.slug} onChange={(e) => setMF((p) => ({ ...p, slug: e.target.value }))} placeholder={t('自动生成，如 loki-mcp', 'Auto-generated, e.g. loki-mcp')} className={`${CLS.input} font-mono`} /></Field>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label={t('传输协议', 'Transport')}>
+              <Select
+                value={mf.transport}
+                onChange={(transport) => setMF((p) => ({ ...p, transport }))}
+                searchable={false}
+                options={[
+                  { value: 'http', label: 'HTTP (Streamable HTTP)' },
+                  { value: 'sse', label: 'SSE' },
+                  { value: 'stdio', label: t('Stdio（本地命令）', 'Stdio (Local Command)') },
+                ]}
+              />
+            </Field>
+            <Field label={t('来源', 'Source')}>
+              <Select
+                value={mf.sourceType}
+                onChange={(sourceType) => setMF((p) => ({ ...p, sourceType }))}
+                searchable={false}
+                options={[
+                  { value: 'local', label: t('站内自建', 'Built in Hub') },
+                  { value: 'skillhub', label: t('内部 SkillHub', 'Internal SkillHub') },
+                ]}
+              />
+            </Field>
+            <Field label={t('关联网关', 'Gateway')}><GatewaySelect value={mf.gateway} onChange={(gateway) => setMF((p) => ({ ...p, gateway }))} gateways={gateways} fallback={defaultGateway} className="font-mono" /></Field>
+          </div>
+          {mf.transport !== 'stdio' ? (
+            <>
+              <Field label="MCP Endpoint URL *"><input value={mf.endpoint} onChange={(e) => setMF((p) => ({ ...p, endpoint: e.target.value }))} placeholder="https://mcp.internal.example.com/mcp" className={`${CLS.input} font-mono`} /></Field>
+              <div className={`${CLS.subcard} grid grid-cols-3 gap-3 p-3`}>
+                <Field label={t('鉴权头模式', 'Auth Header Mode')}>
+                  <Select
+                    value={mf.authMode}
+                    onChange={(authMode) => setMF((p) => ({ ...p, authMode }))}
+                    searchable={false}
+                    options={[
+                      { value: 'bearer', label: 'Authorization: Bearer' },
+                      { value: 'x-api-key', label: 'x-api-key' },
+                    ]}
+                  />
+                </Field>
+                <Field label="API Token / Secret" className="col-span-2"><input type="password" value={mf.apiKey} onChange={(e) => setMF((p) => ({ ...p, apiKey: e.target.value }))} placeholder={mf.id ? t('留空保持原有密钥不变', 'Leave blank to keep existing secret') : t('可选，保存后自动托管至网关，普通用户不可见', 'Optional; managed by gateway after save, hidden from regular users')} className={`${CLS.input} font-mono`} /></Field>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t('启动命令 *', 'Command *')}><input value={mf.command} onChange={(e) => setMF((p) => ({ ...p, command: e.target.value }))} placeholder={t('例如：npx', 'e.g. npx')} className={`${CLS.input} font-mono`} /></Field>
+              <Field label={t('启动参数（每行一个）', 'Arguments (one per line)')}><textarea rows={2} value={mf.argsText} onChange={(e) => setMF((p) => ({ ...p, argsText: e.target.value }))} placeholder={'-y\n@modelcontextprotocol/server-memory'} className={`${CLS.textarea} font-mono`} /></Field>
+            </div>
+          )}
+          <Field label={t('简介', 'Description')}><input value={mf.desc} onChange={(e) => setMF((p) => ({ ...p, desc: e.target.value }))} placeholder={t('介绍该 MCP 提供的业务能力', 'Describe the capabilities this MCP server provides')} className={CLS.input} /></Field>
+          <Field label={t('默认允许工具白名单', 'Default Allowed Tools')} extra={<span className="text-[10.5px] text-slate-400">{t('多个用逗号分隔，留空允许全部', 'Comma-separated; leave blank to allow all')}</span>}><input value={mf.defaultAllowed} onChange={(e) => setMF((p) => ({ ...p, defaultAllowed: e.target.value }))} placeholder={t('例如：loki_query, loki_labels', 'e.g. loki_query, loki_labels')} className={`${CLS.input} font-mono`} /></Field>
+          {mf.sourceType === 'skillhub' && <Field label="SkillHub ID"><input value={mf.externalID} onChange={(e) => setMF((p) => ({ ...p, externalID: e.target.value }))} placeholder={t('例如：mcp/loki-readonly', 'e.g. mcp/loki-readonly')} className={`${CLS.input} font-mono`} /></Field>}
+          <div className="flex items-center gap-5 pt-1">
+            <Checkbox checked={mf.shared} onChange={(shared) => setMF((p) => ({ ...p, shared }))} label={t('允许租户内共享', 'Share within tenant')} />
+            <Checkbox checked={mf.enabled} onChange={(enabled) => setMF((p) => ({ ...p, enabled }))} label={t('启用服务', 'Enabled')} />
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

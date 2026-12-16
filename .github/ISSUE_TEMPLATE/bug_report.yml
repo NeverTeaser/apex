@@ -1,0 +1,50 @@
+name: Bug Report
+description: Report a bug in Apex Control Plane, Agent Bridge, Web Console, or SDKs
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Control Plane (hub-server)
+        - Sandbox Bridge (agent-bridge / ACP / builtin / OMP / Pi)
+        - Web Console
+        - SDK (Go / TypeScript / Python)
+        - Helm / Deployment
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Deploy / create agent with ...
+        2. Call `/rpc/v1/...` or click ...
+        3. Observe error ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      placeholder: |
+        - Apex version / commit:
+        - Kubernetes / K3s & AX version:
+        - Runner runtime (builtin-react / opencode / omp / pi):
+        - Browser / SDK version (if applicable):
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Redact any secrets, tokens, or private endpoints before pasting.
+      render: text

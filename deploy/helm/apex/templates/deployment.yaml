@@ -1,0 +1,154 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "apex.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "apex.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "apex.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "apex.selectorLabels" . | nindent 8 }}
+      {{- if and .Values.observability.metricsEnabled .Values.observability.prometheusScrape }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: {{ .Values.service.port | quote }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "apex.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: hub-server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: LISTEN_ADDR
+              value: {{ .Values.config.listenAddr | quote }}
+            - name: LOG_FORMAT
+              value: {{ .Values.config.logFormat | quote }}
+            - name: BRAND_NAME
+              value: {{ .Values.config.brandName | quote }}
+            - name: AX_SERVER_ADDR
+              value: {{ .Values.config.axServerAddr | quote }}
+            - name: PLATFORM_BRIDGE_HOST
+              value: {{ .Values.config.platformBridgeHost | quote }}
+            - name: PLATFORM_BRIDGE_PORT
+              value: {{ .Values.config.platformBridgePort | quote }}
+            - name: BRIDGE_BINARY_PATH
+              value: {{ .Values.config.bridgeBinaryPath | quote }}
+            - name: BRIDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: BRIDGE_TOKEN
+            - name: DEFAULT_ATESPACE
+              value: {{ .Values.config.defaultAtespace | quote }}
+            - name: DEFAULT_GATEWAY_NAME
+              value: {{ .Values.config.defaultGatewayName | quote }}
+            - name: EGRESS_ALIAS_DOMAIN
+              value: {{ .Values.config.egressAliasDomain | quote }}
+            {{- if .Values.config.extraDefaultEgressHosts }}
+            - name: EXTRA_DEFAULT_EGRESS_HOSTS
+              value: {{ .Values.config.extraDefaultEgressHosts | quote }}
+            {{- end }}
+            - name: DEFAULT_WORKSPACE_IMAGE
+              value: {{ .Values.config.defaultWorkspaceImage | quote }}
+            - name: OMP_WORKSPACE_IMAGE
+              value: {{ .Values.config.ompWorkspaceImage | quote }}
+            - name: PI_WORKSPACE_IMAGE
+              value: {{ .Values.config.piWorkspaceImage | quote }}
+            - name: DEFAULT_TASK_CPU
+              value: {{ .Values.config.defaultTaskCPU | quote }}
+            - name: DEFAULT_TASK_MEMORY
+              value: {{ .Values.config.defaultTaskMemory | quote }}
+            - name: DEFAULT_AI_SECRET
+              value: {{ .Values.config.defaultAISecret | quote }}
+            - name: DEFAULT_AI_BASE_URL
+              value: {{ .Values.config.defaultAIBaseURL | quote }}
+            - name: DEFAULT_AI_MODEL
+              value: {{ .Values.config.defaultAIModel | quote }}
+            - name: MINIO_ENDPOINT
+              value: {{ .Values.config.minioEndpoint | quote }}
+            - name: MINIO_BUCKET
+              value: {{ .Values.config.minioBucket | quote }}
+            - name: MINIO_ACCESS_KEY
+              value: {{ .Values.config.minioAccessKey | quote }}
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: MINIO_ROOT_PASSWORD
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: DATABASE_URL
+            - name: ADMIN_USERNAME
+              value: {{ .Values.config.adminUsername | quote }}
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: ADMIN_PASSWORD
+            - name: AUTO_SUSPEND_IDLE_SECONDS
+              value: {{ .Values.config.autoSuspendIdleSeconds | quote }}
+            - name: HA_MODE
+              value: {{ .Values.config.haMode | quote }}
+            - name: DATA_RETENTION_DAYS
+              value: {{ .Values.config.dataRetentionDays | quote }}
+            - name: DEFAULT_TENANT_RPM
+              value: {{ .Values.config.defaultTenantRPM | quote }}
+            - name: METRICS_ENABLED
+              value: {{ .Values.observability.metricsEnabled | quote }}
+            {{- if .Values.observability.metricsTokenSecretKey }}
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.observability.metricsTokenSecretKey }}
+            {{- end }}
+            {{- if .Values.observability.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.observability.otlpEndpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Values.observability.otlpServiceName | quote }}
+            {{- if .Values.observability.otlpHeaders }}
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              value: {{ .Values.observability.otlpHeaders | quote }}
+            {{- end }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

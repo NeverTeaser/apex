@@ -1,0 +1,227 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertCircle, Bell, Box, Brain, CheckCircle2, ChevronDown, ChevronRight,
+  Clock, Coins, Copy, GitBranch, MessageSquare, Sparkles, Wrench, XCircle,
+} from 'lucide-react';
+import { APP_BASE, hubAPI } from '../lib/api';
+import { formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
+import { getLang, useI18n, type Lang } from '../lib/i18n';
+import type { RunTraceDetail, TraceRunNode, TraceSpan } from '../types/api';
+import { Badge, Drawer, Spinner } from './ui';
+
+export { formatCost, formatDuration, formatTokens };
+
+const SOURCE_MAP: Record<string, { zh: string; en: string; cls: string }> = {
+  api_invoke: { zh: 'API 调用', en: 'API Invoke', cls: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300' },
+  a2a: { zh: 'A2A 协议', en: 'A2A Protocol', cls: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300' },
+  team: { zh: '多 Agent 协作', en: 'Multi-Agent', cls: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300' },
+  collab: { zh: '子 Agent 委派', en: 'Sub-Agent', cls: 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-300' },
+};
+const DEF_SOURCE = { zh: '调试台', en: 'Playground', cls: 'border-slate-200 bg-slate-100 text-slate-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' };
+export const sourceMeta = (source?: string, lang: Lang = getLang()) => {
+  const m = (source && SOURCE_MAP[source]) || DEF_SOURCE;
+  return { label: lang === 'en' ? m.en : m.zh, cls: m.cls };
+};
+
+const STATUS_MAP: Record<string, { zh: string; en: string; cls: string }> = {
+  completed: { zh: '成功', en: 'Succeeded', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300' },
+  failed: { zh: '失败', en: 'Failed', cls: 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300' },
+  canceled: { zh: '已取消', en: 'Canceled', cls: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300' },
+};
+const DEF_STATUS = { zh: '运行中', en: 'Running', cls: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300' };
+export const statusMeta = (status?: string, lang: Lang = getLang()) => {
+  const m = (status && STATUS_MAP[status]) || DEF_STATUS;
+  return { label: lang === 'en' ? m.en : m.zh, cls: m.cls };
+};
+
+const SPAN_VIS: Record<string, { bar: string; badge: string; icon: typeof Clock }> = {
+  error: { bar: 'bg-red-500', badge: 'text-red-600 dark:text-red-400', icon: AlertCircle },
+  queue: { bar: 'bg-slate-400 dark:bg-zinc-500', badge: 'text-slate-500 dark:text-zinc-400', icon: Clock },
+  thinking: { bar: 'bg-violet-500', badge: 'text-violet-600 dark:text-violet-400', icon: Brain },
+  tool_call: { bar: 'bg-amber-500', badge: 'text-amber-600 dark:text-amber-400', icon: Wrench },
+  response: { bar: 'bg-blue-500', badge: 'text-blue-600 dark:text-blue-400', icon: Sparkles },
+  artifact: { bar: 'bg-emerald-500', badge: 'text-emerald-600 dark:text-emerald-400', icon: Box },
+  webhook: { bar: 'bg-cyan-500', badge: 'text-cyan-600 dark:text-cyan-400', icon: Bell },
+};
+
+function RunNodeCard({ node, depth, focusRunID, onCopy, onOpenAgent }: {
+  node: TraceRunNode; depth: number; focusRunID: string; onCopy?: (text: string) => void; onOpenAgent?: (taskName: string) => void;
+}) {
+  const { lang, t } = useI18n();
+  const [expanded, setExpanded] = useState(true);
+  const [openSpans, setOpenSpans] = useState<Record<string, boolean>>({});
+  const [showIO, setShowIO] = useState(node.run.id === focusRunID || depth === 0);
+  const r = node.run, src = sourceMeta(r.source, lang), st = statusMeta(r.status, lang);
+  const totalMs = Math.max(r.duration_ms || 0, ...node.spans.map((s) => (s.offset_ms || 0) + Math.max(s.duration_ms || 0, 1)), 1);
+  const totalTok = (r.input_tokens ?? 0) + (r.output_tokens ?? 0);
+
+  return (
+    <div className={depth > 0 ? 'ml-4 border-l-2 border-slate-200 pl-3.5 dark:border-zinc-800' : ''}>
+      <div className={`rounded-xl border transition ${r.id === focusRunID ? 'border-blue-300 bg-white shadow-2xs dark:border-blue-500/40 dark:bg-zinc-900' : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/80'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 dark:border-zinc-800/80">
+          <div className="flex min-w-0 items-center gap-2">
+            <button type="button" onClick={() => setExpanded((v) => !v)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800">
+              {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+            <button type="button" onClick={() => onOpenAgent?.(r.task_name)} className="truncate text-[13px] font-semibold hover:text-blue-600 dark:hover:text-blue-400">{r.task_name}</button>
+            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${src.cls}`}>{src.label}</span>
+            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${st.cls}`}>{st.label}</span>
+            {r.model && <Badge mono className="hidden sm:inline-flex">{r.model}</Badge>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+            <span title={t('总耗时', 'Total duration')} className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{formatDuration(r.duration_ms)}</span>
+            {(r.first_token_ms ?? 0) > 0 && <span title={t('首字延迟', 'Time to first token')} className="text-slate-400">TTFT {formatDuration(r.first_token_ms)}</span>}
+            {totalTok > 0 && <span title={t('输入 {inTok} / 输出 {outTok}', 'Input {inTok} / Output {outTok}', { inTok: r.input_tokens ?? 0, outTok: r.output_tokens ?? 0 })}>{formatTokens(totalTok)} tok</span>}
+            {(r.estimated_cost ?? 0) > 0 && <span className="font-semibold text-amber-700 dark:text-amber-300">{formatCost(r.estimated_cost, r.cost_currency)}</span>}
+          </div>
+        </div>
+
+        {expanded && (
+          <div className="space-y-3 p-3.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-slate-500 dark:text-zinc-400">
+              <span>Run: <button type="button" onClick={() => onCopy?.(r.id)} className="font-mono text-slate-700 hover:text-blue-600 dark:text-zinc-300">{r.id}</button></span>
+              <span>Session: <span className="font-mono text-slate-700 dark:text-zinc-300">{r.session_id || 'default'}</span></span>
+              {r.caller_name && <span>{t('调用者:', 'Caller:')} <span className="font-medium text-slate-700 dark:text-zinc-300">{r.caller_type === 'api_key' ? 'Key ' : ''}{r.caller_name}</span></span>}
+              <span>{t('开始:', 'Started:')} {formatTime(r.created_at, lang)}</span>
+              {totalTok > 0 && <span>Tokens: <span className="font-mono">{formatTokens(r.input_tokens)} in / {formatTokens(r.output_tokens)} out</span></span>}
+            </div>
+
+            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
+              <button type="button" onClick={() => setShowIO((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-300">
+                <span className="inline-flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5 text-slate-400" />{t('输入与最终输出', 'Input & Final Output')}</span>
+                {showIO ? <ChevronDown className="h-3.5 w-3.5 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />}
+              </button>
+              {showIO && (
+                <div className="space-y-2.5 border-t border-slate-200/80 p-3 dark:border-zinc-800">
+                  {[{ key: 'prompt', label: 'Prompt', text: r.prompt || t('(空)', '(empty)'), raw: r.prompt, h: 'max-h-36' }, ...(r.content ? [{ key: 'output', label: t('输出内容', 'Output'), text: r.content, raw: r.content, h: 'max-h-48' }] : [])].map((b) => (
+                    <div key={b.key}>
+                      <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                        <span>{b.label}</span>
+                        {onCopy && <button type="button" onClick={() => onCopy(b.raw || '')} className="inline-flex items-center gap-1 text-[10.5px] text-slate-400 hover:text-slate-700"><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</button>}
+                      </div>
+                      <pre className={`${b.h} overflow-auto whitespace-pre-wrap break-words rounded-md bg-white p-2.5 text-xs ring-1 ring-slate-200/70 dark:bg-zinc-900 dark:ring-zinc-800`}>{b.text}</pre>
+                    </div>
+                  ))}
+                  {r.error_message && <div className="rounded-md border border-red-200 bg-red-50/80 p-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"><span className="font-semibold">{t('错误：', 'Error: ')}</span>{r.error_message}</div>}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>{t('执行链路时间轴（{n} Spans）', 'Execution Timeline ({n} Spans)', { n: node.spans.length })}</span>
+                <span className="font-mono font-normal normal-case">0ms → {formatDuration(totalMs)}</span>
+              </div>
+              {!node.spans.length ? <div className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400 dark:border-zinc-800">{t('暂无细粒度事件记录', 'No detailed span events')}</div> : (
+                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200/90 dark:divide-zinc-800/80 dark:border-zinc-800">
+                  {node.spans.map((sp: TraceSpan) => {
+                    const vis = sp.status === 'error' || sp.kind === 'error' ? SPAN_VIS.error : (SPAN_VIS[sp.kind] || SPAN_VIS.queue);
+                    const Icon = vis.icon, leftPct = Math.min(96, Math.max(0, ((sp.offset_ms || 0) / totalMs) * 100));
+                    const widthPct = Math.max(1.5, Math.min(100 - leftPct, (Math.max(sp.duration_ms || 1, 1) / totalMs) * 100));
+                    const hasDetail = Boolean(sp.input || sp.output || sp.exit_code !== undefined), isOpen = Boolean(openSpans[sp.id]);
+                    return (
+                      <div key={sp.id} className="text-xs">
+                        <button type="button" disabled={!hasDetail} onClick={() => hasDetail && setOpenSpans((p) => ({ ...p, [sp.id]: !p[sp.id] }))} className={`grid w-full grid-cols-12 items-center gap-2 px-3 py-2 text-left transition ${hasDetail ? 'hover:bg-slate-50 dark:hover:bg-zinc-800/40' : 'cursor-default'}`}>
+                          <div className="col-span-5 flex min-w-0 items-center gap-1.5">
+                            {hasDetail ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />) : <span className="inline-block w-3.5 shrink-0" />}
+                            <Icon className={`h-3.5 w-3.5 shrink-0 ${vis.badge}`} />
+                            <span className="truncate font-medium" title={sp.name}>{sp.name}</span>
+                            {sp.exit_code !== undefined && <Badge mono tone={sp.exit_code === 0 ? 'emerald' : 'red'}>exit {sp.exit_code}</Badge>}
+                          </div>
+                          <div className="col-span-5"><div className="relative h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"><div className={`absolute top-0 h-full rounded-full ${vis.bar}`} style={{ left: `${leftPct}%`, width: `${widthPct}%` }} /></div></div>
+                          <div className="col-span-2 text-right font-mono text-[11px] text-slate-500">{formatDuration(sp.duration_ms)}</div>
+                        </button>
+                        {isOpen && hasDetail && (
+                          <div className="space-y-2 border-t border-slate-100 bg-slate-50/80 px-4 py-2.5 dark:border-zinc-800/80 dark:bg-zinc-950/70">
+                            {sp.input && <div><div className="mb-0.5 text-[10.5px] font-medium text-slate-500">{t('输入参数', 'Input')}</div><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-white p-2 font-mono text-[11px] ring-1 ring-slate-200/70 dark:bg-zinc-900 dark:ring-zinc-800">{sp.input}</pre></div>}
+                            {sp.output && <div><div className="mb-0.5 text-[10.5px] font-medium text-slate-500">{t('输出结果', 'Output')}</div><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 font-mono text-[11px] ring-1 ring-slate-200/70 dark:bg-zinc-900 dark:ring-zinc-800">{sp.output}</pre></div>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {r.artifacts?.length ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500">{t('产出文件:', 'Artifacts:')}</span>
+                {r.artifacts.map((art) => <a key={art.key} href={`${APP_BASE}${art.download_path}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"><Box className="h-3 w-3" />{art.filename}</a>)}
+              </div>
+            ) : null}
+
+            {node.deliveries?.length ? (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-slate-500">{t('回调投递记录', 'Webhook Deliveries')}</div>
+                {node.deliveries.map((d) => (
+                  <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950/60">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      {d.status === 'succeeded' ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> : <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />}
+                      <span className="font-mono">{d.event}</span><span className="truncate text-slate-500">{d.url}</span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-slate-500"><span>HTTP {d.http_status || '-'}</span><span>{d.attempts === 1 ? t('{n} 次', '{n} attempt', { n: d.attempts }) : t('{n} 次', '{n} attempts', { n: d.attempts })}</span><span>{formatDuration(d.duration_ms)}</span></div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+      {expanded && node.children?.length ? <div className="mt-3 space-y-3">{node.children.map((c) => <RunNodeCard key={c.run.id} node={c} depth={depth + 1} focusRunID={focusRunID} onCopy={onCopy} onOpenAgent={onOpenAgent} />)}</div> : null}
+    </div>
+  );
+}
+
+export function TraceDrawer({ runID, onClose, onCopy, onOpenAgent }: {
+  runID: string | null; onClose: () => void; onCopy?: (text: string) => void; onOpenAgent?: (taskName: string) => void;
+}) {
+  const { t } = useI18n();
+  const [trace, setTrace] = useState<RunTraceDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!runID) { setTrace(null); setError(null); return; }
+    let alive = true;
+    setLoading(true); setError(null);
+    hubAPI.getRunTrace(runID).then((r) => alive && setTrace(r)).catch((e) => alive && setError((e as Error).message || '__load_trace_failed__')).finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [runID]);
+
+  useEffect(() => {
+    if (!runID) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [runID, onClose]);
+
+  const errorText = error === '__load_trace_failed__' ? t('加载链路失败', 'Failed to load trace') : error;
+
+  return (
+    <Drawer open={Boolean(runID)} width="max-w-3xl" onClose={onClose}
+      title={<><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400"><GitBranch className="h-3.5 w-3.5" /></span><span>{t('调用链路追踪', 'Call Trace')}</span></>}
+      subtitle={<span className="inline-flex items-center gap-2 font-mono text-[11px]"><span>Trace: {trace?.trace_id || runID}</span>{onCopy && runID && <button type="button" title={t('复制 Trace ID', 'Copy Trace ID')} onClick={() => onCopy(trace?.trace_id || runID)} className="text-slate-400 hover:text-slate-700"><Copy className="h-3 w-3" /></button>}</span>}
+    >
+      <div className="space-y-4">
+        {trace && (
+          <div className="grid grid-cols-4 gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
+            {[
+              ['dur', t('链路总耗时', 'Total Duration'), formatDuration(trace.total_duration_ms), false],
+              ['nodes', t('涉及节点', 'Agents Involved'), trace.total_runs === 1 ? t('{n} 个 Agent', '{n} Agent', { n: trace.total_runs }) : t('{n} 个 Agent', '{n} Agents', { n: trace.total_runs }), false],
+              ['tokens', t('总 Token', 'Total Tokens'), formatTokens(trace.total_tokens), false],
+              ['cost', t('预估费用', 'Est. Cost'), formatCost(trace.estimated_cost, trace.cost_currency), true],
+            ].map(([key, label, val, amber]) => (
+              <div key={String(key)}>
+                <div className="flex items-center gap-1 text-[10.5px] text-slate-500">{amber && <Coins className="h-3 w-3 text-amber-500" />}{label}</div>
+                <div className={`mt-0.5 font-mono text-sm font-semibold ${amber ? 'text-amber-700 dark:text-amber-300' : ''}`}>{val}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        {loading ? <Spinner label={t('正在加载调用链路...', 'Loading trace...')} /> : errorText ? <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{errorText}</div>
+          : trace ? <RunNodeCard node={trace.root} depth={0} focusRunID={trace.focus_run_id} onCopy={onCopy} onOpenAgent={onOpenAgent} /> : null}
+      </div>
+    </Drawer>
+  );
+}

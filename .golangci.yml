@@ -1,0 +1,101 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - durationcheck
+    - errorlint
+    - fatcontext
+    - gosec
+    - mirror
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - unconvert
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (net.Conn).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Tx).Rollback
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
+        - -QF1001
+        - -QF1003
+        - -QF1008
+    gosec:
+      excludes:
+        - G104 # Duplicated by errcheck
+        - G115 # Integer overflow conversions audited explicitly on bounded sizes
+        - G204 # Subprocess execution with dynamic args is core to CLI/MCP runners and sandbox shell
+        - G304 # File path reads are guarded by workspace resolvePath/EvalSymlinks
+        - G704 # SSRF via taint analysis — outbound URLs are guarded by ValidateCallbackURL/SafeOutboundTransport
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: unreachable-code
+        - name: var-declaration
+        - name: file-length-limit
+          arguments:
+            - max: 500
+              skip-comments: false
+              skip-blank-lines: false
+    misspell:
+      locale: US
+  exclusions:
+    generated: lax
+    presets:
+      - common-false-positives
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - bodyclose
+          - noctx
+          - revive
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

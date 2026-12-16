@@ -1,0 +1,110 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/neverteaser/apex
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: "ax-platform"
+
+serviceAccount:
+  create: true
+  name: "ax-platform"
+  annotations: {}
+
+rbac:
+  create: true
+  secretsNamespace: "default"
+  manageCoreDNS: true
+  clusterReader: true
+
+service:
+  type: ClusterIP
+  port: 8080
+  nodePort: null
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: apex.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+ingressRoute:
+  # Enable only on clusters with Traefik IngressRoute CRDs (traefik.io/v1alpha1) installed.
+  enabled: false
+  entryPoints:
+    - web
+  pathPrefix: "/platform"
+  redirectRoot: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+terminationGracePeriodSeconds: 30
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+secrets:
+  # Name of an existing Kubernetes Secret holding BRIDGE_TOKEN, DATABASE_URL,
+  # MINIO_ROOT_PASSWORD, ADMIN_PASSWORD (and optional METRICS_TOKEN).
+  existingSecret: "apex-secrets"
+
+config:
+  listenAddr: ":8080"
+  logFormat: "json"
+  brandName: "Apex"
+  axServerAddr: "ax-server.ax-system.svc:8080"
+  platformBridgeHost: "ax-platform.ax-system.svc.cluster.local"
+  platformBridgePort: 8080
+  bridgeBinaryPath: "/app/bin/agent-bridge"
+  defaultAtespace: "default"
+  defaultGatewayName: "platform-ai-gw"
+  egressAliasDomain: "egress.apex.local"
+  extraDefaultEgressHosts: ""
+  defaultWorkspaceImage: "ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd8f0a9a97c6bb3787407d9947"
+  ompWorkspaceImage: "ghcr.io/neverteaser/apex-omp-runner:latest"
+  piWorkspaceImage: "ghcr.io/neverteaser/apex-pi-runner:latest"
+  defaultTaskCPU: "500m"
+  defaultTaskMemory: "1Gi"
+  defaultAISecret: "platform-ai-creds"
+  defaultAIBaseURL: "https://api.openai.com/v1"
+  defaultAIModel: "gpt-4o-mini"
+  minioEndpoint: "http://ax-minio.ax-system.svc.cluster.local:9000"
+  minioBucket: "ax-artifacts"
+  minioAccessKey: "apexadmin"
+  adminUsername: "admin"
+  autoSuspendIdleSeconds: 1800
+  # Multi-replica HA mode: "local" (single replica) or "postgres" (PG LISTEN/NOTIFY bus)
+  haMode: "local"
+  # Automated TTL retention pruning in days (0 = disabled)
+  dataRetentionDays: 0
+  # Default per-tenant RPM rate limit (0 = unlimited)
+  defaultTenantRPM: 0
+
+observability:
+  metricsEnabled: true
+  prometheusScrape: true
+  metricsTokenSecretKey: ""
+  otlpEndpoint: ""
+  otlpServiceName: "apex-hub"
+  otlpHeaders: ""

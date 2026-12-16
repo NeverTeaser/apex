@@ -1,0 +1,185 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  docker-images:
+    name: Build & Push Image (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: control-plane
+            file: docker/Dockerfile
+            suffix: ""
+          - name: omp-runner
+            file: docker/Dockerfile.omp
+            suffix: "-omp-runner"
+          - name: pi-runner
+            file: docker/Dockerfile.pi
+            suffix: "-pi-runner"
+          - name: allinone-runner
+            file: docker/Dockerfile.allinone
+            suffix: "-allinone-runner"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}${{ matrix.suffix }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+            type=raw,value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+  helm-chart:
+    name: Package & Push OCI Helm Chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Package and push Helm chart to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          CHART_VER="${RELEASE_TAG#v}"
+          OWNER_LOWER="$(echo "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          mkdir -p dist-helm
+          helm lint ./deploy/helm/apex
+          helm package ./deploy/helm/apex \
+            --version "${CHART_VER}" \
+            --app-version "${CHART_VER}" \
+            --destination dist-helm
+          echo "${GHCR_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          helm push "dist-helm/apex-${CHART_VER}.tgz" "oci://ghcr.io/${OWNER_LOWER}/charts"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helm-chart
+          path: dist-helm/*.tgz
+
+  binaries-and-sdks:
+    name: Build Binaries, SDKs & GitHub Release
+    runs-on: ubuntu-latest
+    needs: [docker-images, helm-chart]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build Web UI & embed
+        run: |
+          cd web && npm ci && npm run build && cd ..
+          rm -rf cmd/hub-server/webdist
+          cp -r web/dist cmd/hub-server/webdist
+
+      - name: Build static Linux binaries (amd64 & arm64)
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/hub-server-linux-$arch ./cmd/hub-server
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/agent-bridge-linux-$arch ./cmd/agent-bridge
+          done
+
+      - name: Package TypeScript & Python SDK artifacts
+        run: |
+          cd sdk/ts && ../../web/node_modules/.bin/tsc -p tsconfig.json && npm test && npm pack --pack-destination ../../dist && cd ../..
+          PYTHONPATH=sdk/python/src python3 -m unittest discover -s sdk/python/tests -v
+          python3 -m pip install --quiet build
+          python3 -m build sdk/python --outdir dist
+
+      - name: Download packaged Helm chart
+        uses: actions/download-artifact@v4
+        with:
+          name: helm-chart
+          path: dist
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+          cat checksums.txt
+
+      - name: Resolve release version
+        id: ver
+        run: echo "clean=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            ### Container Images (GHCR · `linux/amd64` & `linux/arm64`)
+            - Control Plane: `ghcr.io/neverteaser/apex:${{ steps.ver.outputs.clean }}`
+            - OMP Runner: `ghcr.io/neverteaser/apex-omp-runner:${{ steps.ver.outputs.clean }}`
+            - Pi Runner: `ghcr.io/neverteaser/apex-pi-runner:${{ steps.ver.outputs.clean }}`
+            - All-in-One Runner: `ghcr.io/neverteaser/apex-allinone-runner:${{ steps.ver.outputs.clean }}`
+
+            ### Helm Chart (OCI on GHCR)
+            ```bash
+            helm upgrade --install apex oci://ghcr.io/neverteaser/charts/apex \
+              --version ${{ steps.ver.outputs.clean }} -n ax-system --create-namespace
+            ```
+
+            ### SDKs
+            - Go: `go get github.com/NeverTeaser/apex/pkg/sdk@${{ github.ref_name }}`
+            - TypeScript / Python: download `.tgz` / `.whl` from the release assets below.

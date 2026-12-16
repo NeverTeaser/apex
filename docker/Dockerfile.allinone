@@ -1,0 +1,52 @@
+# Unified self-contained multi-arch All-in-One AX Workspace Runner:
+# Pre-bakes builtin-react (agent-bridge) + oh-my-pi (omp) + Pi Coding Agent (pi + Node 22)
+# on top of AX v0.4.0 Debian 12 (bookworm) ax-runner so a single workspace snapshot works across all built-in runtimes.
+ARG BASE_IMAGE=ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd8f0a9a97c6bb3787407d9947
+ARG OMP_VERSION=v19.7.0
+ARG PI_VERSION=1.10.0
+
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS bridge-builder
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/agent-bridge ./cmd/agent-bridge
+COPY internal ./internal
+COPY pkg ./pkg
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/agent-bridge ./cmd/agent-bridge
+
+FROM --platform=$BUILDPLATFORM alpine:3.21 AS omp-fetcher
+ARG TARGETARCH
+ARG OMP_VERSION
+RUN apk add --no-cache curl ca-certificates
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) omp_arch="x64" ;; \
+      arm64) omp_arch="arm64" ;; \
+      *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    asset="omp-linux-${omp_arch}"; \
+    base="https://github.com/can1357/oh-my-pi/releases/download/${OMP_VERSION}"; \
+    curl -fsSL "${base}/${asset}" -o "/tmp/${asset}"; \
+    curl -fsSL "${base}/SHA256SUMS.txt" -o /tmp/SHA256SUMS.txt; \
+    (cd /tmp && grep "  ${asset}$" SHA256SUMS.txt | sha256sum -c -); \
+    mv "/tmp/${asset}" /out-omp && chmod 0755 /out-omp
+
+FROM node:22-bookworm-slim AS pi-builder
+ARG PI_VERSION
+RUN mkdir -p /opt/pi-coding-agent \
+ && npm install --prefix /opt/pi-coding-agent --omit=dev --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" \
+ && npm cache clean --force \
+ && test -x /opt/pi-coding-agent/node_modules/.bin/pi
+
+FROM ${BASE_IMAGE}
+LABEL org.opencontainers.image.title="Apex All-in-One Workspace Runner" \
+      org.opencontainers.image.description="AX gVisor workspace runner with builtin agent-bridge, oh-my-pi (omp), and Pi Coding Agent" \
+      org.opencontainers.image.source="https://github.com/NeverTeaser/apex" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+COPY --from=omp-fetcher --chmod=0755 /out-omp /usr/local/bin/omp
+COPY --from=pi-builder --chmod=0755 /usr/local/bin/node /usr/local/bin/node
+COPY --from=pi-builder /opt/pi-coding-agent /opt/pi-coding-agent
+COPY --from=bridge-builder --chmod=0755 /out/agent-bridge /usr/local/bin/agent-bridge
+RUN ln -sf /opt/pi-coding-agent/node_modules/.bin/pi /usr/local/bin/pi

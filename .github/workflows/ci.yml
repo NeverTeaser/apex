@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+          args: --build-tags=e2e ./...
+
+  go-test:
+    name: Go Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Check formatting (gofmt -s)
+        run: |
+          unformatted="$(gofmt -s -l cmd internal pkg)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet & race test
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Compile e2e tests & binaries
+        run: |
+          go test -tags=e2e -c -o /dev/null ./cmd/hub-server
+          go build -o /dev/null ./cmd/hub-server ./cmd/agent-bridge
+
+  pg-integration:
+    name: PostgreSQL 17 Integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: apex
+          POSTGRES_PASSWORD: apex_test_password
+          POSTGRES_DB: apex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Run PostgreSQL integration tests
+        env:
+          APEX_TEST_POSTGRES_URL: postgres://apex:apex_test_password@127.0.0.1:5432/apex_test?sslmode=disable
+        run: go test -race -count=1 -v ./internal/infra/postgres
+
+  web-ts:
+    name: Web UI & TS SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build & test main Web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          node --test src/__tests__/bugs_prop.test.mjs
+
+      - name: Type-check & test TypeScript SDK
+        working-directory: sdk/ts
+        run: |
+          ../../web/node_modules/.bin/tsc -p tsconfig.json
+          npm test
+
+  python-sdk:
+    name: Python SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Python SDK tests
+        run: PYTHONPATH=sdk/python/src python3 -m unittest discover -s sdk/python/tests -v

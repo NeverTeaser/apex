@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Apex outline icon, a cheerful robot at the center of a Kubernetes-inspired seven-spoke helm">
+  <g fill="none" stroke="#326CE5" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="7" d="M117.3 14.15 Q128 9 138.7 14.15 L210.34 48.65 Q221.04 53.8 223.68 65.38 L241.37 142.9 Q244.02 154.48 236.61 163.76 L187.04 225.93 Q179.63 235.22 167.76 235.22 L88.24 235.22 Q76.37 235.22 68.96 225.93 L19.39 163.76 Q11.98 154.48 14.63 142.9 L32.32 65.38 Q34.96 53.8 45.66 48.65 Z"/>
+    <g stroke-width="7.5">
+      <circle cx="128" cy="128" r="72"/>
+      <path d="M128 65 V37 M174 91.32 L199.15 71.26 M197.22 143.8 L216.72 148.25 M154.47 182.96 L167.48 209.99 M101.53 182.96 L88.52 209.99 M58.78 143.8 L39.28 148.25 M82 91.32 L56.85 71.26"/>
+      <path d="M80 105 Q91 84 118 84 Q147 84 170 101 Q187 115 187 139 Q187 161 169 172 Q151 183 128 183 Q102 183 84 171 Q69 161 69 140 Q69 120 80 105Z"/>
+    </g>
+    <path stroke-width="5" d="M91 119 Q96 110 109 110 H147 Q160 110 165 119 Q171 128 169 142 Q168 154 156 158 Q143 162 128 162 Q112 162 100 158 Q88 154 87 142 Q85 129 91 119Z"/>
+    <path stroke-width="5" d="M102 136 Q109 125 116 136 M141 136 Q148 125 155 136"/>
+    <path stroke-width="3.8" d="M123 145 Q128 151 133 145"/>
+    <path stroke-width="4.5" d="M124 84 Q124 74 136 73 Q142 72 144 68"/>
+    <circle cx="146" cy="65" r="3.2" stroke-width="3.4"/>
+    <path stroke="#63B9F2" stroke-width="3" d="M96 145 H102 M154 145 H160"/>
+  </g>
+</svg>

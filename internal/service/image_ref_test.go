@@ -1,0 +1,116 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/NeverTeaser/apex/internal/config"
+	"github.com/NeverTeaser/apex/internal/domain"
+)
+
+func TestParseImageRef(t *testing.T) {
+	cases := []struct {
+		in, reg, repo, tag, digest string
+		wantErr                    bool
+	}{
+		{"192.0.2.10:5000/ax-allinone-runner:v1", "192.0.2.10:5000", "ax-allinone-runner", "v1", "", false},
+		{"192.0.2.10:5000/ax-allinone-runner", "192.0.2.10:5000", "ax-allinone-runner", "latest", "", false},
+		{"192.0.2.10:5000/ax-allinone-runner@sha256:abc123", "192.0.2.10:5000", "ax-allinone-runner", "", "sha256:abc123", false},
+		{"ghcr.io/google/ax/ax-runner:v0.4.0", "ghcr.io", "google/ax/ax-runner", "v0.4.0", "", false},
+		{"alpine:3.21", "registry-1.docker.io", "library/alpine", "3.21", "", false},
+		{"docker.io/nginx:1.27", "registry-1.docker.io", "library/nginx", "1.27", "", false},
+		{"", "", "", "", "", true},
+		{"https://192.0.2.10:5000/foo:v1", "", "", "", "", true},
+		{"192.0.2.10:5000/foo:v1 extra", "", "", "", "", true},
+		{"192.0.2.10:5000/foo@md5:123", "", "", "", "", true},
+	}
+	for _, tc := range cases {
+		got, err := parseImageRef(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("parseImageRef(%q): expected error, got %+v", tc.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("parseImageRef(%q) unexpected err: %v", tc.in, err)
+			continue
+		}
+		if got.registry != tc.reg || got.repo != tc.repo || got.tag != tc.tag || got.digest != tc.digest {
+			t.Errorf("parseImageRef(%q) = %+v, want reg=%q repo=%q tag=%q digest=%q", tc.in, got, tc.reg, tc.repo, tc.tag, tc.digest)
+		}
+	}
+}
+
+func TestResolveImageTagToDigestWithBearerAuthAndWorkspaceCreate(t *testing.T) {
+	const wantDigest = "sha256:b390358af94c2b56acf3a0933414c621d4716226d4d9055c496c0593a9ea20f9"
+	const fallbackManifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`
+	fallbackSum := sha256.Sum256([]byte(fallbackManifest))
+	wantFallbackDigest := "sha256:" + hex.EncodeToString(fallbackSum[:])
+
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"anon-tok-123"}`))
+		case "/v2/ax-allinone-runner/manifests/v1":
+			if r.Header.Get("Authorization") != "Bearer anon-tok-123" {
+				w.Header().Set("Www-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="reg",scope="repository:ax-allinone-runner:pull"`, srvURL))
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Docker-Content-Digest", wantDigest)
+			w.WriteHeader(http.StatusOK)
+		case "/v2/no-head-digest/manifests/v2":
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(fallbackManifest))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	fakeAX := &fakeAXClient{}
+	svc := NewHubService(config.Config{DefaultAtespace: "default", DefaultImage: "img-base@sha256:111", PlatformHost: "hub.local", PlatformPort: 8080}, fakeAX, nil, nil, NewSessionHub(), nil, "")
+
+	// 1. CreateWorkspace accepts :tag and pins it to @sha256: digest via registry lookup.
+	if _, err := svc.CreateWorkspace(context.Background(), domain.CreateWorkspaceRequest{
+		Name:        "ws-tagged",
+		GatewayName: "gw",
+		Image:       host + "/ax-allinone-runner:v1",
+	}); err != nil {
+		t.Fatalf("CreateWorkspace with tag failed: %v", err)
+	}
+	if got := mapStr(fakeAX.lastWorkspace, "spec", "profile", "image"); got != host+"/ax-allinone-runner@"+wantDigest {
+		t.Fatalf("CreateWorkspace resolved image = %q, want %q", got, host+"/ax-allinone-runner@"+wantDigest)
+	}
+
+	// 2. Fallback GET when HEAD returns 405.
+	got2, err := svc.resolveImageRef(context.Background(), host+"/no-head-digest:v2")
+	if err != nil {
+		t.Fatalf("resolveImageRef GET fallback failed: %v", err)
+	}
+	if got2 != host+"/no-head-digest@"+wantFallbackDigest {
+		t.Fatalf("GET fallback digest = %q, want %q", got2, host+"/no-head-digest@"+wantFallbackDigest)
+	}
+
+	// 3. ResolveConfiguredImages upgrades tag env vars in place.
+	svc.cfg.DefaultImage = host + "/ax-allinone-runner:v1"
+	svc.ResolveConfiguredImages(context.Background())
+	if svc.cfg.DefaultImage != host+"/ax-allinone-runner@"+wantDigest {
+		t.Fatalf("ResolveConfiguredImages got %q, want %q", svc.cfg.DefaultImage, host+"/ax-allinone-runner@"+wantDigest)
+	}
+}

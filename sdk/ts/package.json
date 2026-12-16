@@ -1,0 +1,32 @@
+{
+  "name": "@apex-agent/sdk",
+  "version": "1.0.0",
+  "description": "Zero-dependency TypeScript/JavaScript SDK for the Apex Cloud Agent Platform",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/NeverTeaser/apex#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NeverTeaser/apex.git",
+    "directory": "sdk/ts"
+  },
+  "bugs": {
+    "url": "https://github.com/NeverTeaser/apex/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test src/client.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

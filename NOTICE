@@ -1,0 +1,20 @@
+Apex Agent Hub
+Copyright 2026 Apex Contributors
+
+This product includes software developed under the Apache License, Version 2.0.
+
+========================================================================
+Third-Party Notices & Attributions
+========================================================================
+
+1. Google AX Protocol Descriptor (`internal/infra/ax/ax.protoset`)
+   - Source: https://github.com/google/ax (v0.4.0)
+   - License: Apache License 2.0
+
+2. Scalar API Reference (`docs/scalar-standalone.js.gz`)
+   - Source: https://github.com/scalar/scalar
+   - License: MIT License
+
+3. Web Console UI Dependencies (`web/package.json`)
+   - React, TanStack Table, Tailwind CSS, Lucide Icons, JetBrains Mono
+   - Respective licenses: MIT, ISC, SIL Open Font License 1.1

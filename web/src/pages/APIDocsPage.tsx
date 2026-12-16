@@ -1,0 +1,357 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Copy, Download, ExternalLink, Loader2 } from 'lucide-react';
+import { InstancePicker } from '../components/InstancePicker';
+import { Badge, Btn, CLS, CodeBox, Modal, SearchInput, Tabs, ToggleChip } from '../components/ui';
+import { APP_BASE, APP_HOME, FULL_RPC_BASE, fetchRPCCatalog, getActiveTenant, type RPCMethodDoc, type RPCMethodSchema } from '../lib/api';
+import { useI18n } from '../lib/i18n';
+import { buildAgentSnippet, type CodeLang } from '../lib/snippets';
+import type { AXTask, AgentTeam } from '../types/api';
+
+type DocSection = 'rpc' | 'protocols' | 'openapi';
+type EndpointRow = readonly ['GET' | 'POST', string, string, string?, string?];
+
+function methodTone(method: 'GET' | 'POST') {
+  return method === 'POST' ? 'blue' : 'emerald';
+}
+
+function buildRPCCurl(m: RPCMethodDoc, taskName: string, teamID: string): string {
+  const example: Record<string, unknown> = { ...(m.example || {}) };
+  if ('task' in example && taskName) example.task = taskName;
+  if ('team_id' in example && teamID) example.team_id = teamID;
+  const body = JSON.stringify(example);
+  return [
+    `curl ${m.streaming ? '-N ' : ''}-X POST '${FULL_RPC_BASE}/${m.method}'`,
+    `  -H 'Authorization: Bearer <YOUR_API_KEY>'`,
+    `  -H 'Content-Type: application/json'`,
+    `  -d '${body}'`,
+  ].join(' \\\n');
+}
+
+function buildRPCSnippet(lang: CodeLang, taskName: string, uiLang: 'zh' | 'en'): string {
+  const prompt = uiLang === 'en' ? 'Analyze the repository structure and summarize key modules' : '分析当前仓库目录结构并总结核心模块';
+  const originBase = `${window.location.origin}${APP_BASE}`;
+  if (lang === 'curl') {
+    return [
+      `curl -sS -X POST '${FULL_RPC_BASE}/agent.invoke' \\`,
+      `  -H 'Authorization: Bearer $APEX_API_KEY' \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -d '{"task":"${taskName}","session_id":"default","end_user_id":"user-42","message":"${prompt}"}'`,
+    ].join('\n');
+  }
+  if (lang === 'ts') {
+    return [
+      `import { ApexClient } from '@apex-agent/sdk';`,
+      `const client = new ApexClient({ baseUrl: '${originBase}', apiKey: process.env.APEX_API_KEY! });`,
+      `const res = await client.callRpc('agent.invoke', {`,
+      `  task: '${taskName}',`,
+      `  session_id: 'default',`,
+      `  end_user_id: 'user-42',`,
+      `  message: '${prompt}',`,
+      `});`,
+      `console.log(res);`,
+    ].join('\n');
+  }
+  if (lang === 'py') {
+    return [
+      `import os`,
+      `from apex_sdk import ApexClient`,
+      `client = ApexClient(base_url="${originBase}", api_key=os.environ["APEX_API_KEY"])`,
+      `res = client.call_rpc("agent.invoke", {`,
+      `    "task": "${taskName}",`,
+      `    "session_id": "default",`,
+      `    "end_user_id": "user-42",`,
+      `    "message": "${prompt}",`,
+      `})`,
+      `print(res)`,
+    ].join('\n');
+  }
+  return [
+    `client := sdk.New("${originBase}", sdk.WithAPIKey(os.Getenv("APEX_API_KEY")))`,
+    `var out sdk.InvokeResult`,
+    `err := client.CallRPC(ctx, "agent.invoke", map[string]any{`,
+    `    "task":        "${taskName}",`,
+    `    "session_id":  "default",`,
+    `    "end_user_id": "user-42",`,
+    `    "message":     "${prompt}",`,
+    `}, &out)`,
+  ].join('\n');
+}
+
+function schemaTypeText(s?: RPCMethodSchema): string {
+  if (!s) return 'any';
+  if (s.enum?.length) return s.enum.join(' | ');
+  if (s.type === 'array') return `${schemaTypeText(s.items)}[]`;
+  if (s.format) return `${s.type || 'string'} · ${s.format}`;
+  return s.type || 'object';
+}
+
+export function APIDocsPage({ tasks, teams, onCopy }: {
+  tasks: AXTask[]; teams: AgentTeam[]; defaultGateway?: string; defaultBaseURL?: string; onCopy: (text: string) => void;
+}) {
+  const { lang: uiLang, t } = useI18n();
+  const [section, setSection] = useState<DocSection>('rpc');
+  const [lang, setLang] = useState<CodeLang>('curl');
+  const [selectedTask, setSelectedTask] = useState('');
+  const [endpointQuery, setEndpointQuery] = useState('');
+  const [rpcGroup, setRpcGroup] = useState('all');
+  const [rpcMethods, setRpcMethods] = useState<RPCMethodDoc[]>([]);
+  const [loadingRPC, setLoadingRPC] = useState(false);
+  const [activeRPC, setActiveRPC] = useState<RPCMethodDoc | null>(null);
+  const [openapiLang, setOpenapiLang] = useState<'zh' | 'en'>(uiLang);
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+
+  useEffect(() => { setOpenapiLang(uiLang); }, [uiLang]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingRPC(true);
+    fetchRPCCatalog()
+      .then((c) => { if (active) setRpcMethods(c.methods || []); })
+      .catch(() => { if (active) setRpcMethods([]); })
+      .finally(() => { if (active) setLoadingRPC(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const obs = new MutationObserver(() => setIsDark(document.documentElement.classList.contains('dark')));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const taskName = selectedTask || tasks[0]?.metadata.name || 'my-agent-1';
+  const tenant = getActiveTenant() || 'default';
+  const originBase = `${window.location.origin}${APP_BASE}`;
+  const teamID = teams[0]?.id || 'my-team';
+
+  const rpcGroups = useMemo(() => Array.from(new Set(rpcMethods.map((m) => m.group))), [rpcMethods]);
+
+  const filteredRPCMethods = useMemo(() => {
+    const q = endpointQuery.trim().toLowerCase();
+    return rpcMethods.filter((m) => {
+      if (rpcGroup !== 'all' && m.group !== rpcGroup) return false;
+      if (!q) return true;
+      return `${m.method} ${m.group} ${m.summary_zh} ${m.summary_en} ${m.description_zh || ''} ${m.description_en || ''}`.toLowerCase().includes(q);
+    });
+  }, [rpcMethods, rpcGroup, endpointQuery]);
+
+  const protocolEndpoints = useMemo<EndpointRow[]>(() => [
+    ['GET', `${FULL_RPC_BASE}/files/artifacts/download?key=<key>`, t('下载产物二进制文件，inline=1 可在沙箱内预览', 'Download artifact binary; pass inline=1 for sandboxed preview')],
+    ['POST', `${FULL_RPC_BASE}/files/workspaces/upload`, t('Multipart 上传工作区文件或压缩包', 'Upload workspace files or archive via multipart form')],
+    ['POST', `${FULL_RPC_BASE}/files/skills/upload-zip`, t('Multipart 上传技能 Zip 包', 'Upload skill zip package via multipart form')],
+    ['POST', `${FULL_RPC_BASE}/files/memories/upload`, t('Multipart 上传 Markdown 记忆文件', 'Upload Markdown memory file via multipart form')],
+    ['GET', `${originBase}/v1/models`, t('OpenAI 兼容模型列表，每个运行中实例映射为一个模型', 'OpenAI-compatible models list')],
+    ['POST', `${originBase}/v1/chat/completions`, t('OpenAI 兼容对话接口，支持流式与非流式', 'OpenAI-compatible chat completions')],
+    ['GET', `${originBase}/a2a/${tenant}/${taskName}/.well-known/agent-card.json`, t('A2A v1.0.0 Agent Card 发现端点', 'A2A v1.0.0 Agent Card discovery')],
+    ['POST', `${originBase}/a2a/${tenant}/${taskName}`, t('A2A v1.0.0 JSON-RPC 调用端点', 'A2A v1.0.0 JSON-RPC endpoint')],
+  ], [originBase, tenant, taskName, t]);
+
+  const filteredProtocols = useMemo(() => {
+    const q = endpointQuery.trim().toLowerCase();
+    if (!q) return protocolEndpoints;
+    return protocolEndpoints.filter(([method, url, summary]) => `${method} ${url} ${summary}`.toLowerCase().includes(q));
+  }, [protocolEndpoints, endpointQuery]);
+
+  const rpcDocsURL = `${FULL_RPC_BASE}/docs?lang=${openapiLang}&theme=${isDark ? 'dark' : 'light'}`;
+  const snippet = useMemo(() => {
+    if (section === 'protocols') return buildAgentSnippet('a2a', lang, { taskName, tenant }, uiLang);
+    return buildRPCSnippet(lang, taskName, uiLang);
+  }, [section, lang, taskName, tenant, uiLang]);
+
+  const activeRPCCurl = useMemo(() => (activeRPC ? buildRPCCurl(activeRPC, taskName, teamID) : ''), [activeRPC, taskName, teamID]);
+
+  const activeRPCFields = useMemo(() => {
+    if (!activeRPC?.input_schema?.properties) return [];
+    const reqSet = new Set(activeRPC.input_schema.required || []);
+    return Object.entries(activeRPC.input_schema.properties).map(([name, prop]) => ({
+      name,
+      type: schemaTypeText(prop),
+      required: reqSet.has(name),
+      desc: prop.description || '',
+    }));
+  }, [activeRPC]);
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <h1 className="text-[17px] font-semibold tracking-tight">{t('API 文档', 'API Reference')}</h1>
+            <Badge mono className="max-w-full truncate">RPC: {FULL_RPC_BASE}</Badge>
+            <Btn size="xs" onClick={() => onCopy(FULL_RPC_BASE)}><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</Btn>
+            <a href={rpcDocsURL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><ExternalLink className="h-3 w-3" /> {t('交互式 RPC 文档', 'Interactive RPC Docs')}</a>
+            <a href={`${APP_HOME}?view=sdk&standalone=1`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"><ExternalLink className="h-3 w-3" /> {t('SDK 集成', 'SDK Integration')}</a>
+            <a href={`${FULL_RPC_BASE}/openapi.json?lang=${openapiLang}`} download={`apex-rpc-${openapiLang}.json`} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"><Download className="h-3 w-3" /> RPC Schema</a>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            {section === 'openapi' && (
+              <Tabs value={openapiLang} onChange={setOpenapiLang} items={[{ id: 'zh', label: '中文' }, { id: 'en', label: 'English' }]} />
+            )}
+            {section !== 'openapi' && tasks.length > 0 && (
+              <InstancePicker
+                tasks={tasks}
+                value={taskName}
+                onChange={(next) => { if (next) setSelectedTask(next); }}
+                className="w-56"
+              />
+            )}
+          </div>
+        </div>
+        <Tabs variant="underline" value={section} onChange={(next) => { setSection(next); setEndpointQuery(''); }} items={[
+          { id: 'rpc', label: 'JSON-RPC v1', badge: rpcMethods.length || undefined },
+          { id: 'protocols', label: t('文件与协议兼容', 'Files & Protocols'), badge: protocolEndpoints.length },
+          { id: 'openapi', label: t('交互式调试文档', 'Interactive Docs'), badge: '3.1' },
+        ]} />
+      </header>
+
+      {section === 'openapi' ? (
+        <div className="flex-1 overflow-hidden bg-white dark:bg-zinc-950">
+          <iframe key={`${openapiLang}-${isDark}`} title="Apex Interactive RPC Reference" src={`${rpcDocsURL}&embed=1`} className="h-full w-full border-0" />
+        </div>
+      ) : section === 'rpc' ? (
+        <div className="flex-1 overflow-x-hidden overflow-y-auto px-7 py-6">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,0.78fr)]">
+            <div className="min-w-0 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <ToggleChip active={rpcGroup === 'all'} onClick={() => setRpcGroup('all')} label={`${t('全部', 'All')} · ${rpcMethods.length}`} />
+                  {rpcGroups.map((g) => (
+                    <ToggleChip key={g} active={rpcGroup === g} onClick={() => setRpcGroup(g)} label={g} />
+                  ))}
+                </div>
+                <SearchInput value={endpointQuery} onChange={setEndpointQuery} placeholder={t('搜索方法名或说明...', 'Filter method or summary...')} className="w-56" />
+              </div>
+
+              <div className={`${CLS.card} overflow-hidden`}>
+                {loadingRPC ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin" /> {t('正在加载方法目录...', 'Loading method catalog...')}
+                  </div>
+                ) : filteredRPCMethods.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-xs text-slate-400">{t('没有匹配的方法', 'No matching RPC methods')}</div>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                    {filteredRPCMethods.map((m) => (
+                      <button
+                        key={m.method}
+                        type="button"
+                        onClick={() => setActiveRPC(m)}
+                        className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-slate-50/90 dark:hover:bg-zinc-900/70"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Badge tone={m.streaming ? 'violet' : 'blue'} mono>{m.streaming ? 'SSE' : 'RPC'}</Badge>
+                          <code className="truncate font-mono text-xs font-medium text-slate-900 dark:text-zinc-100">{m.method}</code>
+                          <Badge tone={m.scope === 'public' ? 'slate' : m.scope === 'invoke' ? 'emerald' : 'amber'}>{m.scope}</Badge>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                          <span className="max-w-[260px] truncate">{uiLang === 'zh' ? m.summary_zh : m.summary_en}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:text-blue-600 dark:text-zinc-600 dark:group-hover:text-blue-400" />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">{t('快速调用示例', 'Quickstart')}</h2>
+                <Tabs value={lang} onChange={setLang} items={[{ id: 'curl', label: 'cURL' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
+              </div>
+              <CodeBox code={snippet} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />
+              <div className={`${CLS.card} space-y-2 p-4 text-xs text-slate-600 dark:text-zinc-400`}>
+                <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('协议约定', 'Protocol Conventions')}</div>
+                <div>• {t('所有动作统一调用 POST /rpc/v1/{domain}.{action}，参数集中放在 JSON Body。', 'Every action uses POST /rpc/v1/{domain}.{action} with a single JSON body.')}</div>
+                <div>• {t('成功返回 { "ok": true, "data": ... }，失败返回 { "ok": false, "error": { "code", "message" } }。', 'Responses return { "ok": true, "data": ... } or { "ok": false, "error": { "code", "message" } }.')}</div>
+                <div>• {t('租户与终端用户隔离可直接写在 Body 的 tenant 和 end_user_id 字段，也支持 X-Tenant-ID 与 X-End-User-Id 请求头。', 'Pass tenant and end_user_id in the JSON body or via X-Tenant-ID and X-End-User-Id headers.')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-x-hidden overflow-y-auto px-7 py-6">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,0.78fr)]">
+            <div className="min-w-0 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">{t('文件传输、OpenAI 与 A2A 兼容端点', 'Binary Transfer, OpenAI & A2A Endpoints')}</div>
+                <SearchInput value={endpointQuery} onChange={setEndpointQuery} placeholder={t('搜索端点...', 'Filter endpoints...')} className="w-56" />
+              </div>
+              <div className={`${CLS.card} divide-y divide-slate-100 overflow-hidden dark:divide-zinc-800/80`}>
+                {filteredProtocols.map(([method, url, summary]) => (
+                  <div key={`${method}-${url}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Badge tone={methodTone(method)} mono>{method}</Badge>
+                        <code className="truncate font-mono text-xs text-slate-900 dark:text-zinc-100">{url}</code>
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-zinc-400">{summary}</div>
+                    </div>
+                    <Btn size="xs" onClick={() => onCopy(url)}><Copy className="h-3 w-3" /></Btn>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="min-w-0 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">{t('A2A 协议调用示例', 'A2A Example')}</h2>
+                <Tabs value={lang} onChange={setLang} items={[{ id: 'curl', label: 'cURL' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
+              </div>
+              <CodeBox code={snippet} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(activeRPC)}
+        title={activeRPC ? `POST /rpc/v1/${activeRPC.method}` : ''}
+        wide
+        onClose={() => setActiveRPC(null)}
+        footer={<Btn variant="primary" onClick={() => setActiveRPC(null)}>{t('关闭', 'Close')}</Btn>}
+      >
+        {activeRPC && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={activeRPC.streaming ? 'violet' : 'blue'} mono>{activeRPC.streaming ? 'SSE STREAM' : 'POST JSON-RPC'}</Badge>
+              <Badge tone={activeRPC.scope === 'public' ? 'slate' : activeRPC.scope === 'invoke' ? 'emerald' : 'amber'}>scope: {activeRPC.scope}</Badge>
+              <span className="font-medium text-slate-800 dark:text-zinc-200">{uiLang === 'zh' ? activeRPC.summary_zh : activeRPC.summary_en}</span>
+            </div>
+            {(uiLang === 'zh' ? activeRPC.description_zh : activeRPC.description_en) && (
+              <p className="text-slate-600 dark:text-zinc-400">{uiLang === 'zh' ? activeRPC.description_zh : activeRPC.description_en}</p>
+            )}
+            {activeRPCFields.length > 0 && (
+              <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-zinc-800">
+                <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+                  {t('请求参数', 'Request Fields')}
+                </div>
+                <div className="max-h-64 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-100 text-[11px] text-slate-400 dark:border-zinc-800">
+                      <tr>
+                        <th className="px-3 py-1.5 font-medium">{t('字段', 'Field')}</th>
+                        <th className="px-3 py-1.5 font-medium">{t('类型', 'Type')}</th>
+                        <th className="px-3 py-1.5 font-medium">{t('必填', 'Required')}</th>
+                        <th className="px-3 py-1.5 font-medium">{t('说明', 'Description')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/70">
+                      {activeRPCFields.map((f) => (
+                        <tr key={f.name}>
+                          <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-zinc-100">{f.name}</td>
+                          <td className="px-3 py-1.5 font-mono text-slate-500 dark:text-zinc-400">{f.type}</td>
+                          <td className="px-3 py-1.5">{f.required ? <Badge tone="red">{t('是', 'Yes')}</Badge> : <span className="text-slate-400">{t('否', 'No')}</span>}</td>
+                          <td className="px-3 py-1.5 text-slate-600 dark:text-zinc-400">{f.desc || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            <CodeBox title="cURL" code={activeRPCCurl} lang="bash" onCopy={onCopy} />
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
