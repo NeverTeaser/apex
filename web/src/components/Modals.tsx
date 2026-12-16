@@ -51,7 +51,7 @@ function matchToolPreset(selected: string[]): ToolPreset {
 const envVal = (t: AXTask, k: string) => { const v = getTaskEnv(t, k); return v && v !== '-' ? v : ''; };
 const parseJSON = <T,>(raw: string, fallback: T): T => { try { return raw ? (JSON.parse(raw) as T) : fallback; } catch { return fallback; } };
 
-const PERMISSION_TOOL_CHOICES = ['run_shell', 'write_file', 'edit_file', 'publish_artifact', 'read_file', 'list_files', 'mcp_*'] as const;
+const PERMISSION_TOOL_CHOICES = ['run_shell', 'write_file', 'edit_file', 'publish_artifact', 'read_file', 'list_files', 'grep_search', 'mcp_*'] as const;
 interface CustomPermRule { pattern: string; action: ToolPermissionAction }
 
 interface AgentForm {
@@ -221,9 +221,14 @@ export function CreateAgentModal({
   const [deploy, setDeploy] = useState({ active: false, pct: 0, sec: 0 });
   const [skillZipBusy, setSkillZipBusy] = useState(false);
   const skillZipInputRef = useRef<HTMLInputElement | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false), abortRef = useRef<AbortController | null>(null), timerRef = useRef<number | null>(null), seqRef = useRef(0);
   const isRecreate = Boolean(recreateTask);
   const patch = (p: Partial<AgentForm> | ((prev: AgentForm) => Partial<AgentForm>)) => setF((prev) => ({ ...prev, ...(typeof p === 'function' ? p(prev) : p) }));
+  const switchTab = (next: typeof tab) => {
+    setTab(next);
+    if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0;
+  };
 
   const cancelSubmit = () => {
     seqRef.current += 1; abortRef.current?.abort(); abortRef.current = null;
@@ -275,22 +280,17 @@ export function CreateAgentModal({
     { ...RESOURCE_TIERS[3], label: t('大内存', 'Large') },
     { id: 'custom', label: t('自定义', 'Custom'), cpu: f.cpuLimit, memory: f.memoryLimit, hint: t('手动填写', 'Manual') },
   ];
-  const builtinTools: ReadonlyArray<readonly [string, string, string]> = [
-    ['read', t('文件读取', 'Read File'), t('读取工作区内的代码、配置与文档内容', 'Read code, configs, and docs in workspace')],
-    ['write', t('文件写入', 'Write File'), t('在工作区新建或覆写文件', 'Create or overwrite files in workspace')],
-    ['edit', t('精准编辑', 'Edit File'), t('按上下文精确局部修改现有文件', 'Make targeted edits to existing files')],
-    ['glob', t('目录浏览', 'Glob Files'), t('列出目录并按通配符检索工作区文件', 'List directories and match workspace files')],
-    ['grep', t('内容搜索', 'Search Content'), t('正则全文检索工作区代码与文本', 'Regex search across workspace files')],
-    ['bash', t('沙箱终端', 'Sandbox Shell'), t('在隔离沙箱中执行 Shell 命令与脚本', 'Run shell commands and scripts in sandbox')],
-    ['publish_artifact', t('产物发布', 'Publish Artifact'), t('将文件持久化至对象存储供下载', 'Persist files to object storage for download')],
+  const toolRows: ReadonlyArray<{ id: string; builtinID?: string; label: string; desc: string }> = [
+    { id: 'run_shell', builtinID: 'bash', label: t('沙箱终端', 'Sandbox Shell'), desc: t('执行 Shell 命令与脚本', 'Run shell commands and scripts') },
+    { id: 'write_file', builtinID: 'write', label: t('文件写入', 'Write File'), desc: t('新建或覆写工作区文件', 'Create or overwrite workspace files') },
+    { id: 'edit_file', builtinID: 'edit', label: t('精准编辑', 'Edit File'), desc: t('按上下文局部修改现有文件', 'Make targeted edits to existing files') },
+    { id: 'publish_artifact', builtinID: 'publish_artifact', label: t('产物发布', 'Publish Artifact'), desc: t('将文件持久化至对象存储供下载', 'Persist files to object storage') },
+    { id: 'read_file', builtinID: 'read', label: t('文件读取', 'Read File'), desc: t('读取工作区内的代码与文档', 'Read code and docs in workspace') },
+    { id: 'list_files', builtinID: 'glob', label: t('目录浏览', 'List Files'), desc: t('列出目录并按通配符检索文件', 'List directories and match files') },
+    { id: 'grep_search', builtinID: 'grep', label: t('内容搜索', 'Search Content'), desc: t('正则全文检索工作区文本', 'Regex search across workspace files') },
+    ...(supportsApproval ? [{ id: 'mcp_*', label: t('外部 MCP 工具', 'External MCP Tools'), desc: t('所有已挂载 MCP 工具的默认策略', 'Default policy for mounted MCP tools') }] : []),
   ];
-  const toolPresets: { id: ToolPreset; label: string; tools: string[] }[] = [
-    { ...TOOL_PRESET_DEFS[0], label: t('全部工具', 'All Tools') },
-    { ...TOOL_PRESET_DEFS[1], label: t('文件读写', 'File R/W') },
-    { ...TOOL_PRESET_DEFS[2], label: t('仅只读搜索', 'Read-only') },
-    { ...TOOL_PRESET_DEFS[3], label: t('无工具', 'No Tools') },
-    { ...TOOL_PRESET_DEFS[4], label: t('自定义', 'Custom') },
-  ];
+  const offToolCount = supportsTools ? ALL_TOOLS.length - f.enabledTools.length : 0;
 
   const toggleMCPTool = (mcp: MCPServerItem, toolName: string) => {
     const all = (mcp.cached_tools || []).map((tool) => tool.name);
@@ -416,13 +416,22 @@ export function CreateAgentModal({
   const orphanAllowed = f.collabAllowedAgents.filter((id) => id !== selfName && !taskNames.has(id) && !candTpls.some((tpl) => tpl.id === id));
 
   return (
-    <Modal open={open} wide onClose={handleClose}
+    <Modal open={open} wide onClose={handleClose} bodyRef={modalBodyRef} dialogClassName="h-[min(760px,88vh)]"
       title={
         isRecreate
           ? t('编辑 Agent 实例 · {name}', 'Edit Agent Instance · {name}', { name: recreateTask?.metadata.name || '' })
           : lockRunner && activeTpl
             ? t('部署实例 · {name}', 'Deploy Instance · {name}', { name: activeTpl.name.split(' (')[0] })
             : t('新建 Agent 实例', 'New Agent Instance')
+      }
+      headerBottom={
+        <Tabs variant="underline" nowrap stretch value={tab} onChange={switchTab} items={[
+          { id: 'basic', label: t('基础配置', 'Basic'), icon: Cpu },
+          { id: 'tools', label: t('工具与权限', 'Tools & Policy'), icon: Wrench, badge: !supportsTools && !supportsApproval ? '' : (askRuleCount + denyRuleCount) > 0 ? `${askRuleCount ? `${askRuleCount}A` : ''}${askRuleCount && denyRuleCount ? '/' : ''}${denyRuleCount ? `${denyRuleCount}D` : ''}` : !supportsTools ? '' : f.toolPreset === 'none' ? t('已关', 'Off') : f.toolPreset === 'full' ? t('全部', 'All') : `${f.enabledTools.length}/${ALL_TOOLS.length}` },
+          { id: 'capabilities', label: t('技能与 MCP', 'Skills & MCP'), icon: Plug, badge: ((supportsSkills ? skillsCnt : 0) + (supportsMCP ? mcpSelectedCnt + (f.mcpJSON.trim() ? 1 : 0) : 0)) || '' },
+          { id: 'collab', label: t('多智能体协作', 'Collaboration'), icon: Network, badge: !f.enableCollab ? '' : f.collabScope === 'selected' && f.collabAllowedAgents.length ? t('已开 · {n}', 'On · {n}', { n: f.collabAllowedAgents.length }) : t('已开', 'On') },
+          { id: 'env', label: t('环境变量', 'Env Vars'), icon: SlidersHorizontal, badge: (autoEnvs.length + f.selectedEnvProfileIDs.length + manualEnvCnt) || '' },
+        ]} />
       }
       footer={
         <div className="flex w-full items-center justify-between gap-4">
@@ -446,14 +455,7 @@ export function CreateAgentModal({
         </div>
       }
     >
-      <div className="min-h-[380px] space-y-4">
-        <Tabs variant="bar" value={tab} onChange={setTab} items={[
-          { id: 'basic', label: t('基础配置', 'Basic'), icon: Cpu },
-          { id: 'tools', label: t('工具与权限', 'Tools & Policy'), icon: Wrench, badge: !supportsTools && !supportsApproval ? '' : (askRuleCount + denyRuleCount) > 0 ? `${askRuleCount ? `${askRuleCount}A` : ''}${askRuleCount && denyRuleCount ? '/' : ''}${denyRuleCount ? `${denyRuleCount}D` : ''}` : !supportsTools ? '' : f.toolPreset === 'none' ? t('已关', 'Off') : f.toolPreset === 'full' ? t('全部', 'All') : `${f.enabledTools.length}/${ALL_TOOLS.length}` },
-          { id: 'capabilities', label: t('技能与 MCP', 'Skills & MCP'), icon: Plug, badge: ((supportsSkills ? skillsCnt : 0) + (supportsMCP ? mcpSelectedCnt + (f.mcpJSON.trim() ? 1 : 0) : 0)) || '' },
-          { id: 'collab', label: t('多智能体协作', 'Collaboration'), icon: Network, badge: !f.enableCollab ? '' : f.collabScope === 'selected' && f.collabAllowedAgents.length ? t('已开 · {n}', 'On · {n}', { n: f.collabAllowedAgents.length }) : t('已开', 'On') },
-          { id: 'env', label: t('环境变量', 'Env Vars'), icon: SlidersHorizontal, badge: (autoEnvs.length + f.selectedEnvProfileIDs.length + manualEnvCnt) || '' },
-        ]} />
+      <div className="space-y-4">
 
         {tab === 'basic' && (
           <div className="space-y-3.5">
@@ -584,91 +586,121 @@ export function CreateAgentModal({
 
         {tab === 'tools' && (
           <div className="space-y-4">
-            {supportsTools ? (
-              <SectionCard title={t('内置沙箱工具权限', 'Built-in Sandbox Tools')} extra={<span className="font-mono text-[11px] text-slate-500">{t('已启用 {n} / {total}', '{n} / {total} enabled', { n: f.enabledTools.length, total: ALL_TOOLS.length })}</span>}>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t('选择该实例可调用的内置工具组合，按需收窄写文件或终端执行权限。', 'Choose which built-in tools this instance can use to restrict file writes or shell access as needed.')}</p>
-                <div className="flex flex-wrap gap-1.5">{toolPresets.map((p) => <ToggleChip key={p.id} active={f.toolPreset === p.id} label={p.label} onClick={() => patch(p.id === 'custom' ? { toolPreset: 'custom' } : { toolPreset: p.id, enabledTools: [...p.tools] })} />)}</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {builtinTools.map(([id, label, desc]) => <CheckCard key={id} checked={f.enabledTools.includes(id)} title={label} code={id} desc={desc} onClick={() => patch((prev) => { const next = toggleItem(prev.enabledTools, id); return { enabledTools: next, toolPreset: matchToolPreset(next) }; })} />)}
-                </div>
-              </SectionCard>
-            ) : !supportsApproval && (
+            {!supportsTools && !supportsApproval ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 {t('当前运行时 ', 'Runtime ')}<code className="font-mono">{f.runner}</code>{t(' 为自定义脚本或镜像引擎，工具逻辑由自定义入口自行实现；写入 ', ' uses a custom script or image whose tools are self-managed; files written to ')}<code className="font-mono">/workspace/outputs</code>{t(' 的文件会自动同步至对象存储。', ' are automatically synced to object storage.')}
               </div>
-            )}
-
-            {supportsApproval && (
+            ) : (
               <SectionCard
-                title={t('逐工具审批与拒绝策略', 'Per-Tool Approval & Deny Policy')}
+                title={t('工具与执行策略', 'Tools & Execution Policy')}
                 icon={<ShieldCheck className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />}
                 extra={
                   <span className="font-mono text-[11px] text-slate-500">
                     {askRuleCount || denyRuleCount
-                      ? t('{ask} 审批 · {deny} 拒绝', '{ask} ask · {deny} deny', { ask: askRuleCount, deny: denyRuleCount })
-                      : t('全部放行', 'All Allow')}
+                      ? `${t('{ask} 审批 · {deny} 拒绝', '{ask} ask · {deny} deny', { ask: askRuleCount, deny: denyRuleCount })}${offToolCount > 0 ? t(' · {off} 关闭', ' · {off} off', { off: offToolCount }) : ''}`
+                      : offToolCount > 0
+                        ? t('已启用 {n} / {total}', '{n} / {total} enabled', { n: f.enabledTools.length, total: ALL_TOOLS.length })
+                        : t('全部放行', 'All Allow')}
                   </span>
                 }
               >
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  {t('为每个工具独立设置放行、需审批或直接拒绝；需审批调用会在对话流实时确认并推送 approval.requested Webhook。', 'Set allow, ask, or deny per tool; ask pauses for inline chat approval and sends approval.requested webhooks.')}
+                  {supportsTools && supportsApproval
+                    ? t('统一控制每个工具的开关与执行策略；审批将在对话流实时确认并推送 approval.requested Webhook，关闭则不对模型暴露该工具。', 'Configure each tool in one place: ask pauses for inline approval and webhooks, deny blocks calls, and off hides the tool from the model.')
+                    : supportsApproval
+                      ? t('为每个工具独立设置放行、需审批或直接拒绝；需审批调用会在对话流实时确认并推送 approval.requested Webhook。', 'Set allow, ask, or deny per tool; ask pauses for inline chat approval and sends approval.requested webhooks.')
+                      : t('控制该实例可调用的内置沙箱工具。', 'Choose which built-in sandbox tools are available to this instance.')}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <ToggleChip
-                    active={!askRuleCount && !denyRuleCount}
+                    active={(!supportsTools || f.toolPreset === 'full') && !askRuleCount && !denyRuleCount}
                     label={t('全部放行', 'All Allow')}
-                    onClick={() => patch({ toolPermissions: {}, customPermRules: [] })}
+                    onClick={() => patch({ toolPreset: 'full', enabledTools: [...ALL_TOOLS], toolPermissions: {}, customPermRules: [] })}
                   />
-                  <ToggleChip
-                    active={askRuleCount === 1 && denyRuleCount === 0 && effectiveToolPerms.run_shell === 'ask'}
-                    label={t('终端需审批', 'Ask Shell')}
-                    onClick={() => patch({ toolPermissions: { run_shell: 'ask' }, customPermRules: [] })}
-                  />
-                  <ToggleChip
-                    active={askRuleCount === 4 && denyRuleCount === 0 && effectiveToolPerms.run_shell === 'ask' && effectiveToolPerms.write_file === 'ask' && effectiveToolPerms.edit_file === 'ask' && effectiveToolPerms.publish_artifact === 'ask'}
-                    label={t('写操作需审批', 'Ask Mutating')}
-                    onClick={() => patch({ toolPermissions: { run_shell: 'ask', write_file: 'ask', edit_file: 'ask', publish_artifact: 'ask' }, customPermRules: [] })}
-                  />
-                  <ToggleChip
-                    active={denyRuleCount === 4 && askRuleCount === 0 && effectiveToolPerms.run_shell === 'deny' && effectiveToolPerms.write_file === 'deny' && effectiveToolPerms.edit_file === 'deny' && effectiveToolPerms.publish_artifact === 'deny'}
-                    label={t('禁止写与终端', 'Deny Mutating')}
-                    onClick={() => patch({ toolPermissions: { run_shell: 'deny', write_file: 'deny', edit_file: 'deny', publish_artifact: 'deny' }, customPermRules: [] })}
-                  />
+                  {supportsApproval && (
+                    <>
+                      <ToggleChip
+                        active={(!supportsTools || f.toolPreset === 'full') && askRuleCount === 1 && denyRuleCount === 0 && effectiveToolPerms.run_shell === 'ask'}
+                        label={t('终端需审批', 'Ask Shell')}
+                        onClick={() => patch({ toolPreset: 'full', enabledTools: [...ALL_TOOLS], toolPermissions: { run_shell: 'ask' }, customPermRules: [] })}
+                      />
+                      <ToggleChip
+                        active={(!supportsTools || f.toolPreset === 'full') && askRuleCount === 4 && denyRuleCount === 0 && effectiveToolPerms.run_shell === 'ask' && effectiveToolPerms.write_file === 'ask' && effectiveToolPerms.edit_file === 'ask' && effectiveToolPerms.publish_artifact === 'ask'}
+                        label={t('写操作需审批', 'Ask Mutating')}
+                        onClick={() => patch({ toolPreset: 'full', enabledTools: [...ALL_TOOLS], toolPermissions: { run_shell: 'ask', write_file: 'ask', edit_file: 'ask', publish_artifact: 'ask' }, customPermRules: [] })}
+                      />
+                    </>
+                  )}
+                  {supportsTools ? (
+                    <>
+                      <ToggleChip
+                        active={f.toolPreset === 'readonly' && !askRuleCount && !denyRuleCount}
+                        label={t('仅只读', 'Read-only')}
+                        onClick={() => patch({ toolPreset: 'readonly', enabledTools: ['read', 'glob', 'grep'], toolPermissions: {}, customPermRules: [] })}
+                      />
+                      <ToggleChip
+                        active={f.toolPreset === 'none' && !askRuleCount && !denyRuleCount}
+                        label={t('关闭全部', 'Disable All')}
+                        onClick={() => patch({ toolPreset: 'none', enabledTools: [], toolPermissions: {}, customPermRules: [] })}
+                      />
+                    </>
+                  ) : (
+                    <ToggleChip
+                      active={denyRuleCount === 4 && askRuleCount === 0 && effectiveToolPerms.run_shell === 'deny' && effectiveToolPerms.write_file === 'deny' && effectiveToolPerms.edit_file === 'deny' && effectiveToolPerms.publish_artifact === 'deny'}
+                      label={t('禁止写与终端', 'Deny Mutating')}
+                      onClick={() => patch({ toolPermissions: { run_shell: 'deny', write_file: 'deny', edit_file: 'deny', publish_artifact: 'deny' }, customPermRules: [] })}
+                    />
+                  )}
                 </div>
                 <div className="divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
-                  {([
-                    ['run_shell', t('终端命令执行', 'Shell Execution')],
-                    ['write_file', t('文件写入', 'Write File')],
-                    ['edit_file', t('文件编辑', 'Edit File')],
-                    ['publish_artifact', t('产物发布', 'Publish Artifact')],
-                    ['read_file', t('文件读取', 'Read File')],
-                    ['list_files', t('目录浏览', 'List Files')],
-                    ['mcp_*', t('外部 MCP 工具', 'External MCP Tools')],
-                  ] as const).map(([toolID, label]) => {
-                    const cur: ToolPermissionAction = f.toolPermissions[toolID] || 'allow';
-                    const setAct = (act: ToolPermissionAction) => patch((prev) => {
-                      const next = { ...prev.toolPermissions };
-                      if (act === 'allow') delete next[toolID];
-                      else next[toolID] = act;
-                      return { toolPermissions: next };
+                  {toolRows.map((row) => {
+                    const canDisable = Boolean(supportsTools && row.builtinID);
+                    const isOff = Boolean(canDisable && row.builtinID && !f.enabledTools.includes(row.builtinID));
+                    const cur: ToolPermissionAction | 'off' = isOff ? 'off' : (supportsApproval ? (f.toolPermissions[row.id] || 'allow') : 'allow');
+                    const setState = (nextState: ToolPermissionAction | 'off') => patch((prev) => {
+                      let nextEnabled = prev.enabledTools;
+                      if (canDisable && row.builtinID) {
+                        if (nextState === 'off') {
+                          nextEnabled = prev.enabledTools.filter((id) => id !== row.builtinID);
+                        } else if (!prev.enabledTools.includes(row.builtinID)) {
+                          nextEnabled = [...prev.enabledTools, row.builtinID];
+                        }
+                      }
+                      const nextPerms = { ...prev.toolPermissions };
+                      if (nextState === 'off' || nextState === 'allow') delete nextPerms[row.id];
+                      else nextPerms[row.id] = nextState;
+                      return {
+                        ...(canDisable ? { enabledTools: nextEnabled, toolPreset: matchToolPreset(nextEnabled) } : {}),
+                        toolPermissions: nextPerms,
+                      };
                     });
+                    const actions: ReadonlyArray<readonly [ToolPermissionAction | 'off', string, string]> = supportsApproval
+                      ? [
+                        ['allow', t('放行', 'Allow'), 'bg-emerald-600 text-white shadow-2xs'],
+                        ['ask', t('审批', 'Ask'), 'bg-amber-500 text-white shadow-2xs'],
+                        ['deny', t('拒绝', 'Deny'), 'bg-red-600 text-white shadow-2xs'],
+                        ...(canDisable ? [['off', t('关闭', 'Off'), 'bg-slate-600 text-white shadow-2xs'] as const] : []),
+                      ]
+                      : [
+                        ['allow', t('开启', 'On'), 'bg-emerald-600 text-white shadow-2xs'],
+                        ['off', t('关闭', 'Off'), 'bg-slate-600 text-white shadow-2xs'],
+                      ];
                     return (
-                      <div key={toolID} data-perm-tool={toolID} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="text-xs font-medium text-slate-800 dark:text-zinc-100">{label}</span>
-                          <code className="font-mono text-[10.5px] text-slate-400">{toolID}</code>
+                      <div key={row.id} data-perm-tool={row.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <div className={`min-w-0 flex-1 ${isOff ? 'opacity-55' : ''}`}>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-medium text-slate-800 dark:text-zinc-100">{row.label}</span>
+                            <code className="font-mono text-[10.5px] text-slate-400">{row.id}</code>
+                          </div>
+                          <p className="truncate text-[11px] text-slate-400 dark:text-zinc-500">{row.desc}</p>
                         </div>
                         <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950">
-                          {([
-                            ['allow', t('放行', 'Allow'), 'bg-emerald-600 text-white shadow-2xs'],
-                            ['ask', t('审批', 'Ask'), 'bg-amber-500 text-white shadow-2xs'],
-                            ['deny', t('拒绝', 'Deny'), 'bg-red-600 text-white shadow-2xs'],
-                          ] as const).map(([act, btnLabel, activeCls]) => (
+                          {actions.map(([act, btnLabel, activeCls]) => (
                             <button
                               key={act}
                               type="button"
                               data-perm-action={act}
-                              onClick={() => setAct(act)}
+                              onClick={() => setState(act)}
                               className={`rounded-md px-2.5 py-0.5 font-medium transition ${cur === act ? activeCls : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
                             >
                               {btnLabel}
@@ -679,50 +711,52 @@ export function CreateAgentModal({
                     );
                   })}
                 </div>
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                      {t('自定义工具规则，支持前缀通配如 mcp_github_*', 'Custom tool rules, supports prefix wildcards like mcp_github_*')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => patch((prev) => ({ customPermRules: [...prev.customPermRules, { pattern: '', action: 'ask' }] }))}
-                      className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      + {t('添加规则', 'Add Rule')}
-                    </button>
-                  </div>
-                  {f.customPermRules.map((rule, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <input
-                        value={rule.pattern}
-                        onChange={(e) => patch((prev) => ({
-                          customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, pattern: e.target.value } : it)),
-                        }))}
-                        placeholder="mcp_github_*, delete_file"
-                        className={`${CLS.input} h-8 flex-1 font-mono text-xs`}
-                      />
-                      <select
-                        value={rule.action}
-                        onChange={(e) => patch((prev) => ({
-                          customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, action: e.target.value as ToolPermissionAction } : it)),
-                        }))}
-                        className={`${CLS.select} h-8 w-28 text-xs`}
+                {supportsApproval && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        {t('自定义工具规则，支持前缀通配如 mcp_github_*', 'Custom tool rules, supports prefix wildcards like mcp_github_*')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => patch((prev) => ({ customPermRules: [...prev.customPermRules, { pattern: '', action: 'ask' }] }))}
+                        className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                       >
-                        <option value="allow">{t('放行', 'Allow')}</option>
-                        <option value="ask">{t('审批', 'Ask')}</option>
-                        <option value="deny">{t('拒绝', 'Deny')}</option>
-                      </select>
-                      <Btn
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => patch((prev) => ({ customPermRules: prev.customPermRules.filter((_, i) => i !== idx) }))}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Btn>
+                        + {t('添加规则', 'Add Rule')}
+                      </button>
                     </div>
-                  ))}
-                </div>
+                    {f.customPermRules.map((rule, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          value={rule.pattern}
+                          onChange={(e) => patch((prev) => ({
+                            customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, pattern: e.target.value } : it)),
+                          }))}
+                          placeholder="mcp_github_*, delete_file"
+                          className={`${CLS.input} h-8 flex-1 font-mono text-xs`}
+                        />
+                        <select
+                          value={rule.action}
+                          onChange={(e) => patch((prev) => ({
+                            customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, action: e.target.value as ToolPermissionAction } : it)),
+                          }))}
+                          className={`${CLS.select} h-8 w-28 text-xs`}
+                        >
+                          <option value="allow">{t('放行', 'Allow')}</option>
+                          <option value="ask">{t('审批', 'Ask')}</option>
+                          <option value="deny">{t('拒绝', 'Deny')}</option>
+                        </select>
+                        <Btn
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => patch((prev) => ({ customPermRules: prev.customPermRules.filter((_, i) => i !== idx) }))}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Btn>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </SectionCard>
             )}
           </div>

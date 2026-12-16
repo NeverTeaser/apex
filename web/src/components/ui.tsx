@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { Check, ChevronLeft, ChevronRight, Copy, KeyRound, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { AXGateway } from '../types/api';
@@ -105,9 +105,10 @@ export function Pager({ page, totalPages, total, loading, pageSize, pageSizes, o
 
 const MODAL_WIDTHS = { md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl' } as const;
 
-export function Modal({ open, title, size = 'xl', wide, closeOnBackdrop = false, onClose, headerExtra, footer, children }: {
+export function Modal({ open, title, size = 'xl', wide, closeOnBackdrop = false, onClose, headerExtra, headerBottom, footer, bodyRef, dialogClassName = '', children }: {
   open: boolean; title: ReactNode; size?: keyof typeof MODAL_WIDTHS; wide?: boolean; closeOnBackdrop?: boolean;
-  onClose: () => void; headerExtra?: ReactNode; footer?: ReactNode; children: ReactNode;
+  onClose: () => void; headerExtra?: ReactNode; headerBottom?: ReactNode; footer?: ReactNode;
+  bodyRef?: RefObject<HTMLDivElement | null>; dialogClassName?: string; children: ReactNode;
 }) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -125,13 +126,16 @@ export function Modal({ open, title, size = 'xl', wide, closeOnBackdrop = false,
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-5 backdrop-blur-xs" onClick={closeOnBackdrop ? onClose : undefined}>
-      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className={`flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]}`}>
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-zinc-800">
-          <div className="flex min-w-0 items-center gap-3"><h3 className="truncate text-[15px] font-semibold text-slate-900 dark:text-zinc-100">{title}</h3>{headerExtra}</div>
-          <Btn variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Btn>
+      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className={`flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]} ${dialogClassName}`}>
+        <div className="shrink-0 border-b border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <div className={`flex items-center justify-between gap-3 px-5 ${headerBottom ? 'pt-3.5 pb-0' : 'py-3.5'}`}>
+            <div className="flex min-w-0 items-center gap-3"><h3 className="truncate text-[15px] font-semibold text-slate-900 dark:text-zinc-100">{title}</h3>{headerExtra}</div>
+            <Btn variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Btn>
+          </div>
+          {headerBottom && <div className="px-5">{headerBottom}</div>}
         </div>
-        <div className="flex-1 overflow-x-hidden overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/50">{footer}</div>}
+        <div ref={bodyRef} className="flex-1 overflow-x-hidden overflow-y-auto px-5 py-4">{children}</div>
+        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/50">{footer}</div>}
       </div>
     </div>
   );
@@ -189,17 +193,17 @@ export const SectionCard = ({ title, icon, extra, subtle = true, className = '',
 
 export interface TabItem<K extends string = string> { id: K; label: string; badge?: string | number; icon?: React.ComponentType<{ className?: string }> }
 
-export function Tabs<K extends string>({ items, value, onChange, variant = 'pill', className = '' }: {
-  items: readonly TabItem<K>[]; value: K; onChange: (v: K) => void; variant?: 'pill' | 'underline' | 'bar'; className?: string;
+export function Tabs<K extends string>({ items, value, onChange, variant = 'pill', nowrap = false, stretch = false, className = '' }: {
+  items: readonly TabItem<K>[]; value: K; onChange: (v: K) => void; variant?: 'pill' | 'underline' | 'bar'; nowrap?: boolean; stretch?: boolean; className?: string;
 }) {
   const underline = variant === 'underline', bar = variant === 'bar';
   return (
-    <nav className={underline ? `mt-3.5 -mb-px flex flex-wrap items-center gap-6 ${className}` : `inline-flex flex-wrap items-center border border-slate-200 bg-slate-100/90 text-xs dark:border-zinc-800 dark:bg-zinc-950 ${bar ? 'flex w-full gap-1 rounded-xl p-1' : 'gap-0.5 rounded-lg p-0.5'} ${className}`}>
+    <nav className={underline ? `mt-3 -mb-px flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center ${stretch ? 'w-full gap-1' : 'gap-5'} ${className}` : `inline-flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center border border-slate-200 bg-slate-100/90 text-xs dark:border-zinc-800 dark:bg-zinc-950 ${bar ? 'flex w-full gap-1 rounded-xl p-1' : 'gap-0.5 rounded-lg p-0.5'} ${className}`}>
       {items.map((t) => {
         const active = value === t.id, Icon = t.icon;
         const cls = underline
-          ? `inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 pb-2.5 text-[13px] font-medium transition ${active ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
-          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition ${bar ? 'rounded-lg px-3 py-1.5' : 'rounded-md px-2.5 py-1'} ${active ? (bar ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400' : 'bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100') : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`;
+          ? `inline-flex ${stretch ? 'min-w-fit flex-1 justify-center px-2' : 'shrink-0'} items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 text-[13px] font-medium transition ${active ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
+          : `inline-flex ${stretch ? 'min-w-fit flex-1 justify-center' : 'shrink-0'} items-center gap-1.5 whitespace-nowrap font-medium transition ${bar ? 'rounded-lg px-3 py-1.5' : 'rounded-md px-2.5 py-1'} ${active ? (bar ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400' : 'bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100') : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`;
         return (
           <button key={t.id} type="button" onClick={() => onChange(t.id)} className={cls}>
             {Icon && <Icon className="h-3.5 w-3.5" />}<span>{t.label}</span>
