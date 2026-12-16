@@ -19,11 +19,6 @@ interface SidebarProps {
   onSelectView: (view: NavView) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  taskCount: number;
-  teamCount: number;
-  workspaceCount: number;
-  artifactCount: number;
-  runtimeCount: number;
   currentUser: User | null;
   tenants: Tenant[];
   activeTenant: string;
@@ -34,7 +29,6 @@ interface SidebarProps {
 
 export function Sidebar({
   activeView, onSelectView, theme, onToggleTheme,
-  taskCount, teamCount, workspaceCount, artifactCount, runtimeCount,
   currentUser, tenants, activeTenant, onSelectTenant, onLogout, brandName = 'Apex',
 }: SidebarProps) {
   const { lang, toggleLang, t } = useI18n();
@@ -98,21 +92,21 @@ export function Sidebar({
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [tenantMenuOpen]);
 
-  const navGroups = useMemo<Array<{ title: string; items: Array<{ id: NavView; label: string; icon: typeof LayoutGrid; count?: number; alert?: boolean }> }>>(() => [
+  const navGroups = useMemo<Array<{ title: string; items: Array<{ id: NavView; label: string; icon: typeof LayoutGrid }> }>>(() => [
     {
       title: t('工作台', 'Workspace'),
       items: [
-        { id: 'hub', label: t('Agent 实例', 'Agent Instances'), icon: LayoutGrid, count: taskCount },
+        { id: 'hub', label: t('Agent 实例', 'Agent Instances'), icon: LayoutGrid },
         { id: 'sessions', label: t('会话', 'Sessions'), icon: MessagesSquare },
-        { id: 'collab', label: t('多 Agent 协作', 'Multi-Agent Teams'), icon: Network, count: teamCount },
+        { id: 'collab', label: t('多 Agent 协作', 'Multi-Agent Teams'), icon: Network },
         { id: 'debug', label: t('调试 Playground', 'Debug Playground'), icon: Terminal },
       ],
     },
     {
       title: t('能力与数据', 'Capabilities & Data'),
       items: [
-        { id: 'workspaces', label: t('工作区', 'Workspaces'), icon: FolderGit2, count: workspaceCount },
-        { id: 'artifacts', label: t('产物存储', 'Artifacts'), icon: Box, count: artifactCount },
+        { id: 'workspaces', label: t('工作区', 'Workspaces'), icon: FolderGit2 },
+        { id: 'artifacts', label: t('产物存储', 'Artifacts'), icon: Box },
         { id: 'capabilities', label: t('MCP 与技能', 'MCP & Skills'), icon: Blocks },
         { id: 'memories', label: t('记忆', 'Memories'), icon: Brain },
         { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal },
@@ -122,7 +116,7 @@ export function Sidebar({
       title: t('引擎与网络', 'Engines & Network'),
       items: [
         { id: 'platform', label: t('模型与出网网关', 'Models & Gateways'), icon: Settings },
-        { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: Puzzle, count: runtimeCount },
+        { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: Puzzle },
       ],
     },
     {
@@ -135,7 +129,7 @@ export function Sidebar({
         ...(currentUser?.role === 'admin' ? [{ id: 'resources' as NavView, label: t('系统资源', 'System Resources'), icon: Server }] : []),
       ],
     },
-  ], [t, taskCount, teamCount, workspaceCount, artifactCount, runtimeCount, currentUser?.role]);
+  ], [t, currentUser?.role]);
 
   const currentTenantObj = tenants.find((t) => t.slug === activeTenant) || tenants[0] || null;
 
@@ -218,7 +212,7 @@ export function Sidebar({
             <div key={group.title}>
               <div className="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase dark:text-zinc-500">{group.title}</div>
               <nav className="space-y-0.5">
-                {group.items.map(({ id, label, icon: Icon, count, alert }) => {
+                {group.items.map(({ id, label, icon: Icon }) => {
                   const active = activeView === id || (id === 'hub' && activeView === 'agent-detail');
                   if (id === 'sdk') {
                     const sdkHref = `${APP_HOME}?view=sdk&standalone=1${activeTenant && activeTenant !== 'default' ? `&tenant=${encodeURIComponent(activeTenant)}` : ''}`;
@@ -243,13 +237,6 @@ export function Sidebar({
                         <Icon className={`h-4 w-4 shrink-0 transition ${active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'}`} />
                         <span className="truncate">{label}</span>
                       </span>
-                      {count !== undefined && count > 0 && (
-                        <span className={`rounded-md px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums ${
-                          alert ? 'bg-amber-500/15 font-semibold text-amber-700 dark:bg-amber-500/25 dark:text-amber-300'
-                            : active ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                              : 'text-slate-400 group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'
-                        }`}>{count}</span>
-                      )}
                     </button>
                   );
                 })}

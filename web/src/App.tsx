@@ -319,8 +319,6 @@ export function App() {
         <Sidebar
           activeView={view} onSelectView={(next) => (next === 'sessions' ? openSessions() : setView(next))}
           theme={theme} onToggleTheme={toggleTheme}
-          taskCount={tasks.length} teamCount={teams.length} workspaceCount={workspaces.length}
-          artifactCount={artifacts.length} runtimeCount={templates.length}
           currentUser={currentUser} tenants={tenants} activeTenant={activeTenant}
           onSelectTenant={handleSelectTenant} onLogout={handleLogout} brandName={effectiveBrand}
         />
