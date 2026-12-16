@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { GitBranch, Globe, KeyRound, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { Cpu, GitBranch, Globe, KeyRound, Pencil, Plus, Puzzle, Server, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { Badge, Btn, Checkbox, CLS, Field, GatewaySelect, Modal, SearchInput, Select, Tabs } from '../components/ui';
 import { hubAPI } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import type { AXGateway, ModelConfig, SystemInfo, User } from '../types/api';
+import type { AXGateway, AgentTemplate, ModelConfig, SystemInfo, User } from '../types/api';
+import { EnvProfilesPage } from './EnvProfilesPage';
+import { RuntimesPage } from './RuntimesPage';
+
+export type PlatformTab = 'models' | 'gw' | 'runtimes' | 'env-profiles';
 
 type ModelProto = 'openai-completions' | 'anthropic-messages' | 'openai-responses';
 type GitMode = 'basic' | 'bearer' | 'private-token';
@@ -194,11 +198,15 @@ function parseExtraPreviewTarget(raw: string, aliasDomain: string): Array<{ prot
 }
 
 export function PlatformConfigPage({
-  models, gateways, sysInfo, currentUser, tenantRole = 'developer',
+  models, gateways, templates = [], sysInfo, currentUser, tenantRole = 'developer',
+  tab: controlledTab, onTabChange, onOpenRegister, onDeployTemplate, onCopy,
   onRefresh, onNotify,
 }: {
-  models: ModelConfig[]; gateways: AXGateway[];
-  sysInfo: SystemInfo | null; currentUser: User | null; tenantRole?: string; onRefresh: () => void;
+  models: ModelConfig[]; gateways: AXGateway[]; templates?: AgentTemplate[];
+  sysInfo: SystemInfo | null; currentUser: User | null; tenantRole?: string;
+  tab?: PlatformTab; onTabChange?: (next: PlatformTab) => void;
+  onOpenRegister?: () => void; onDeployTemplate?: (tplID: string) => void; onCopy?: (text: string) => void;
+  onRefresh: () => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
@@ -210,10 +218,15 @@ export function PlatformConfigPage({
   const defAIHost = useMemo(() => { try { return new URL(defBaseURL).hostname || 'api.openai.com'; } catch { return 'api.openai.com'; } }, [defBaseURL]);
   const platformEp = useMemo(() => parsePlatformEndpoint(sysInfo?.platform_bridge_url), [sysInfo?.platform_bridge_url]);
 
-  const [tab, setTab] = useState<'models' | 'gw'>(() => {
+  const [innerTab, setInnerTab] = useState<PlatformTab>(() => {
     const s = localStorage.getItem('apex_platform_tab');
-    return s === 'models' || s === 'gw' ? s : 'models';
+    return s === 'models' || s === 'gw' || s === 'runtimes' || s === 'env-profiles' ? s : 'models';
   });
+  const tab = controlledTab ?? innerTab;
+  const setTab = (next: PlatformTab) => {
+    setInnerTab(next);
+    onTabChange?.(next);
+  };
   const [modelSearch, setModelSearch] = useState(''), [gwSearch, setGwSearch] = useState('');
   const [modelModal, setModelModal] = useState(false), [gwModal, setGwModal] = useState(false), [mSaving, setMSaving] = useState(false);
 
@@ -264,192 +277,145 @@ export function PlatformConfigPage({
     try { await fn(); onNotify(okMsg, 'ok'); onRefresh(); } catch (err) { onNotify(t('操作失败: {err}', 'Operation failed: {err}', { err: (err as Error).message }), 'err'); }
   };
 
-  const modelCols = useMemo<ColumnDef<ModelConfig, unknown>[]>(() => [
-    {
-      id: 'name', header: t('模型配置', 'Model Config'), accessorFn: (r) => `${r.name} ${r.id}`,
-      cell: ({ row: { original: m } }) => {
-        const scopeLabel = m.is_shared
-          ? t('平台共享', 'Shared')
-          : m.tenant_id
-            ? t('空间 · {tenant}', 'Space · {tenant}', { tenant: m.tenant_id })
-            : m.owner_username
-              ? t('私有 · {owner}', 'Private · {owner}', { owner: m.owner_username })
-              : t('空间专属', 'Space');
-        return (
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
-              <span className="truncate">{m.name}</span>
-              {m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              <span className="font-mono">{m.id}</span>
-              <span className="text-slate-300 dark:text-zinc-700">·</span>
-              <span>{scopeLabel}</span>
-              {m.web_search && (
-                <>
-                  <span className="text-slate-300 dark:text-zinc-700">·</span>
-                  <span className="inline-flex items-center gap-0.5 text-blue-600 dark:text-blue-400">
-                    <Globe className="h-3 w-3" />
-                    {t('联网', 'Web')}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      id: 'protocol', header: t('接口协议', 'Protocol'), accessorFn: (r) => r.api_protocol,
-      cell: ({ row: { original: m } }) => {
-        const dotCls = m.api_protocol === 'anthropic-messages'
-          ? 'bg-violet-500'
-          : m.api_protocol === 'openai-responses'
-            ? 'bg-blue-500'
-            : 'bg-emerald-500';
-        return (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-xs text-slate-700 dark:text-zinc-300">
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
-            {m.api_protocol}
-          </span>
-        );
-      },
-    },
-    { id: 'endpoint', header: 'Model ID / Base URL', accessorFn: (r) => `${r.model_id} ${r.base_url}`, cell: ({ row: { original: m } }) => <div className="max-w-xs font-mono text-xs"><div className="truncate" title={m.model_id}>{m.model_id}</div><div className="mt-0.5 truncate text-[11px] text-slate-500" title={m.base_url}>{m.base_url}</div></div> },
-    { id: 'auth', header: t('认证头 / 网关', 'Auth Header / Gateway'), accessorFn: (r) => `${r.header_name} ${r.gateway_name}`, cell: ({ row: { original: m } }) => <div className="whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-zinc-300"><div>{m.header_name}{m.header_prefix ? ` (${m.header_prefix.trim()})` : ''}</div><div className="text-slate-400">{m.gateway_name}</div></div> },
-    {
-      id: 'limits', header: t('规格 / 单价', 'Limits / Price'), accessorFn: (r) => r.context_window,
-      cell: ({ row: { original: m } }) => {
-        const hasPrice = (m.input_price_per_1m ?? 0) > 0 || (m.output_price_per_1m ?? 0) > 0;
-        const cur = m.price_currency === 'USD' ? '$' : '¥';
-        return (
-          <div className="whitespace-nowrap font-mono text-[11px]">
-            <div className="text-slate-700 dark:text-zinc-300">{Math.round(m.context_window / 1000)}k / {Math.round(m.max_tokens / 1000)}k</div>
-            {hasPrice && <div className="mt-0.5 text-slate-400">{cur}{m.input_price_per_1m ?? 0} / {m.output_price_per_1m ?? 0} · 1M</div>}
-          </div>
-        );
-      },
-    },
-    {
-      id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
-      cell: ({ row: { original: m } }) => !isAdmin && (!currentUser?.id || m.owner_id !== currentUser.id) ? <span className="text-[11px] text-slate-400">{t('平台只读', 'Read-only')}</span> : (
-        <div className="flex flex-nowrap items-center gap-1.5">
-          <Btn size="xs" onClick={() => { setMF({ id: m.id, name: m.name, protocol: (m.api_protocol as ModelProto) || 'openai-completions', baseURL: m.base_url, modelID: m.model_id, authMode: m.header_name?.toLowerCase() === 'x-api-key' ? 'x-api-key' : 'bearer', apiKey: '', gateway: m.gateway_name || defGW, ctxWin: String(m.context_window || 131072), maxTok: String(m.max_tokens || 16384), reasoning: m.reasoning, webSearch: Boolean(m.web_search), inputPrice: m.input_price_per_1m ? String(m.input_price_per_1m) : '', outputPrice: m.output_price_per_1m ? String(m.output_price_per_1m) : '', currency: m.price_currency === 'USD' ? 'USD' : 'CNY', isDefault: m.is_default, isShared: Boolean(m.is_shared) }); setModelModal(true); }}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-          <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
-        </div>
-      ),
-    },
-  ], [currentUser?.id, isAdmin, defGW, t]);
-
-  const gwCols = useMemo<ColumnDef<AXGateway, unknown>[]>(() => {
-    const parseRules = (g: AXGateway) => {
-      const authHosts: Array<{ host: string; header: string }> = [], customEps: Array<{ url: string; ip?: string }> = [];
-      let plainHttps = 0, plainHttp = 0, platformURL = '';
-      for (const r of g.spec?.egress ?? []) {
-        for (const [proto, rule] of [['https', r.https], ['http', r.http]] as const) {
-          if (!rule) continue;
-          const hdrs = rule.effects?.replaceHeaders ?? [], ports = rule.ports?.numbers ?? [], hosts = rule.hostnames ?? [];
-          if (hdrs.length) hosts.forEach((h) => authHosts.push({ host: proto === 'http' ? `http://${h}` : `${h}${ports.length && ports[0] !== 443 ? `:${ports[0]}` : ''}`, header: `${hdrs[0].header || 'Auth'} (${(hdrs[0].prefix || '').trim() || 'Header'})` }));
-          else if (ports.length) hosts.forEach((h) => {
-            if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}:${ports[0]}`; return; }
-            ports.forEach((p) => customEps.push({ url: `${proto}://${h}:${p}`, ip: decodeIPAlias(h, aliasDomain) }));
-          });
-          else {
-            hosts.forEach((h) => {
-              if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) { platformURL = `http://${h}`; return; }
-              const ip = decodeIPAlias(h, aliasDomain);
-              if (ip) customEps.push({ url: `${proto}://${h}`, ip });
-            });
-            if (proto === 'https') plainHttps += hosts.length;
-            else plainHttp += hosts.filter((h) => !isPlatformBridgeHost(h, platformEp.host)).length;
-          }
-        }
-      }
-      return { authHosts, customEps, plainHttps, plainHttp, platformURL };
+  const modelCols = useMemo<ColumnDef<ModelConfig, unknown>[]>(() => {
+    const protoLabel = (p: string) =>
+      p === 'anthropic-messages' ? 'Anthropic' : p === 'openai-responses' ? 'OpenAI Responses' : 'OpenAI Chat';
+    const openModel = (m: ModelConfig) => {
+      setMF({
+        id: m.id, name: m.name, protocol: (m.api_protocol as ModelProto) || 'openai-completions',
+        baseURL: m.base_url, modelID: m.model_id,
+        authMode: m.header_name?.toLowerCase() === 'x-api-key' ? 'x-api-key' : 'bearer',
+        apiKey: '', gateway: m.gateway_name || defGW,
+        ctxWin: String(m.context_window || 131072), maxTok: String(m.max_tokens || 16384),
+        reasoning: m.reasoning, webSearch: Boolean(m.web_search),
+        inputPrice: m.input_price_per_1m ? String(m.input_price_per_1m) : '',
+        outputPrice: m.output_price_per_1m ? String(m.output_price_per_1m) : '',
+        currency: m.price_currency === 'USD' ? 'USD' : 'CNY',
+        isDefault: m.is_default, isShared: Boolean(m.is_shared),
+      });
+      setModelModal(true);
     };
     return [
       {
-        id: 'name', header: t('网关名称', 'Gateway'), accessorFn: (r) => `${r.metadata.name} ${r.metadata.atespace || 'default'}`,
-        cell: ({ row: { original: g } }) => (
-          <div className="whitespace-nowrap">
-            <div className="font-semibold text-slate-900 dark:text-zinc-100">{g.metadata.name}</div>
-            <div className="mt-0.5 font-mono text-[11px] text-slate-400">{g.metadata.atespace || 'default'}</div>
-          </div>
-        ),
-      },
-      {
-        id: 'auth', header: t('鉴权域名', 'Auth Hosts'), enableSorting: false,
-        cell: ({ row: { original: g } }) => {
-          const { authHosts } = parseRules(g);
-          if (!authHosts.length) return <span className="text-xs text-slate-400">—</span>;
+        id: 'name', header: t('模型', 'Model'), accessorFn: (r) => `${r.name} ${r.id} ${r.model_id}`,
+        cell: ({ row: { original: m } }) => {
+          const canEdit = isAdmin || (Boolean(currentUser?.id) && m.owner_id === currentUser?.id);
           return (
-            <div className="space-y-0.5 font-mono text-xs text-slate-700 dark:text-zinc-200">
-              {authHosts.slice(0, 2).map((a, i) => (
-                <div key={`a${i}`} title={a.header} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <KeyRound className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <span>{a.host}</span>
-                </div>
-              ))}
-              {authHosts.length > 2 && <div className="text-[11px] text-slate-400" title={authHosts.map((a) => a.host).join('\n')}>+{authHosts.length - 2}</div>}
+            <div className="flex min-w-0 items-center gap-2">
+              {canEdit ? (
+                <button type="button" onClick={() => openModel(m)} className="truncate font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+                  {m.name}
+                </button>
+              ) : (
+                <span className="truncate font-medium text-slate-900 dark:text-zinc-100">{m.name}</span>
+              )}
+              {m.id !== m.name && <span className="shrink-0 font-mono text-xs text-slate-400">{m.id}</span>}
+              {m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}
             </div>
           );
         },
       },
       {
-        id: 'rules', header: t('放行规则', 'Egress Rules'), enableSorting: false,
+        id: 'protocol', header: t('协议', 'Protocol'), accessorFn: (r) => r.api_protocol,
+        cell: ({ row: { original: m } }) => (
+          <span title={m.api_protocol} className="whitespace-nowrap text-xs text-slate-600 dark:text-zinc-300">
+            {protoLabel(m.api_protocol)}
+          </span>
+        ),
+      },
+      {
+        id: 'gateway', header: t('网关', 'Gateway'), accessorFn: (r) => r.gateway_name,
+        cell: ({ row: { original: m } }) => (
+          <span className="whitespace-nowrap font-mono text-xs text-slate-600 dark:text-zinc-300">{m.gateway_name || '—'}</span>
+        ),
+      },
+      {
+        id: 'scope', header: t('范围', 'Scope'), accessorFn: (r) => (r.is_shared ? 'shared' : r.tenant_id || r.owner_username || 'space'),
+        cell: ({ row: { original: m } }) => (
+          <span className="whitespace-nowrap text-xs text-slate-500 dark:text-zinc-400">
+            {m.is_shared
+              ? t('平台共享', 'Shared')
+              : m.tenant_id
+                ? t('空间专属', 'Space')
+                : m.owner_username
+                  ? t('私有', 'Private')
+                  : t('空间专属', 'Space')}
+          </span>
+        ),
+      },
+      {
+        id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
+        cell: ({ row: { original: m } }) => !isAdmin && (!currentUser?.id || m.owner_id !== currentUser.id) ? <span className="text-xs text-slate-400">{t('只读', 'Read-only')}</span> : (
+          <div className="flex flex-nowrap items-center gap-1.5">
+            <Btn size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
+            <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+          </div>
+        ),
+      },
+    ];
+  }, [currentUser?.id, isAdmin, defGW, t]);
+
+  const gwCols = useMemo<ColumnDef<AXGateway, unknown>[]>(() => {
+    const countRules = (g: AXGateway) => {
+      let total = 0;
+      let hasPlatform = false;
+      for (const r of g.spec?.egress ?? []) {
+        for (const [proto, rule] of [['https', r.https], ['http', r.http]] as const) {
+          if (!rule) continue;
+          const hdrs = rule.effects?.replaceHeaders ?? [], ports = rule.ports?.numbers ?? [], hosts = rule.hostnames ?? [];
+          if (hdrs.length) {
+            total += hosts.length;
+          } else if (ports.length) {
+            for (const h of hosts) {
+              if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) {
+                hasPlatform = true;
+                total += 1;
+              } else {
+                total += ports.length;
+              }
+            }
+          } else {
+            for (const h of hosts) {
+              if (proto === 'http' && isPlatformBridgeHost(h, platformEp.host)) hasPlatform = true;
+              total += 1;
+            }
+          }
+        }
+      }
+      return { total, hasPlatform };
+    };
+    const openGW = (g: AXGateway) => {
+      setGF(parseGWForm(g, extraDefaults, defAIHost, defSecret, platformEp.host, platformEp.url));
+      setGwModal(true);
+    };
+    return [
+      {
+        id: 'name', header: t('网关名称', 'Gateway'), accessorFn: (r) => r.metadata.name,
+        cell: ({ row: { original: g } }) => canManageGW ? (
+          <button type="button" onClick={() => openGW(g)} className="whitespace-nowrap font-mono font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+            {g.metadata.name}
+          </button>
+        ) : (
+          <span className="whitespace-nowrap font-mono font-medium text-slate-900 dark:text-zinc-100">{g.metadata.name}</span>
+        ),
+      },
+      {
+        id: 'atespace', header: t('空间', 'Space'), accessorFn: (r) => r.metadata.atespace || 'default',
+        cell: ({ row: { original: g } }) => (
+          <span className="whitespace-nowrap font-mono text-xs text-slate-500 dark:text-zinc-400">{g.metadata.atespace || 'default'}</span>
+        ),
+      },
+      {
+        id: 'rules', header: t('放行规则', 'Rules'), accessorFn: (r) => countRules(r).total,
         cell: ({ row: { original: g } }) => {
-          const { customEps, plainHttps, plainHttp, platformURL } = parseRules(g);
+          const { total, hasPlatform } = countRules(g);
           return (
-            <div className="min-w-0 space-y-1 text-[11px]">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600 dark:text-zinc-300">
-                {platformURL ? (
-                  <span title={platformURL} className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-zinc-200">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    {t('控制面', 'Control Plane')}
-                  </span>
-                ) : (
-                  <Badge tone="amber" title={t('缺少控制面地址，保存或创建实例时会自动补全', 'Missing control-plane egress; auto-added on save')}>
-                    {t('待补全控制面', 'Control Plane Pending')}
-                  </Badge>
-                )}
-                {plainHttps > 0 && (
-                  <>
-                    <span className="text-slate-300 dark:text-zinc-700">·</span>
-                    <span className="font-mono text-slate-500 dark:text-zinc-400">HTTPS {plainHttps}</span>
-                  </>
-                )}
-                {plainHttp > 0 && (
-                  <>
-                    <span className="text-slate-300 dark:text-zinc-700">·</span>
-                    <span className="font-mono text-slate-500 dark:text-zinc-400">HTTP {plainHttp}</span>
-                  </>
-                )}
-                {customEps.length > 0 && (
-                  <>
-                    <span className="text-slate-300 dark:text-zinc-700">·</span>
-                    <span className="text-slate-500 dark:text-zinc-400">{t('自定义端点 {n}', '{n} custom', { n: customEps.length })}</span>
-                  </>
-                )}
-              </div>
-              {customEps.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
-                  {customEps.slice(0, 2).map((ep, i) => (
-                    <button
-                      key={`c${i}`}
-                      type="button"
-                      title={ep.ip ? t('点击复制：{url} -> {ip}', 'Click to copy: {url} -> {ip}', { url: ep.url, ip: ep.ip }) : t('点击复制：{url}', 'Click to copy: {url}', { url: ep.url })}
-                      onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制 {url}', 'Copied {url}', { url: ep.url }), 'ok'); }}
-                      className="max-w-[260px] truncate text-left text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      {ep.url}
-                    </button>
-                  ))}
-                  {customEps.length > 2 && (
-                    <span className="text-slate-400" title={customEps.map((e) => e.ip ? `${e.url} (${e.ip})` : e.url).join('\n')}>
-                      +{customEps.length - 2}
-                    </span>
-                  )}
-                </div>
+            <div className="flex items-center gap-2 whitespace-nowrap text-xs">
+              <span className="font-mono text-slate-700 dark:text-zinc-200">{t('{n} 条', '{n} rules', { n: total })}</span>
+              {!hasPlatform && (
+                <span className="text-[11px] text-amber-600 dark:text-amber-400" title={t('缺少控制面地址，保存或创建实例时会自动补全', 'Missing control-plane egress; auto-added on save')}>
+                  · {t('待补全控制面', 'Pending control plane')}
+                </span>
               )}
             </div>
           );
@@ -459,13 +425,13 @@ export function PlatformConfigPage({
         id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
         cell: ({ row: { original: g } }) => (
           <div className="flex flex-nowrap items-center gap-1.5">
-            <Btn size="xs" onClick={() => { setGF(parseGWForm(g, extraDefaults, defAIHost, defSecret, platformEp.host, platformEp.url)); setGwModal(true); }}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
+            <Btn size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
             <Btn variant="danger" size="icon" title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建实例将无法出网。', 'New instances relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
           </div>
         ),
       } as ColumnDef<AXGateway, unknown>] : []),
     ];
-  }, [canManageGW, aliasDomain, extraDefaults, defAIHost, defSecret, platformEp, onNotify, t]);
+  }, [canManageGW, extraDefaults, defAIHost, defSecret, platformEp, t]);
 
   const effectiveGWRules = useMemo(() => {
     const authRules: Array<{ tag: string; target: string; detail: string }> = [];
@@ -532,10 +498,12 @@ export function PlatformConfigPage({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
-        <h1 className="text-[17px] font-semibold tracking-tight">{t('模型与出网网关', 'Models & Gateways')}</h1>
+        <h1 className="text-[17px] font-semibold tracking-tight">{t('运行配置', 'Runtime Config')}</h1>
         <Tabs variant="underline" value={tab} onChange={setTab} items={[
-          { id: 'models', label: t('模型', 'Models'), badge: models.length },
-          { id: 'gw', label: t('出网网关', 'Egress Gateways'), badge: gateways.length },
+          { id: 'models', label: t('模型', 'Models'), badge: models.length, icon: Cpu },
+          { id: 'gw', label: t('出网网关', 'Egress Gateways'), badge: gateways.length, icon: Globe },
+          { id: 'runtimes', label: t('运行时', 'Runtimes'), badge: templates.length, icon: Puzzle },
+          { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal },
         ]} />
       </header>
 
@@ -814,6 +782,28 @@ export function PlatformConfigPage({
               </div>
             </Modal>
           </div>
+        )}
+
+        {tab === 'runtimes' && (
+          <RuntimesPage
+            embedded
+            templates={templates}
+            onRefresh={onRefresh}
+            onOpenRegister={onOpenRegister ?? (() => {})}
+            onDeployTemplate={onDeployTemplate ?? (() => {})}
+            onCopy={onCopy}
+            onNotify={onNotify}
+          />
+        )}
+
+        {tab === 'env-profiles' && (
+          <EnvProfilesPage
+            embedded
+            templates={templates}
+            isAdmin={isAdmin}
+            canManage={canManageGW}
+            onNotify={onNotify}
+          />
         )}
       </div>
     </div>

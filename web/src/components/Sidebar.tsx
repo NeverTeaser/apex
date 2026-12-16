@@ -1,22 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Blocks, Box, Brain, Check, ChevronsUpDown, ExternalLink, FileCode2, FolderGit2, KeyRound,
-  Languages, Layers, LayoutGrid, LogOut, MessagesSquare, Moon, Network, Package, Puzzle,
-  Server, Settings, SlidersHorizontal, Sun, Terminal,
+  Activity, Blocks, Box, Brain, Check, ChevronDown, ChevronsUpDown, Cpu, ExternalLink, FileCode2, FolderGit2, KeyRound,
+  Languages, Layers, LayoutGrid, LogOut, MessagesSquare, Moon, Network,
+  Puzzle, Server, SlidersHorizontal, Sun, Terminal,
 } from 'lucide-react';
 import logoImg from '../assets/logo.svg';
 import { APP_HOME } from '../lib/api';
 import { useI18n } from '../lib/i18n';
+import { buildAppURLSearch, type SidebarItem } from '../lib/urlState';
 import type { Tenant, User } from '../types/api';
 
-export type NavView =
-  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'collab' | 'workspaces'
-  | 'debug' | 'observability' | 'resources' | 'artifacts' | 'platform' | 'runtimes' | 'env-profiles'
-  | 'apidocs' | 'sdk' | 'auth';
+const COLLAPSED_KEY = 'apex_sidebar_collapsed';
+
+function readCollapsedGroups(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 interface SidebarProps {
-  activeView: NavView;
-  onSelectView: (view: NavView) => void;
+  activeItem: SidebarItem;
+  onSelectItem: (view: SidebarItem) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   currentUser: User | null;
@@ -28,10 +35,14 @@ interface SidebarProps {
 }
 
 export function Sidebar({
-  activeView, onSelectView, theme, onToggleTheme,
+  activeItem, onSelectItem, theme, onToggleTheme,
   currentUser, tenants, activeTenant, onSelectTenant, onLogout, brandName = 'Apex',
 }: SidebarProps) {
   const { lang, toggleLang, t } = useI18n();
+  const [collapsed, setCollapsed] = useState(readCollapsedGroups);
+  const toggleGroup = useCallback((id: string) => {
+    setCollapsed((prev) => prev.includes(id) ? prev.filter((key) => key !== id) : [...prev, id]);
+  }, []);
   const [tenantMenuOpen, setTenantMenuOpen] = useState(false);
   const tenantMenuRef = useRef<HTMLDivElement>(null);
   const navScrollRef = useRef<HTMLDivElement>(null);
@@ -46,6 +57,15 @@ export function Sidebar({
     const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
     setScrollHints((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+    } catch {
+      // Keep toggles usable when browser storage is unavailable.
+    }
+    updateScrollHints();
+  }, [collapsed, updateScrollHints]);
 
   const handleNavScroll = useCallback(() => {
     const el = navScrollRef.current;
@@ -76,10 +96,10 @@ export function Sidebar({
   useEffect(() => {
     const el = navScrollRef.current;
     if (!el) return;
-    const activeBtn = el.querySelector<HTMLElement>('button[data-active="true"]');
+    const activeBtn = el.querySelector<HTMLElement>('[data-active="true"]');
     activeBtn?.scrollIntoView({ block: 'nearest' });
     updateScrollHints();
-  }, [activeView, updateScrollHints]);
+  }, [activeItem, updateScrollHints]);
 
   useEffect(() => {
     if (!tenantMenuOpen) return;
@@ -92,41 +112,44 @@ export function Sidebar({
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [tenantMenuOpen]);
 
-  const navGroups = useMemo<Array<{ title: string; items: Array<{ id: NavView; label: string; icon: typeof LayoutGrid }> }>>(() => [
+  const docsHref = useMemo(
+    () => `${APP_HOME}${buildAppURLSearch({ view: 'apidocs', tenant: activeTenant, standalone: true })}`,
+    [activeTenant],
+  );
+
+  const navGroups = useMemo<Array<{ id: string; title: string; items: Array<{ id: SidebarItem; label: string; icon: typeof LayoutGrid }> }>>(() => [
     {
-      title: t('工作台', 'Workspace'),
+      id: 'work', title: t('工作台', 'Workbench'),
       items: [
         { id: 'hub', label: t('Agent 实例', 'Agent Instances'), icon: LayoutGrid },
         { id: 'sessions', label: t('会话', 'Sessions'), icon: MessagesSquare },
         { id: 'collab', label: t('多 Agent 协作', 'Multi-Agent Teams'), icon: Network },
-        { id: 'debug', label: t('调试 Playground', 'Debug Playground'), icon: Terminal },
+        { id: 'debug', label: t('调试', 'Playground'), icon: Terminal },
       ],
     },
     {
-      title: t('能力与数据', 'Capabilities & Data'),
+      id: 'data', title: t('能力与数据', 'Capabilities & Data'),
       items: [
-        { id: 'workspaces', label: t('工作区', 'Workspaces'), icon: FolderGit2 },
-        { id: 'artifacts', label: t('产物存储', 'Artifacts'), icon: Box },
         { id: 'capabilities', label: t('MCP 与技能', 'MCP & Skills'), icon: Blocks },
         { id: 'memories', label: t('记忆', 'Memories'), icon: Brain },
+        { id: 'workspaces', label: t('工作区', 'Workspaces'), icon: FolderGit2 },
+        { id: 'artifacts', label: t('运行产物', 'Run Artifacts'), icon: Box },
+      ],
+    },
+    {
+      id: 'config', title: t('运行配置', 'Runtime Config'),
+      items: [
+        { id: 'platform', label: t('模型与网关', 'Models & Gateways'), icon: Cpu },
+        { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: Puzzle },
         { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal },
       ],
     },
     {
-      title: t('引擎与网络', 'Engines & Network'),
+      id: 'management', title: t('观测与管理', 'Monitoring & Admin'),
       items: [
-        { id: 'platform', label: t('模型与出网网关', 'Models & Gateways'), icon: Settings },
-        { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: Puzzle },
-      ],
-    },
-    {
-      title: t('观测与接入', 'Observability & Access'),
-      items: [
-        { id: 'observability', label: t('运行观测与成本', 'Observability & Cost'), icon: Activity },
-        { id: 'apidocs', label: t('API / A2A 文档', 'API & A2A Docs'), icon: FileCode2 },
-        { id: 'sdk', label: t('SDK 集成', 'SDK Integration'), icon: Package },
+        { id: 'observability', label: t('运行观测', 'Observability'), icon: Activity },
+        ...(currentUser?.role === 'admin' ? [{ id: 'resources' as const, label: t('系统资源', 'System Resources'), icon: Server }] : []),
         { id: 'auth', label: t('租户与密钥', 'Tenants & Keys'), icon: KeyRound },
-        ...(currentUser?.role === 'admin' ? [{ id: 'resources' as NavView, label: t('系统资源', 'System Resources'), icon: Server }] : []),
       ],
     },
   ], [t, currentUser?.role]);
@@ -186,7 +209,7 @@ export function Sidebar({
                 })}
               </div>
               <div className="mt-1 border-t border-slate-100 pt-1 dark:border-zinc-800">
-                <button type="button" onClick={() => { setTenantMenuOpen(false); onSelectView('auth'); }}
+                <button type="button" onClick={() => { setTenantMenuOpen(false); onSelectItem('auth'); }}
                   className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[11.5px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
                   <span>{t('管理空间与成员', 'Manage Tenants & Members')}</span><span className="text-[10px]">→</span>
                 </button>
@@ -206,43 +229,46 @@ export function Sidebar({
         <div
           ref={navScrollRef}
           onScroll={handleNavScroll}
-          className="sidebar-scroll -mr-2.5 -ml-1 h-full space-y-3 overflow-y-auto py-0.5 pr-1.5 pl-1"
+          className="sidebar-scroll -mr-2.5 -ml-1 h-full space-y-2 overflow-y-auto py-0.5 pr-1.5 pl-1"
         >
-          {navGroups.map((group) => (
-            <div key={group.title}>
-              <div className="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase dark:text-zinc-500">{group.title}</div>
-              <nav className="space-y-0.5">
-                {group.items.map(({ id, label, icon: Icon }) => {
-                  const active = activeView === id || (id === 'hub' && activeView === 'agent-detail');
-                  if (id === 'sdk') {
-                    const sdkHref = `${APP_HOME}?view=sdk&standalone=1${activeTenant && activeTenant !== 'default' ? `&tenant=${encodeURIComponent(activeTenant)}` : ''}`;
+          {navGroups.map((group) => {
+            const folded = collapsed.includes(group.id);
+            const containsActive = folded && group.items.some(({ id }) => id === activeItem);
+            return (
+              <div key={group.id}>
+                <button
+                  type="button"
+                  aria-expanded={!folded}
+                  aria-controls={`sidebar-${group.id}`}
+                  data-active={containsActive || undefined}
+                  onClick={() => toggleGroup(group.id)}
+                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-1 text-[10.5px] font-semibold tracking-wider uppercase transition hover:bg-slate-200/55 dark:hover:bg-zinc-900/75 ${
+                    containsActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {group.title}
+                  <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${folded ? '-rotate-90' : ''}`} />
+                </button>
+                <nav id={`sidebar-${group.id}`} aria-label={group.title} hidden={folded} className="space-y-0.5">
+                  {group.items.map(({ id, label, icon: Icon }) => {
+                    const active = activeItem === id;
                     return (
-                      <a key={id} href={sdkHref} target="_blank" rel="noopener noreferrer"
-                        className="group flex w-full items-center justify-between rounded-lg px-2.5 py-[5px] text-[13px] font-medium text-slate-600 transition hover:bg-slate-200/55 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-900/75 dark:hover:text-zinc-100">
+                      <button key={id} type="button" aria-current={active ? 'page' : undefined} data-active={active && !folded ? 'true' : undefined} onClick={() => onSelectItem(id)}
+                        className={`group flex w-full items-center justify-between rounded-lg px-2.5 py-1 text-[13px] leading-[18px] font-medium transition ${
+                          active ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/80 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-zinc-800'
+                            : 'text-slate-600 hover:bg-slate-200/55 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-900/75 dark:hover:text-zinc-100'
+                        }`}>
                         <span className="flex min-w-0 items-center gap-2.5">
-                          <Icon className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300" />
+                          <Icon className={`h-4 w-4 shrink-0 transition ${active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'}`} />
                           <span className="truncate">{label}</span>
                         </span>
-                        <ExternalLink className="h-3 w-3 shrink-0 text-slate-400 opacity-70 transition group-hover:opacity-100 dark:text-zinc-500" />
-                      </a>
+                      </button>
                     );
-                  }
-                  return (
-                    <button key={id} type="button" data-active={active ? 'true' : undefined} onClick={() => onSelectView(id)}
-                      className={`group flex w-full items-center justify-between rounded-lg px-2.5 py-[5px] text-[13px] font-medium transition ${
-                        active ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/80 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-zinc-800'
-                          : 'text-slate-600 hover:bg-slate-200/55 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-900/75 dark:hover:text-zinc-100'
-                      }`}>
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon className={`h-4 w-4 shrink-0 transition ${active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'}`} />
-                        <span className="truncate">{label}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-          ))}
+                  })}
+                </nav>
+              </div>
+            );
+          })}
         </div>
         <div
           aria-hidden="true"
@@ -252,7 +278,24 @@ export function Sidebar({
         />
       </div>
 
-      <div className="mt-2 shrink-0 space-y-2 border-t border-slate-200/75 pt-2.5 dark:border-zinc-800/80">
+      <div className="mt-2 shrink-0 space-y-2 border-t border-slate-200/75 pt-2 dark:border-zinc-800/80">
+        <a
+          href={docsHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`group flex w-full items-center justify-between rounded-lg px-2.5 py-[5px] text-[13px] font-medium transition ${
+            activeItem === 'apidocs' || activeItem === 'sdk'
+              ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/80 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-zinc-800'
+              : 'text-slate-600 hover:bg-slate-200/55 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-900/75 dark:hover:text-zinc-100'
+          }`}
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <FileCode2 className={`h-4 w-4 shrink-0 transition ${activeItem === 'apidocs' || activeItem === 'sdk' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'}`} />
+            <span className="truncate">{t('开发者文档', 'Developer Docs')}</span>
+          </span>
+          <ExternalLink className="h-3 w-3 shrink-0 text-slate-400 opacity-65 transition group-hover:text-slate-600 group-hover:opacity-100 dark:text-zinc-500 dark:group-hover:text-zinc-300" />
+        </a>
+
         <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400">
           <button type="button" onClick={toggleLang} title={t('Switch to English', '切换为中文')}
             className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 transition hover:bg-slate-200/55 hover:text-slate-800 dark:hover:bg-zinc-900/80 dark:hover:text-zinc-100">
@@ -268,7 +311,7 @@ export function Sidebar({
 
         {currentUser && (
           <div className="flex items-center justify-between gap-1.5 px-1">
-            <button type="button" onClick={() => onSelectView('auth')} title={t('账号与 API Key 管理', 'Account & API Keys')}
+            <button type="button" onClick={() => onSelectItem('auth')} title={t('账号与 API Key 管理', 'Account & API Keys')}
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition hover:bg-slate-200/55 dark:hover:bg-zinc-900/80">
               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-slate-200 bg-slate-100 text-[11px] font-semibold text-slate-700 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 {(currentUser.display_name || currentUser.username).slice(0, 1)}

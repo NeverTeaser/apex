@@ -8,7 +8,7 @@ import { LifecyclePanel } from './LifecyclePanel';
 import { TraceDrawer, formatCost, formatDuration, formatTokens, sourceMeta, statusMeta } from './TraceDrawer';
 import { Btn, CLS, Pager, SearchInput, Select, Spinner, StatCard, Tabs } from './ui';
 
-type ObsTab = 'overview' | 'traces' | 'lifecycle';
+export type ObsTab = 'overview' | 'traces' | 'lifecycle';
 type TimeRange = '24h' | '7d' | '30d' | 'all';
 
 interface BreakdownRow {
@@ -56,15 +56,18 @@ function BreakdownTable({ heading, colName, rows }: { heading: string; colName: 
 }
 
 export function ObservabilityPanel({
-  actionRevision = 0, taskName, onOpenAgent, onOpenApplication, onOpenSessions, onCopy, onNotify,
+  actionRevision = 0, taskName, activeTab, onTabChange, hideTabBar = false, onOpenAgent, onOpenApplication, onOpenSessions, onCopy, onNotify,
 }: {
-  actionRevision?: number; taskName?: string; onOpenAgent?: (taskName: string) => void;
+  actionRevision?: number; taskName?: string; activeTab?: ObsTab; onTabChange?: (tab: ObsTab) => void; hideTabBar?: boolean;
+  onOpenAgent?: (taskName: string) => void;
   onOpenApplication?: (agentID: string) => void; onOpenSessions: (task?: string, sessionID?: string) => void;
   onCopy?: (text: string) => void; onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { lang, t } = useI18n();
   const isScoped = Boolean(taskName), pageSize = 25;
-  const [tab, setTab] = useState<ObsTab>('overview'), [range, setRange] = useState<TimeRange>('7d'), [refresh, setRefresh] = useState(0);
+  const [innerTab, setInnerTab] = useState<ObsTab>('overview'), [range, setRange] = useState<TimeRange>('7d'), [refresh, setRefresh] = useState(0);
+  const tab = activeTab ?? innerTab;
+  const setTab = (next: ObsTab) => { setInnerTab(next); onTabChange?.(next); };
   const [loadingStats, setLoadingStats] = useState(false), [stats, setStats] = useState<RunStats | null>(null);
   const [runs, setRuns] = useState<AgentRunRecord[]>([]), [runsTotal, setRunsTotal] = useState(0), [runsPage, setRunsPage] = useState(0), [loadingRuns, setLoadingRuns] = useState(false);
   const [sourceFilter, setSourceFilter] = useState(''), [statusFilter, setStatusFilter] = useState(''), [searchQuery, setSearchQuery] = useState('');
@@ -100,11 +103,13 @@ export function ObservabilityPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={tab} onChange={setTab} items={[
-            { id: 'overview', label: t('概览与费用', 'Overview & Cost'), icon: BarChart3 },
-            { id: 'lifecycle', label: t('启动与会话', 'Startup & Sessions'), icon: Activity },
-            { id: 'traces', label: `${t('调用链路', 'Traces')}${runsTotal > 0 ? ` (${runsTotal})` : ''}`, icon: GitBranch },
-          ]} />
+          {!hideTabBar && (
+            <Tabs value={tab} onChange={setTab} items={[
+              { id: 'overview', label: t('概览与费用', 'Overview & Cost'), icon: BarChart3 },
+              { id: 'lifecycle', label: t('启动与会话', 'Startup & Sessions'), icon: Activity },
+              { id: 'traces', label: `${t('调用链路', 'Traces')}${runsTotal > 0 ? ` (${runsTotal})` : ''}`, icon: GitBranch },
+            ]} />
+          )}
           <Btn variant="ghost" size="xs" onClick={() => onOpenSessions(taskName)}><History className="h-3.5 w-3.5" /> {t('查看会话', 'View Sessions')}</Btn>
         </div>
         <div className="flex items-center gap-2">
@@ -137,7 +142,7 @@ export function ObservabilityPanel({
           />
           <StatCard label={t('调用耗时', 'Latency')} icon={<Clock className="h-4 w-4 text-violet-500" />} value={formatDuration(stats?.avg_duration_ms)} sub={<span className="font-mono">P50 {formatDuration(stats?.p50_duration_ms)} · P95 {formatDuration(stats?.p95_duration_ms)}{(stats?.avg_first_token_ms ?? 0) > 0 ? ` · TTFT ${formatDuration(stats?.avg_first_token_ms)}` : ''}</span>} />
           <StatCard label={t('Token 消耗', 'Token Usage')} icon={<Cpu className="h-4 w-4 text-emerald-500" />} value={formatTokens(stats?.total_tokens)} sub={<span className="font-mono">{t('入 {inTok} · 出 {outTok}', 'In {inTok} · Out {outTok}', { inTok: formatTokens(stats?.input_tokens), outTok: formatTokens(stats?.output_tokens) })}</span>} />
-          <StatCard label={t('预估费用', 'Est. Cost')} icon={<Coins className="h-4 w-4 text-amber-500" />} value={<span className="text-amber-700 dark:text-amber-300">{costDisplay}</span>} sub={(stats?.estimated_cost ?? 0) > 0 ? t('按模型配置的 1M Token 单价实时核算', 'Calculated in real time from per-1M token model pricing') : t('可在「运行时与网关 → 模型」设置单价', 'Set token pricing in Models & Gateways')} />
+          <StatCard label={t('预估费用', 'Est. Cost')} icon={<Coins className="h-4 w-4 text-amber-500" />} value={<span className="text-amber-700 dark:text-amber-300">{costDisplay}</span>} sub={(stats?.estimated_cost ?? 0) > 0 ? t('按模型配置的 1M Token 单价实时核算', 'Calculated in real time from per-1M token model pricing') : t('可在「模型与网关」设置单价', 'Set token pricing in Models & Gateways')} />
         </div>
       )}
 

@@ -14,8 +14,8 @@ const EMPTY_GIT: WorkspaceGitRepo = { repo: '', dir: '', ref: '', depth: 1, user
 const formatDest = (raw?: string) => { const s = (raw || '').trim(); return !s || s === '.' || s === '/workspace' || s === '/workspace/' ? '/workspace' : s.startsWith('/') ? s : `/workspace/${s.replace(/^\/+/, '')}`; };
 type ProgressState = { status: 'running' | 'done' | 'error'; percent: number; stage: string; detail?: string; stepIndex: number; steps: string[]; elapsedSec: number; error?: string };
 
-export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platform-ai-gw', isAdmin, onRefresh, onDeployWorkspace, onNotify }: {
-  gateways: AXGateway[]; workspaces: AXWorkspace[]; defaultGateway?: string; isAdmin: boolean;
+export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platform-ai-gw', isAdmin, embedded = false, onRefresh, onDeployWorkspace, onNotify }: {
+  gateways: AXGateway[]; workspaces: AXWorkspace[]; defaultGateway?: string; isAdmin: boolean; embedded?: boolean;
   onRefresh: () => void; onDeployWorkspace: (wsName: string) => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
@@ -165,16 +165,26 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
   ], [isAdmin, onDeployWorkspace, t]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className={`${CLS.header} flex items-center justify-between gap-4`}>
-        <div className="flex items-center gap-2.5"><h1 className="text-[17px] font-semibold tracking-tight">{t('工作区', 'Workspaces')}</h1><Badge mono>{workspaces.length}</Badge></div>
-        <div className="flex items-center gap-2"><Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn><Btn variant="primary" onClick={() => { setF(makeInit()); setProgress(null); setFormOpen(true); }}><Plus className="h-3.5 w-3.5" /> {t('创建工作区', 'New Workspace')}</Btn></div>
-      </header>
+    <div className={embedded ? 'flex-1 overflow-y-auto px-7 py-6' : 'flex h-full flex-col overflow-hidden'}>
+      {!embedded && (
+        <header className={`${CLS.header} flex items-center justify-between gap-4`}>
+          <div className="flex items-center gap-2.5"><h1 className="text-[17px] font-semibold tracking-tight">{t('工作区', 'Workspaces')}</h1><Badge mono>{workspaces.length}</Badge></div>
+          <div className="flex items-center gap-2"><Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn><Btn variant="primary" onClick={() => { setF(makeInit()); setProgress(null); setFormOpen(true); }}><Plus className="h-3.5 w-3.5" /> {t('创建工作区', 'New Workspace')}</Btn></div>
+        </header>
+      )}
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-7 py-6">
+      <div className={embedded ? 'space-y-4' : 'flex-1 space-y-4 overflow-y-auto px-7 py-6'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、网关或镜像', 'Search by name, gateway, or image')} className="w-full max-w-xs" />
-          <span className="text-xs text-slate-400">{t('共 {count} 个工作区', '{count} workspaces total', { count: workspaces.length })}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、网关或镜像', 'Search by name, gateway, or image')} className="w-64 max-w-full" />
+            <span className="text-xs text-slate-400">{t('共 {count} 个工作区', '{count} workspaces total', { count: workspaces.length })}</span>
+          </div>
+          {embedded && (
+            <div className="flex items-center gap-2">
+              <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+              <Btn variant="primary" onClick={() => { setF(makeInit()); setProgress(null); setFormOpen(true); }}><Plus className="h-3.5 w-3.5" /> {t('创建工作区', 'New Workspace')}</Btn>
+            </div>
+          )}
         </div>
         <DataTable data={workspaces} columns={cols} globalFilter={search} emptyText={t('暂无工作区', 'No workspaces yet')} />
 

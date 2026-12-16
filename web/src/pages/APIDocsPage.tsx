@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Copy, Download, ExternalLink, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Copy, Download, ExternalLink, Languages, Loader2, Moon, Sun } from 'lucide-react';
+import logoImg from '../assets/logo.svg';
 import { InstancePicker } from '../components/InstancePicker';
-import { Badge, Btn, CLS, CodeBox, Modal, SearchInput, Tabs, ToggleChip } from '../components/ui';
-import { APP_BASE, APP_HOME, FULL_RPC_BASE, fetchRPCCatalog, getActiveTenant, type RPCMethodDoc, type RPCMethodSchema } from '../lib/api';
+import { MarkdownView } from '../components/MarkdownView';
+import { Badge, Btn, CLS, CodeBox, Modal, SearchInput, Spinner, Tabs, ToggleChip } from '../components/ui';
+import { APP_BASE, APP_HOME, FULL_RPC_BASE, fetchRPCCatalog, getActiveTenant, hubAPI, type RPCMethodDoc, type RPCMethodSchema } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { buildAgentSnippet, type CodeLang } from '../lib/snippets';
+import type { CodeLang } from '../lib/snippets';
 import type { AXTask, AgentTeam } from '../types/api';
+import { A2A_METHOD_COUNT, A2ADocsSection } from './A2ADocsSection';
+import { SDKPage } from './SDKPage';
 
-type DocSection = 'rpc' | 'protocols' | 'openapi';
+export type DocSection = 'rpc' | 'a2a' | 'sdk' | 'protocols' | 'spec' | 'openapi';
 type EndpointRow = readonly ['GET' | 'POST', string, string, string?, string?];
 
 function methodTone(method: 'GET' | 'POST') {
@@ -77,6 +81,49 @@ function buildRPCSnippet(lang: CodeLang, taskName: string, uiLang: 'zh' | 'en'):
   ].join('\n');
 }
 
+function buildOpenAISnippet(lang: CodeLang, taskName: string, uiLang: 'zh' | 'en'): string {
+  const prompt = uiLang === 'en' ? 'Summarize the current workspace structure' : '总结当前工作区的目录结构';
+  const baseV1 = `${window.location.origin}${APP_BASE}/v1`;
+  if (lang === 'curl') {
+    return [
+      `curl -N -sS -X POST '${baseV1}/chat/completions' \\`,
+      `  -H 'Authorization: Bearer $APEX_API_KEY' \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -d '{"model":"${taskName}","stream":true,"messages":[{"role":"user","content":"${prompt}"}]}'`,
+    ].join('\n');
+  }
+  if (lang === 'ts') {
+    return [
+      `import OpenAI from 'openai';`,
+      `const client = new OpenAI({ baseURL: '${baseV1}', apiKey: process.env.APEX_API_KEY });`,
+      `const res = await client.chat.completions.create({`,
+      `  model: '${taskName}',`,
+      `  messages: [{ role: 'user', content: '${prompt}' }],`,
+      `});`,
+      `console.log(res.choices[0]?.message?.content);`,
+    ].join('\n');
+  }
+  if (lang === 'py') {
+    return [
+      `import os`,
+      `from openai import OpenAI`,
+      `client = OpenAI(base_url="${baseV1}", api_key=os.environ["APEX_API_KEY"])`,
+      `res = client.chat.completions.create(`,
+      `    model="${taskName}",`,
+      `    messages=[{"role": "user", "content": "${prompt}"}],`,
+      `)`,
+      `print(res.choices[0].message.content)`,
+    ].join('\n');
+  }
+  return [
+    `body := \`{"model":"${taskName}","messages":[{"role":"user","content":"${prompt}"}]}\``,
+    `req, _ := http.NewRequest("POST", "${baseV1}/chat/completions", strings.NewReader(body))`,
+    `req.Header.Set("Content-Type", "application/json")`,
+    `req.Header.Set("Authorization", "Bearer "+os.Getenv("APEX_API_KEY"))`,
+    `resp, err := (&http.Client{Timeout: 180 * time.Second}).Do(req)`,
+  ].join('\n');
+}
+
 function schemaTypeText(s?: RPCMethodSchema): string {
   if (!s) return 'any';
   if (s.enum?.length) return s.enum.join(' | ');
@@ -85,11 +132,39 @@ function schemaTypeText(s?: RPCMethodSchema): string {
   return s.type || 'object';
 }
 
-export function APIDocsPage({ tasks, teams, onCopy }: {
-  tasks: AXTask[]; teams: AgentTeam[]; defaultGateway?: string; defaultBaseURL?: string; onCopy: (text: string) => void;
+export function APIDocsPage({
+  tasks,
+  teams,
+  section: controlledSection,
+  onSectionChange,
+  initialSection = 'rpc',
+  standalone = false,
+  brandName = 'Apex',
+  theme,
+  onToggleTheme,
+  onCopy,
+}: {
+  tasks: AXTask[];
+  teams: AgentTeam[];
+  section?: DocSection;
+  onSectionChange?: (next: DocSection) => void;
+  initialSection?: DocSection;
+  standalone?: boolean;
+  brandName?: string;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  defaultGateway?: string;
+  defaultBaseURL?: string;
+  onCopy: (text: string) => void;
 }) {
-  const { lang: uiLang, t } = useI18n();
-  const [section, setSection] = useState<DocSection>('rpc');
+  const { lang: uiLang, toggleLang, t } = useI18n();
+  const [uncontrolledSection, setUncontrolledSection] = useState<DocSection>(initialSection);
+  useEffect(() => { setUncontrolledSection(initialSection); }, [initialSection]);
+  const section = controlledSection ?? uncontrolledSection;
+  const setSection = (next: DocSection) => {
+    setUncontrolledSection(next);
+    onSectionChange?.(next);
+  };
   const [lang, setLang] = useState<CodeLang>('curl');
   const [selectedTask, setSelectedTask] = useState('');
   const [endpointQuery, setEndpointQuery] = useState('');
@@ -99,8 +174,21 @@ export function APIDocsPage({ tasks, teams, onCopy }: {
   const [activeRPC, setActiveRPC] = useState<RPCMethodDoc | null>(null);
   const [openapiLang, setOpenapiLang] = useState<'zh' | 'en'>(uiLang);
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const [specMD, setSpecMD] = useState('');
+  const [loadingSpec, setLoadingSpec] = useState(false);
 
   useEffect(() => { setOpenapiLang(uiLang); }, [uiLang]);
+
+  useEffect(() => {
+    if (section !== 'spec' || specMD) return;
+    let active = true;
+    setLoadingSpec(true);
+    hubAPI.getSpec()
+      .then((d) => { if (active) setSpecMD(d.markdown || ''); })
+      .catch((e) => { if (active) setSpecMD(t('加载规范失败: {err}', 'Failed to load spec: {err}', { err: (e as Error).message })); })
+      .finally(() => { if (active) setLoadingSpec(false); });
+    return () => { active = false; };
+  }, [section, specMD, t]);
 
   useEffect(() => {
     let active = true;
@@ -152,10 +240,14 @@ export function APIDocsPage({ tasks, teams, onCopy }: {
   }, [protocolEndpoints, endpointQuery]);
 
   const rpcDocsURL = `${FULL_RPC_BASE}/docs?lang=${openapiLang}&theme=${isDark ? 'dark' : 'light'}`;
+  const brandSlug = useMemo(
+    () => brandName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'apex',
+    [brandName],
+  );
   const snippet = useMemo(() => {
-    if (section === 'protocols') return buildAgentSnippet('a2a', lang, { taskName, tenant }, uiLang);
+    if (section === 'protocols') return buildOpenAISnippet(lang, taskName, uiLang);
     return buildRPCSnippet(lang, taskName, uiLang);
-  }, [section, lang, taskName, tenant, uiLang]);
+  }, [section, lang, taskName, uiLang]);
 
   const activeRPCCurl = useMemo(() => (activeRPC ? buildRPCCurl(activeRPC, taskName, teamID) : ''), [activeRPC, taskName, teamID]);
 
@@ -175,18 +267,40 @@ export function APIDocsPage({ tasks, teams, onCopy }: {
       <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <h1 className="text-[17px] font-semibold tracking-tight">{t('API 文档', 'API Reference')}</h1>
-            <Badge mono className="max-w-full truncate">RPC: {FULL_RPC_BASE}</Badge>
-            <Btn size="xs" onClick={() => onCopy(FULL_RPC_BASE)}><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</Btn>
-            <a href={rpcDocsURL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><ExternalLink className="h-3 w-3" /> {t('交互式 RPC 文档', 'Interactive RPC Docs')}</a>
-            <a href={`${APP_HOME}?view=sdk&standalone=1`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"><ExternalLink className="h-3 w-3" /> {t('SDK 集成', 'SDK Integration')}</a>
-            <a href={`${FULL_RPC_BASE}/openapi.json?lang=${openapiLang}`} download={`apex-rpc-${openapiLang}.json`} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"><Download className="h-3 w-3" /> RPC Schema</a>
+            {standalone && (
+              <>
+                <a
+                  href={APP_HOME}
+                  title={t('返回控制台', 'Back to Console')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <img src={logoImg} alt={brandName} className="h-4 w-4 shrink-0 object-contain" />
+                  <span>{brandName}</span>
+                </a>
+                <span aria-hidden="true" className="h-4 w-px bg-slate-200 dark:bg-zinc-800" />
+              </>
+            )}
+            <h1 className="text-[17px] font-semibold tracking-tight">{t('开发者文档', 'Developer Docs')}</h1>
+            <button
+              type="button"
+              onClick={() => onCopy(FULL_RPC_BASE)}
+              title={t('点击复制 RPC 地址', 'Click to copy RPC URL')}
+              className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600 transition hover:bg-slate-200/80 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+            >
+              <span className="truncate">{FULL_RPC_BASE}</span>
+              <Copy className="h-3 w-3 shrink-0 opacity-60" />
+            </button>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            {section === 'openapi' && (
-              <Tabs value={openapiLang} onChange={setOpenapiLang} items={[{ id: 'zh', label: '中文' }, { id: 'en', label: 'English' }]} />
-            )}
-            {section !== 'openapi' && tasks.length > 0 && (
+            {section === 'openapi' ? (
+              <>
+                {!standalone && <Tabs value={openapiLang} onChange={setOpenapiLang} items={[{ id: 'zh', label: '中文' }, { id: 'en', label: 'English' }]} />}
+                <a href={`${FULL_RPC_BASE}/openapi.json?lang=${openapiLang}`} download={`${brandSlug}-rpc-${openapiLang}.json`} className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"><Download className="h-3 w-3" /> OpenAPI</a>
+                <a href={rpcDocsURL} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"><ExternalLink className="h-3 w-3" /> {t('新窗口', 'Pop out')}</a>
+              </>
+            ) : section === 'spec' ? (
+              <Btn size="xs" disabled={!specMD} onClick={() => onCopy(specMD)}><Copy className="h-3 w-3" /> {t('复制 Markdown', 'Copy Markdown')}</Btn>
+            ) : tasks.length > 0 && (
               <InstancePicker
                 tasks={tasks}
                 value={taskName}
@@ -194,18 +308,65 @@ export function APIDocsPage({ tasks, teams, onCopy }: {
                 className="w-56"
               />
             )}
+            {standalone && (
+              <>
+                {(section === 'openapi' || section === 'spec' || tasks.length > 0) && <span aria-hidden="true" className="h-4 w-px bg-slate-200 dark:bg-zinc-800" />}
+                <button
+                  type="button"
+                  onClick={toggleLang}
+                  title={t('Switch to English', '切换为中文')}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  <Languages className="h-3.5 w-3.5 shrink-0" />
+                  <span>{uiLang === 'en' ? '中文' : 'EN'}</span>
+                </button>
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    title={(theme === 'dark' || isDark) ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    {(theme === 'dark' || isDark) ? <Sun className="h-3.5 w-3.5 text-amber-500" /> : <Moon className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
         <Tabs variant="underline" value={section} onChange={(next) => { setSection(next); setEndpointQuery(''); }} items={[
           { id: 'rpc', label: 'JSON-RPC v1', badge: rpcMethods.length || undefined },
-          { id: 'protocols', label: t('文件与协议兼容', 'Files & Protocols'), badge: protocolEndpoints.length },
-          { id: 'openapi', label: t('交互式调试文档', 'Interactive Docs'), badge: '3.1' },
+          { id: 'a2a', label: 'A2A v1.0', badge: A2A_METHOD_COUNT },
+          { id: 'sdk', label: t('SDK 集成', 'SDKs') },
+          { id: 'protocols', label: t('协议与文件', 'Protocols & Files'), badge: protocolEndpoints.length },
+          { id: 'spec', label: t('开发规范', 'Dev Spec') },
+          { id: 'openapi', label: t('在线调试', 'Interactive') },
         ]} />
       </header>
 
-      {section === 'openapi' ? (
+      {section === 'a2a' ? (
+        <A2ADocsSection
+          brandName={brandName}
+          originBase={originBase}
+          tenant={tenant}
+          taskName={taskName}
+          lang={lang}
+          onLangChange={setLang}
+          onCopy={onCopy}
+        />
+      ) : section === 'spec' ? (
+        <div className="flex-1 overflow-y-auto px-7 py-6">
+          <div className="mx-auto max-w-4xl">
+            <div className={`${CLS.card} rounded-2xl p-6`}>
+              {loadingSpec ? <Spinner /> : <MarkdownView content={specMD} onCopy={onCopy} />}
+            </div>
+          </div>
+        </div>
+      ) : section === 'sdk' ? (
+        <SDKPage tasks={tasks} selectedTask={taskName} embedded onCopy={onCopy} />
+      ) : section === 'openapi' ? (
         <div className="flex-1 overflow-hidden bg-white dark:bg-zinc-950">
-          <iframe key={`${openapiLang}-${isDark}`} title="Apex Interactive RPC Reference" src={`${rpcDocsURL}&embed=1`} className="h-full w-full border-0" />
+          <iframe key={`${openapiLang}-${isDark}`} title={`${brandName} Interactive RPC Reference`} src={`${rpcDocsURL}&embed=1`} className="h-full w-full border-0" />
         </div>
       ) : section === 'rpc' ? (
         <div className="flex-1 overflow-x-hidden overflow-y-auto px-7 py-6">
@@ -293,7 +454,7 @@ export function APIDocsPage({ tasks, teams, onCopy }: {
             </div>
             <div className="min-w-0 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">{t('A2A 协议调用示例', 'A2A Example')}</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">{t('OpenAI 兼容调用示例', 'OpenAI-Compatible Example')}</h2>
                 <Tabs value={lang} onChange={setLang} items={[{ id: 'curl', label: 'cURL' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
               </div>
               <CodeBox code={snippet} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />

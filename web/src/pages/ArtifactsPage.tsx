@@ -16,6 +16,7 @@ interface ArtifactsPageProps {
   tasks?: AXTask[];
   bucket: string;
   filter: string;
+  embedded?: boolean;
   onFilterChange: (val: string) => void;
   onRefresh: () => void;
   onOpenAgent?: (name: string) => void;
@@ -37,7 +38,7 @@ const EMPTY_TASKS: AXTask[] = [];
 const ACTION_BTN = 'inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 @min-[55rem]:px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800';
 
 export function ArtifactsPage({
-  artifacts, tasks = EMPTY_TASKS, bucket, filter, onFilterChange, onRefresh, onOpenAgent, onPreview, onDelete, onCopy,
+  artifacts, tasks = EMPTY_TASKS, bucket, filter, embedded = false, onFilterChange, onRefresh, onOpenAgent, onPreview, onDelete, onCopy,
 }: ArtifactsPageProps) {
   const { lang, t } = useI18n();
   const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped');
@@ -268,34 +269,62 @@ export function ArtifactsPage({
   ], [lang, renderActions, selectAgent, t]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-4`}>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-[17px] font-semibold tracking-tight">{t('产物存储', 'Artifacts')}</h1>
-          <Badge mono>{bucket || 'ax-artifacts'}</Badge>
-          <span className="text-xs text-slate-500 dark:text-zinc-400">
-            {t('{agents} 个 Agent · {files} 份文件 · {size}', '{agents} agents · {files} files · {size}', {
-              agents: visibleGroups.length,
-              files: filteredArtifacts.length,
-              size: formatBytes(totalSize),
-            })}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Tabs
-            className="shrink-0 flex-nowrap"
-            value={viewMode}
-            onChange={setViewMode}
-            items={[
-              { id: 'grouped', label: t('按 Agent 分类', 'By Agent'), icon: FolderTree },
-              { id: 'list', label: t('全部列表', 'All Files'), icon: List },
-            ]}
-          />
-          <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
-        </div>
-      </header>
+    <div className={embedded ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex h-full flex-col overflow-hidden'}>
+      {!embedded && (
+        <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-4`}>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[17px] font-semibold tracking-tight">{t('运行产物', 'Run Artifacts')}</h1>
+            <Badge mono>{bucket || 'ax-artifacts'}</Badge>
+            <span className="text-xs text-slate-500 dark:text-zinc-400">
+              {t('{agents} 个 Agent · {files} 份文件 · {size}', '{agents} agents · {files} files · {size}', {
+                agents: visibleGroups.length,
+                files: filteredArtifacts.length,
+                size: formatBytes(totalSize),
+              })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs
+              className="shrink-0 flex-nowrap"
+              value={viewMode}
+              onChange={setViewMode}
+              items={[
+                { id: 'grouped', label: t('按 Agent 分类', 'By Agent'), icon: FolderTree },
+                { id: 'list', label: t('全部列表', 'All Files'), icon: List },
+              ]}
+            />
+            <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+          </div>
+        </header>
+      )}
 
       <div className="@container flex-1 overflow-y-auto px-7 py-5">
+        {embedded && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge mono>{bucket || 'ax-artifacts'}</Badge>
+              <span className="text-xs text-slate-500 dark:text-zinc-400">
+                {t('{agents} 个 Agent · {files} 份文件 · {size}', '{agents} agents · {files} files · {size}', {
+                  agents: visibleGroups.length,
+                  files: filteredArtifacts.length,
+                  size: formatBytes(totalSize),
+                })}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Tabs
+                className="shrink-0 flex-nowrap"
+                value={viewMode}
+                onChange={setViewMode}
+                items={[
+                  { id: 'grouped', label: t('按 Agent 分类', 'By Agent'), icon: FolderTree },
+                  { id: 'list', label: t('全部列表', 'All Files'), icon: List },
+                ]}
+              />
+              <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+            </div>
+          </div>
+        )}
         {/* Compact scalable filter bar: Searchable Agent Picker + Status Scope + Filename Search + Expand/Collapse */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">

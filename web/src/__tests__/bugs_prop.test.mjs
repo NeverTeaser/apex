@@ -120,3 +120,26 @@ test('Frontend i18n: I18nProvider, Sidebar/Login toggles, and bilingual interpol
   const formatSrc = read('web/src/lib/format.ts');
   assert.ok(formatSrc.includes('getLang'), 'format.ts must respect active i18n language');
 });
+
+test('Sidebar links round-trip through shared page tabs and old bookmarks', async () => {
+  const { transpileModule, ModuleKind, ScriptTarget } = await import('typescript');
+  const { outputText } = transpileModule(read('web/src/lib/urlState.ts'), {
+    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
+  });
+  const nav = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+  assert.equal(typeof nav.sidebarItemFor, 'function');
+  for (const [item, view, tab] of [
+    ['workspaces', 'storage', 'workspaces'], ['artifacts', 'storage', 'artifacts'],
+    ['runtimes', 'platform', 'runtimes'], ['env-profiles', 'platform', 'env-profiles'],
+    ['resources', 'observability', 'resources'],
+  ]) {
+    assert.deepEqual(nav.normalizeNavView(item), { view, tab });
+    const params = new URLSearchParams(nav.buildAppURLSearch({ view, tab }));
+    assert.equal(nav.sidebarItemFor(params.get('view'), params.get('tab')), item);
+  }
+  assert.equal(nav.sidebarItemFor('agent-detail'), 'hub');
+  assert.equal(nav.sidebarItemFor('platform', 'gw'), 'platform');
+  assert.equal(nav.sidebarItemFor('platform', 'models'), 'platform');
+  assert.equal(nav.sidebarItemFor('observability', 'traces'), 'observability');
+  assert.equal(nav.normalizeNavView('constructor'), null);
+});

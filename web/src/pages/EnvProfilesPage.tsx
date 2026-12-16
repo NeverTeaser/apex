@@ -9,8 +9,8 @@ import type { AgentTemplate, EnvProfile, EnvVarEntry } from '../types/api';
 const EMPTY_ROW: KVRow = { key: '', value: '', secret: false, hasValue: false };
 const INIT_FORM = { id: '', name: '', description: '', autoInject: false, enabled: true, isShared: false, targetRunners: [] as string[], entries: [EMPTY_ROW] as KVRow[] };
 
-export function EnvProfilesPage({ templates, isAdmin, canManage, onNotify }: {
-  templates: AgentTemplate[]; isAdmin: boolean; canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = false, onNotify }: {
+  templates: AgentTemplate[]; isAdmin: boolean; canManage: boolean; embedded?: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -69,26 +69,40 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, onNotify }: {
   const autoCount = profiles.filter((p) => p.enabled && p.auto_inject).length;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className={CLS.header}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[17px] font-semibold tracking-tight">{t('环境变量注入', 'Env Profiles')}</h1>
-              <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
-              {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组全局自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
+    <div className={embedded ? 'space-y-4' : 'flex h-full flex-col overflow-hidden'}>
+      {!embedded ? (
+        <header className={CLS.header}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-[17px] font-semibold tracking-tight">{t('环境变量注入', 'Env Profiles')}</h1>
+                <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
+                {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组全局自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('集中管理租户与全局环境变量，支持敏感值脱敏存储、按运行时自动注入或在部署实例时挂载。', 'Manage tenant and global environment variables with secret masking, runtime-scoped auto-injection, or attach on deploy.')}</p>
             </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('集中管理租户与全局环境变量，支持敏感值脱敏存储、按运行时自动注入或在部署实例时挂载。', 'Manage tenant and global environment variables with secret masking, runtime-scoped auto-injection, or attach on deploy.')}</p>
+            <div className="flex items-center gap-2">
+              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称或变量键...', 'Search by name or variable key...')} className="w-52" />
+              <Btn onClick={() => void loadProfiles()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
+              {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
+            </div>
+          </div>
+        </header>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称或变量键...', 'Search by name or variable key...')} className="w-56" />
+            <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
+            {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
           </div>
           <div className="flex items-center gap-2">
-            <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称或变量键...', 'Search by name or variable key...')} className="w-52" />
             <Btn onClick={() => void loadProfiles()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
             {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
           </div>
         </div>
-      </header>
+      )}
 
-      <div className="flex-1 overflow-y-auto px-7 py-6">
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 py-6'}>
         {loading && !profiles.length ? <Spinner label={t('正在加载环境变量配置集...', 'Loading env profiles...')} className="py-20" /> : !filtered.length ? (
           <EmptyState
             icon={<SlidersHorizontal className="h-5 w-5" />}

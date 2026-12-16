@@ -4,28 +4,24 @@ import {
   RegisterTemplateModal, SpecModal, TeamIntegrateModal,
 } from './components/Modals';
 import { useConfirm } from './components/ConfirmDialog';
-import { Sidebar, type NavView } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
 import { getActiveTenant, hubAPI, setActiveTenant } from './lib/api';
 import { localizeTemplate, useI18n } from './lib/i18n';
-import { readAppURLState, VALID_VIEWS, writeAppURLState } from './lib/urlState';
+import { normalizeNavView, readAppURLState, sidebarItemFor, writeAppURLState, type NavView, type SidebarItem } from './lib/urlState';
 import { AgentDetailPage } from './pages/AgentDetailPage';
 import { AgentHubPage } from './pages/AgentHubPage';
-import { APIDocsPage } from './pages/APIDocsPage';
-import { ArtifactsPage } from './pages/ArtifactsPage';
+import { APIDocsPage, type DocSection } from './pages/APIDocsPage';
 import { AuthManagePage } from './pages/AuthManagePage';
 import { CapabilitiesPage } from './pages/CapabilitiesPage';
 import { CollabPage } from './pages/CollabPage';
-import { RuntimesPage } from './pages/RuntimesPage';
 import { DebugPage } from './pages/DebugPage';
-import { EnvProfilesPage } from './pages/EnvProfilesPage';
 import { MemoriesPage } from './pages/MemoriesPage';
 import { LoginPage } from './pages/LoginPage';
-import { ObservabilityPage } from './pages/ObservabilityPage';
-import { PlatformConfigPage } from './pages/PlatformConfigPage';
+import { ObservabilityPage, type ObservabilityPageTab } from './pages/ObservabilityPage';
+import { PlatformConfigPage, type PlatformTab } from './pages/PlatformConfigPage';
 import { SDKPage } from './pages/SDKPage';
 import { SessionsPage, type SessionScope } from './pages/SessionsPage';
-import { SystemResourcesPage } from './pages/SystemResourcesPage';
-import { WorkspacesPage } from './pages/WorkspacesPage';
+import { StoragePage, type StorageTab } from './pages/StoragePage';
 import type { AXGateway, AXTask, AXWorkspace, AgentTeam, ArtifactInfo, SystemInfo, Tenant, User } from './types/api';
 
 interface Toast { id: number; msg: string; kind?: 'ok' | 'err' }
@@ -35,11 +31,20 @@ const THEME_KEY = 'ax_agent_hub_theme';
 const VIEW_KEY = 'apex_active_view';
 const SELECTED_TASK_KEY = 'apex_selected_task';
 
+const DOC_SECTIONS = new Set<DocSection>(['rpc', 'a2a', 'sdk', 'protocols', 'spec', 'openapi']);
+const PLATFORM_TABS = new Set<PlatformTab>(['models', 'gw', 'runtimes', 'env-profiles']);
+const OBS_TABS = new Set<ObservabilityPageTab>(['overview', 'lifecycle', 'traces', 'resources']);
+
 function readInitialURLState() {
   const savedTask = localStorage.getItem(SELECTED_TASK_KEY);
-  const savedViewRaw = localStorage.getItem(VIEW_KEY) as NavView | null;
-  const fallbackView: NavView = savedViewRaw && VALID_VIEWS.has(savedViewRaw) && (savedViewRaw !== 'agent-detail' || Boolean(savedTask)) ? savedViewRaw : 'hub';
-  return readAppURLState(fallbackView, savedTask);
+  const savedMapped = normalizeNavView(localStorage.getItem(VIEW_KEY));
+  const fallbackView: NavView = savedMapped && savedMapped.view !== 'apidocs' && savedMapped.view !== 'sdk' && (savedMapped.view !== 'agent-detail' || Boolean(savedTask)) ? savedMapped.view : 'hub';
+  const st = readAppURLState(fallbackView, savedTask);
+  if (!new URLSearchParams(window.location.search).has('view') && !st.tab) {
+    const savedTab = savedMapped?.tab ?? (st.view === 'platform' ? localStorage.getItem('apex_platform_tab') : null);
+    if (savedTab) return { ...st, tab: savedTab };
+  }
+  return st;
 }
 
 export function App() {
@@ -68,7 +73,14 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<AXWorkspace[]>([]);
   const [artifacts, setArtifacts] = useState<ArtifactInfo[]>([]);
   const [artifactBucket, setArtifactBucket] = useState('ax-artifacts');
-  const [artifactFilter, setArtifactFilter] = useState(() => (initURL.view === 'artifacts' ? initURL.filter || '' : ''));
+  const [storageTab, setStorageTab] = useState<StorageTab>(() => (initURL.view === 'storage' && initURL.tab === 'artifacts' ? 'artifacts' : 'workspaces'));
+  const [artifactFilter, setArtifactFilter] = useState(() => (initURL.view === 'storage' && initURL.tab === 'artifacts' ? initURL.filter || '' : ''));
+  const [platformTab, setPlatformTab] = useState<PlatformTab>(() => (
+    initURL.view === 'platform' && initURL.tab && PLATFORM_TABS.has(initURL.tab as PlatformTab) ? initURL.tab as PlatformTab : 'models'
+  ));
+  const [obsTab, setObsTab] = useState<ObservabilityPageTab>(() => (
+    initURL.view === 'observability' && initURL.tab && OBS_TABS.has(initURL.tab as ObservabilityPageTab) ? (initURL.tab as ObservabilityPageTab) : 'overview'
+  ));
   const [selectedTask, setSelectedTask] = useState<string | null>(() => initURL.task || localStorage.getItem(SELECTED_TASK_KEY));
   const [debugSession, setDebugSession] = useState<string>(() => (initURL.view === 'debug' ? initURL.session || 'default' : 'default'));
   const [selectedTeamID, setSelectedTeamID] = useState<string>(() => (initURL.view === 'collab' ? initURL.team || '' : ''));
@@ -77,6 +89,13 @@ export function App() {
   const [capInitialTab, setCapInitialTab] = useState<'skills' | 'mcps' | undefined>(() => (
     initURL.view === 'capabilities' && (initURL.tab === 'skills' || initURL.tab === 'mcps') ? initURL.tab : undefined
   ));
+  const [docsSection, setDocsSection] = useState<DocSection>(() => {
+    if (initURL.view === 'sdk') return 'sdk';
+    if (initURL.view === 'apidocs' && initURL.tab && DOC_SECTIONS.has(initURL.tab as DocSection)) {
+      return initURL.tab as DocSection;
+    }
+    return 'rpc';
+  });
   const [createModal, setCreateModal] = useState<CreateModalState>({ open: false });
   const [integrateTask, setIntegrateTask] = useState<string | null>(null);
   const [integrateTeam, setIntegrateTeam] = useState<AgentTeam | null>(null);
@@ -87,15 +106,27 @@ export function App() {
   const urlInitializedRef = useRef(false);
   const skipPushRef = useRef(false);
 
+  const standaloneDocs = view === 'apidocs' && Boolean(initURL.standalone);
+  const standaloneSDK = view === 'sdk' && Boolean(initURL.standalone);
+  const isStandalone = standaloneDocs || standaloneSDK;
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
-  useEffect(() => { localStorage.setItem(VIEW_KEY, view); }, [view]);
+  useEffect(() => {
+    if (!isStandalone) localStorage.setItem(VIEW_KEY, view);
+  }, [view, isStandalone]);
   useEffect(() => {
     if (selectedTask) localStorage.setItem(SELECTED_TASK_KEY, selectedTask);
     else localStorage.removeItem(SELECTED_TASK_KEY);
   }, [selectedTask]);
+
+  const tabs: Partial<Record<NavView, string>> = {
+    capabilities: capInitialTab, collab: collabFlowTab, storage: storageTab,
+    platform: platformTab, observability: obsTab, apidocs: docsSection,
+  };
+  const activeTab = tabs[view];
 
   // Synchronize current navigation & selection state into the URL query string
   useEffect(() => {
@@ -109,11 +140,11 @@ export function App() {
       session: view === 'sessions' ? sessionScope.sessionID : view === 'debug' ? debugSession : view === 'collab' ? (selectedTeamID && collabSessionID ? collabSessionID : undefined) : undefined,
       team: view === 'collab' ? selectedTeamID || undefined : undefined,
       agent: view === 'sessions' ? sessionScope.agentID : undefined,
-      filter: view === 'artifacts' ? artifactFilter || undefined : undefined,
-      tab: view === 'capabilities' ? capInitialTab : view === 'collab' ? collabFlowTab : undefined,
-      standalone: view === 'sdk' && initURL.standalone ? true : undefined,
+      filter: view === 'storage' && activeTab === 'artifacts' ? artifactFilter || undefined : undefined,
+      tab: activeTab,
+      standalone: (view === 'apidocs' || view === 'sdk') && initURL.standalone ? true : undefined,
     }, mode);
-  }, [view, activeTenant, selectedTask, debugSession, selectedTeamID, collabSessionID, collabFlowTab, sessionScope, artifactFilter, capInitialTab, initURL.standalone]);
+  }, [view, activeTenant, selectedTask, debugSession, selectedTeamID, collabSessionID, sessionScope, activeTab, artifactFilter, initURL.standalone]);
 
   // Support browser Back / Forward navigation
   useEffect(() => {
@@ -135,8 +166,15 @@ export function App() {
       if (st.view === 'sessions') {
         setSessionScope({ ...(st.task ? { task: st.task } : {}), ...(st.session ? { sessionID: st.session } : {}), ...(st.agent ? { agentID: st.agent } : {}) });
       }
-      if (st.view === 'artifacts') setArtifactFilter(st.filter || '');
+      if (st.view === 'storage') {
+        setStorageTab(st.tab === 'artifacts' ? 'artifacts' : 'workspaces');
+        setArtifactFilter(st.filter || '');
+      }
       if (st.view === 'capabilities' && (st.tab === 'skills' || st.tab === 'mcps')) setCapInitialTab(st.tab);
+      if (st.view === 'platform') setPlatformTab(st.tab && PLATFORM_TABS.has(st.tab as PlatformTab) ? (st.tab as PlatformTab) : 'models');
+      if (st.view === 'observability') setObsTab(st.tab && OBS_TABS.has(st.tab as ObservabilityPageTab) ? (st.tab as ObservabilityPageTab) : 'overview');
+      if (st.view === 'apidocs') setDocsSection(st.tab && DOC_SECTIONS.has(st.tab as DocSection) ? (st.tab as DocSection) : 'rpc');
+      if (st.view === 'sdk') setDocsSection('sdk');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -233,7 +271,11 @@ export function App() {
 
   const effectiveBrand = sysInfo?.brand_name || brandName || 'Apex';
   const defaultGateway = sysInfo?.default_gateway_name || 'platform-ai-gw';
-  useEffect(() => { document.title = `${effectiveBrand} · Agent Execution`; }, [effectiveBrand]);
+  useEffect(() => {
+    document.title = view === 'apidocs' || standaloneSDK
+      ? `${t('开发者文档', 'Developer Docs')} · ${effectiveBrand}`
+      : `${effectiveBrand} · Agent Execution`;
+  }, [effectiveBrand, view, standaloneSDK, t]);
   useEffect(() => {
     if (!currentUser) return;
     refreshAll();
@@ -279,14 +321,40 @@ export function App() {
   const openSessions = (scope: SessionScope = {}) => { setSessionScope(scope); setView('sessions'); };
   const openAgent = (name: string) => { setSelectedTask(name); setView('agent-detail'); };
   const openDebug = (name: string) => { setSelectedTask(name); setView('debug'); };
-  const filterArtifacts = (name: string) => { setArtifactFilter(name); setView('artifacts'); };
+  const filterArtifacts = (name: string) => { setArtifactFilter(name); setStorageTab('artifacts'); setView('storage'); };
+  const activeItem = sidebarItemFor(view, activeTab);
+  const selectSidebarItem = useCallback((item: SidebarItem) => {
+    switch (item) {
+      case 'sessions':
+        setSessionScope({});
+        break;
+      case 'workspaces':
+      case 'artifacts':
+        setStorageTab(item);
+        setArtifactFilter('');
+        return setView('storage');
+      case 'platform':
+      case 'runtimes':
+      case 'env-profiles':
+        setPlatformTab(item === 'platform' ? 'models' : item);
+        return setView('platform');
+      case 'observability':
+      case 'resources':
+        setObsTab(item === 'resources' ? 'resources' : 'overview');
+        return setView('observability');
+    }
+    setView(item);
+  }, []);
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
   const openCreate = (opts: Omit<CreateModalState, 'open'> = {}) => setCreateModal({ open: true, ...opts });
   const closeCreate = () => setCreateModal({ open: false });
   const openRecreate = (task: AXTask) => openCreate({ recreateTask: task });
   const openDeployTemplate = (tplID: string) => openCreate({ preset: tplID, lockRunner: true });
   const navigateToTarget = (target: 'skills' | 'mcps' | 'env-profiles') => {
-    if (target === 'env-profiles') return setView('env-profiles');
+    if (target === 'env-profiles') {
+      setPlatformTab('env-profiles');
+      return setView('platform');
+    }
     setCapInitialTab(target);
     setView('capabilities');
   };
@@ -296,8 +364,8 @@ export function App() {
   const isAdmin = currentUser?.role === 'admin';
   const tenantRole = tenants.find((t) => t.slug === activeTenant)?.member_role;
   useEffect(() => {
-    if (view === 'resources' && currentUser && !isAdmin) setView('hub');
-  }, [view, currentUser, isAdmin]);
+    if (view === 'observability' && obsTab === 'resources' && currentUser && !isAdmin) setObsTab('overview');
+  }, [view, obsTab, currentUser, isAdmin]);
 
   if (!authReady) {
     return <div className="grid h-screen w-screen place-items-center bg-slate-100 text-xs text-slate-500 dark:bg-zinc-950 dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
@@ -311,21 +379,19 @@ export function App() {
     );
   }
 
-  const standaloneSDK = view === 'sdk' && Boolean(initURL.standalone);
-
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100/90 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
-      {!standaloneSDK && (
+      {!isStandalone && (
         <Sidebar
-          activeView={view} onSelectView={(next) => (next === 'sessions' ? openSessions() : setView(next))}
+          activeItem={activeItem} onSelectItem={selectSidebarItem}
           theme={theme} onToggleTheme={toggleTheme}
           currentUser={currentUser} tenants={tenants} activeTenant={activeTenant}
           onSelectTenant={handleSelectTenant} onLogout={handleLogout} brandName={effectiveBrand}
         />
       )}
 
-      <div className={standaloneSDK ? 'flex min-w-0 flex-1' : 'flex min-w-0 flex-1 py-2.5 pr-2.5 pl-0'}>
-        <main className={standaloneSDK ? 'min-w-0 flex-1 overflow-hidden bg-slate-50/60 dark:bg-zinc-900/60' : 'min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/60 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60'}>
+      <div className={isStandalone ? 'flex min-w-0 flex-1' : 'flex min-w-0 flex-1 py-2.5 pr-2.5 pl-0'}>
+        <main className={isStandalone ? 'min-w-0 flex-1 overflow-hidden bg-slate-50/60 dark:bg-zinc-900/60' : 'min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/60 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60'}>
           {view === 'sessions' && <SessionsPage key={activeTenant} tasks={tasks} workspaces={workspaces} models={models} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onPreviewArtifact={setPreviewTarget} scope={sessionScope} onScopeChange={setSessionScope} onOpenAgent={openAgent} onApprovalsChanged={refreshAll} onCopy={copyText} onNotify={notify} />}
           {view === 'memories' && <MemoriesPage key={activeTenant} models={models} isAdmin={isAdmin} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onNotify={notify} />}
           {view === 'capabilities' && <CapabilitiesPage gateways={gateways} defaultGateway={defaultGateway} initialTab={capInitialTab} onTabChange={setCapInitialTab} isAdmin={isAdmin} canManage={isAdmin || tenantRole !== 'caller'} onNotify={notify} />}
@@ -341,24 +407,81 @@ export function App() {
               onOpenAgent={openAgent} onCopy={copyText} onNotify={notify}
             />
           )}
-          {view === 'observability' && <ObservabilityPage key={activeTenant} onOpenAgent={openAgent} onOpenSessions={(task, sessionID) => openSessions({ task, sessionID })} onOpenApplication={(agentID) => openSessions({ agentID })} onCopy={copyText} onNotify={notify} />}
-          {view === 'resources' && isAdmin && <SystemResourcesPage activeTenant={activeTenant} sysInfo={sysInfo} onOpenAgent={openAgent} onRefreshAll={refreshAll} onNotify={notify} />}
+          {view === 'observability' && (
+            <ObservabilityPage
+              key={activeTenant}
+              tab={obsTab}
+              onTabChange={setObsTab}
+              isAdmin={isAdmin}
+              activeTenant={activeTenant}
+              sysInfo={sysInfo}
+              onOpenAgent={openAgent}
+              onOpenSessions={(task, sessionID) => openSessions({ task, sessionID })}
+              onOpenApplication={(agentID) => openSessions({ agentID })}
+              onRefreshAll={refreshAll}
+              onCopy={copyText}
+              onNotify={notify}
+            />
+          )}
           {view === 'debug' && <DebugPage key={activeTenant} tasks={tasks} selectedTask={selectedTask} initialSession={debugSession} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onSelectTask={setSelectedTask} onSessionChange={setDebugSession} onRefreshTasks={refreshAll} onOpenIntegrate={setIntegrateTask} onPreviewArtifact={setPreviewTarget} onTaskAction={handleTaskAction} onRecreateTask={openRecreate} onDeleteTask={handleDeleteTask} onCopy={copyText} onNotify={notify} />}
-          {view === 'artifacts' && <ArtifactsPage artifacts={artifacts} tasks={tasks} bucket={artifactBucket} filter={artifactFilter} onFilterChange={setArtifactFilter} onRefresh={refreshAll} onOpenAgent={openAgent} onPreview={setPreviewTarget} onDelete={handleDeleteArtifact} onCopy={copyText} />}
-          {view === 'workspaces' && (
-            <WorkspacesPage
-              gateways={gateways} workspaces={workspaces} defaultGateway={defaultGateway} isAdmin={isAdmin} onRefresh={refreshAll} onNotify={notify}
+          {view === 'storage' && (
+            <StoragePage
+              tab={storageTab}
+              onTabChange={setStorageTab}
+              gateways={gateways}
+              workspaces={workspaces}
+              artifacts={artifacts}
+              tasks={tasks}
+              bucket={artifactBucket}
+              artifactFilter={artifactFilter}
+              onArtifactFilterChange={setArtifactFilter}
+              defaultGateway={defaultGateway}
+              isAdmin={isAdmin}
+              onRefresh={refreshAll}
               onDeployWorkspace={(wsName) => {
                 const img = workspaces.find((w) => w.metadata.name === wsName)?.spec?.profile?.image || '';
                 openCreate({ preset: img.includes('ax-omp-runner') ? 'omp' : img.includes('ax-pi-runner') ? 'pi' : 'builtin-react', presetWS: wsName });
               }}
+              onOpenAgent={openAgent}
+              onPreviewArtifact={setPreviewTarget}
+              onDeleteArtifact={handleDeleteArtifact}
+              onCopy={copyText}
+              onNotify={notify}
             />
           )}
-          {view === 'platform' && <PlatformConfigPage models={models} gateways={gateways} sysInfo={sysInfo} currentUser={currentUser} tenantRole={tenantRole} onRefresh={refreshAll} onNotify={notify} />}
-          {view === 'runtimes' && <RuntimesPage templates={templates} onRefresh={refreshAll} onOpenRegister={() => setRegisterOpen(true)} onDeployTemplate={openDeployTemplate} onCopy={copyText} onNotify={notify} />}
-          {view === 'env-profiles' && <EnvProfilesPage templates={templates} isAdmin={isAdmin} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onNotify={notify} />}
-          {view === 'apidocs' && <APIDocsPage tasks={tasks} teams={teams} defaultGateway={defaultGateway} defaultBaseURL={sysInfo?.default_ai_base_url || 'https://api.openai.com/v1'} onCopy={copyText} />}
-          {view === 'sdk' && <SDKPage tasks={tasks} standalone={standaloneSDK} brandName={effectiveBrand} onCopy={copyText} />}
+          {view === 'platform' && (
+            <PlatformConfigPage
+              models={models}
+              gateways={gateways}
+              templates={templates}
+              sysInfo={sysInfo}
+              currentUser={currentUser}
+              tenantRole={tenantRole}
+              tab={platformTab}
+              onTabChange={setPlatformTab}
+              onOpenRegister={() => setRegisterOpen(true)}
+              onDeployTemplate={openDeployTemplate}
+              onCopy={copyText}
+              onRefresh={refreshAll}
+              onNotify={notify}
+            />
+          )}
+          {(view === 'apidocs' || (view === 'sdk' && !standaloneSDK)) && (
+            <APIDocsPage
+              tasks={tasks}
+              teams={teams}
+              section={docsSection}
+              onSectionChange={setDocsSection}
+              standalone={standaloneDocs}
+              brandName={effectiveBrand}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              defaultGateway={defaultGateway}
+              defaultBaseURL={sysInfo?.default_ai_base_url || 'https://api.openai.com/v1'}
+              onCopy={copyText}
+            />
+          )}
+          {view === 'sdk' && standaloneSDK && <SDKPage tasks={tasks} standalone brandName={effectiveBrand} onCopy={copyText} />}
           {view === 'auth' && <AuthManagePage currentUser={currentUser} tenants={tenants} activeTenant={activeTenant} tenantRole={tenantRole} tasks={tasks} onSelectTenant={handleSelectTenant} onRefreshTenants={refreshAll} onCopy={copyText} onNotify={notify} />}
         </main>
       </div>

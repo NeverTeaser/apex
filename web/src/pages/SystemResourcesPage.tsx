@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, AlertTriangle, ArrowUpRight, Box, Cpu, Database, HardDrive,
-  Loader2, MemoryStick, Pause, RefreshCw, Server, ShieldAlert, Trash2, Zap,
+  Activity, AlertTriangle, ArrowUpRight, Cpu, HardDrive,
+  Loader2, MemoryStick, Pause, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2, Zap,
 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { Badge, Btn, CLS, Select } from '../components/ui';
@@ -52,12 +52,14 @@ function meterColor(pct: number): string {
 export function SystemResourcesPage({
   activeTenant,
   sysInfo,
+  embedded = false,
   onOpenAgent,
   onRefreshAll,
   onNotify,
 }: {
   activeTenant: string;
   sysInfo: SystemInfo | null;
+  embedded?: boolean;
   onOpenAgent: (taskName: string) => void;
   onRefreshAll: () => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
@@ -166,35 +168,58 @@ export function SystemResourcesPage({
   const minioReady = Boolean(infra?.minio_ready ?? sysInfo?.minio?.ready);
   const haReady = Boolean(infra?.ha_bus_ready ?? true);
   const bridgeBinReady = sysInfo ? Boolean(sysInfo.bridge_binary_ready) : true;
-  const allServicesHealthy = Boolean(data) && pgReady && minioReady && haReady && bridgeBinReady;
+  const healthyServices = [pgReady, minioReady, haReady, bridgeBinReady].filter(Boolean).length;
+  const runningPct = pool && pool.total_tasks > 0 ? (pool.running_tasks / pool.total_tasks) * 100 : 0;
+  const serviceSummaryTip = [
+    sysInfo?.ax_server ? `AX: ${sysInfo.ax_server}` : '',
+    `PostgreSQL v${infra?.postgres_version || sysInfo?.postgres?.migration_version || 1}`,
+    `MinIO ${infra?.minio_bucket || sysInfo?.minio?.bucket || 'ready'} (${infra?.artifact_count ?? 0} files · ${fmtGiB(infra?.artifact_total_bytes ?? 0)})`,
+    `HA ${infra?.ha_bus_mode || 'local'}`,
+    `agent-bridge ${bridgeBinReady ? 'ready' : 'missing'}`,
+    rt ? `Heap ${fmtGiB(rt.heap_alloc_bytes)} · ${fmtUptime(rt.uptime_seconds, isZh)}` : '',
+  ].filter(Boolean).join('\n');
+
+  const pollControls = (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => setAutoPoll((v) => !v)}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${autoPoll ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-slate-200 bg-white text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'}`}
+      >
+        <span className={`h-1.5 w-1.5 rounded-full ${autoPoll ? 'animate-pulse bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+        {autoPoll ? t('自动刷新 10s', 'Auto 10s') : t('已暂停', 'Paused')}
+      </button>
+      <Btn onClick={() => void load(true)} disabled={refreshing}>
+        <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}
+      </Btn>
+    </div>
+  );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-[17px] font-semibold tracking-tight">{t('系统资源', 'System Resources')}</h1>
-          {data?.collected_at && (
-            <span className="font-mono text-[11px] text-slate-400">
-              {t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) })}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAutoPoll((v) => !v)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${autoPoll ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-slate-200 bg-white text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${autoPoll ? 'animate-pulse bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-            {autoPoll ? t('自动刷新 10s', 'Auto 10s') : t('已暂停', 'Paused')}
-          </button>
-          <Btn onClick={() => void load(true)} disabled={refreshing}>
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}
-          </Btn>
-        </div>
-      </header>
+    <div className={embedded ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex h-full flex-col overflow-hidden'}>
+      {!embedded && (
+        <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[17px] font-semibold tracking-tight">{t('系统资源', 'System Resources')}</h1>
+            {data?.collected_at && (
+              <span className="font-mono text-[11px] text-slate-400">
+                {t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) })}
+              </span>
+            )}
+          </div>
+          {pollControls}
+        </header>
+      )}
 
       <div className="flex-1 space-y-5 overflow-y-auto px-7 py-5">
+        {embedded && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="font-mono text-[11px] text-slate-400">
+              {data?.collected_at ? t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) }) : ''}
+            </div>
+            {pollControls}
+          </div>
+        )}
         {loading && !data ? (
           <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin" /> {t('加载系统资源中...', 'Loading system resources...')}
@@ -223,122 +248,90 @@ export function SystemResourcesPage({
               </div>
             )}
 
-            {/* Core Service Health Strip */}
-            <div className={`${CLS.card} flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs`}>
-              <div className="flex items-center gap-2.5">
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${allServicesHealthy ? 'bg-emerald-500' : 'animate-pulse bg-amber-500'}`} />
-                <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                  {allServicesHealthy ? t('服务正常', 'All Services Healthy') : t('部分组件异常', 'Degraded / Connecting')}
-                </span>
-                {sysInfo?.ax_server && (
-                  <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">AX: {sysInfo.ax_server}</span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`h-1.5 w-1.5 rounded-full ${pgReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                  PostgreSQL {pgReady ? `v${infra?.postgres_version || sysInfo?.postgres?.migration_version || 1}` : t('连接中', 'Connecting')}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`h-1.5 w-1.5 rounded-full ${minioReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                  MinIO {minioReady ? (infra?.minio_bucket || sysInfo?.minio?.bucket || 'ready') : t('连接中', 'Connecting')}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`h-1.5 w-1.5 rounded-full ${haReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                  HA {infra?.ha_bus_mode || 'local'}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`h-1.5 w-1.5 rounded-full ${bridgeBinReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                  agent-bridge {bridgeBinReady ? t('就绪', 'ready') : t('缺失', 'missing')}
-                </span>
-              </div>
-            </div>
-
-            {/* 4 KPI Overview Cards */}
+            {/* 4 Equal-Height Overview Cards */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {/* CPU */}
-              <div className={`${CLS.card} p-4`}>
+              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><Cpu className="h-3.5 w-3.5 text-blue-500" /> {t('CPU 资源', 'CPU')}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium"><Cpu className="h-3.5 w-3.5 text-slate-400" /> {t('CPU 资源', 'CPU')}</span>
                   {pool && pool.capacity_cpu_millicores > 0 && (
-                    <span className={`font-mono text-xs font-medium ${pool.cpu_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.cpu_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{pool.cpu_utilization_pct.toFixed(1)}%</span>
+                    <span className={`font-mono text-xs font-medium ${pool.cpu_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.cpu_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-zinc-300'}`}>{pool.cpu_utilization_pct.toFixed(1)}%</span>
                   )}
                 </div>
-                <div className="mt-2 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-bold text-slate-900 dark:text-zinc-100">{fmtCores(pool?.allocated_cpu_millicores ?? 0)}</span>
-                  <span className="text-xs text-slate-400">/ {pool?.capacity_cpu_millicores ? `${fmtCores(pool.capacity_cpu_millicores)} ${t('核', 'cores')}` : t('未知上限', 'unknown')}</span>
+                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
+                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{fmtCores(pool?.allocated_cpu_millicores ?? 0)}</span>
+                  <span className="text-xs text-slate-400">/ {pool?.capacity_cpu_millicores ? `${fmtCores(pool.capacity_cpu_millicores)} ${t('核', 'cores')}` : t('未知', 'unknown')}</span>
                 </div>
-                {pool && pool.capacity_cpu_millicores > 0 && (
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
-                    <div className={`h-full rounded-full transition-all ${meterColor(pool.cpu_utilization_pct)}`} style={{ width: `${Math.min(100, pool.cpu_utilization_pct)}%` }} />
-                  </div>
-                )}
-                <div className="mt-2.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                  <div className={`h-full rounded-full transition-all ${meterColor(pool?.cpu_utilization_pct ?? 0)}`} style={{ width: `${Math.min(100, pool?.cpu_utilization_pct ?? 0)}%` }} />
+                </div>
+                <div className="mt-2.5 truncate text-[11px] text-slate-400 dark:text-zinc-500">
                   {pool?.capacity_cpu_millicores
-                    ? t('剩余 {avail} 核 · 约可再启 {std} 个轻量实例', '{avail} cores free · ~{std} lite slots', { avail: fmtCores(pool.available_cpu_millicores), std: pool.estimated_standard_slots })
-                    : t('运行中实例已分配 {cpu} 核', '{cpu} cores allocated', { cpu: fmtCores(pool?.allocated_cpu_millicores ?? 0) })}
+                    ? t('可用 {avail} 核', '{avail} cores free', { avail: fmtCores(pool.available_cpu_millicores) })
+                    : t('已分配 {cpu} 核', '{cpu} cores used', { cpu: fmtCores(pool?.allocated_cpu_millicores ?? 0) })}
                 </div>
               </div>
 
               {/* Memory */}
-              <div className={`${CLS.card} p-4`}>
+              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><MemoryStick className="h-3.5 w-3.5 text-violet-500" /> {t('内存资源', 'Memory')}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium"><MemoryStick className="h-3.5 w-3.5 text-slate-400" /> {t('内存资源', 'Memory')}</span>
                   {pool && pool.capacity_memory_bytes > 0 && (
-                    <span className={`font-mono text-xs font-medium ${pool.memory_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.memory_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{pool.memory_utilization_pct.toFixed(1)}%</span>
+                    <span className={`font-mono text-xs font-medium ${pool.memory_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.memory_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-zinc-300'}`}>{pool.memory_utilization_pct.toFixed(1)}%</span>
                   )}
                 </div>
-                <div className="mt-2 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-bold text-slate-900 dark:text-zinc-100">{fmtGiB(pool?.allocated_memory_bytes ?? 0)}</span>
-                  <span className="text-xs text-slate-400">/ {pool?.capacity_memory_bytes ? fmtGiB(pool.capacity_memory_bytes) : t('未知上限', 'unknown')}</span>
+                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
+                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{fmtGiB(pool?.allocated_memory_bytes ?? 0)}</span>
+                  <span className="text-xs text-slate-400">/ {pool?.capacity_memory_bytes ? fmtGiB(pool.capacity_memory_bytes) : t('未知', 'unknown')}</span>
                 </div>
-                {pool && pool.capacity_memory_bytes > 0 && (
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
-                    <div className={`h-full rounded-full transition-all ${meterColor(pool.memory_utilization_pct)}`} style={{ width: `${Math.min(100, pool.memory_utilization_pct)}%` }} />
-                  </div>
-                )}
-                <div className="mt-2.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                  <div className={`h-full rounded-full transition-all ${meterColor(pool?.memory_utilization_pct ?? 0)}`} style={{ width: `${Math.min(100, pool?.memory_utilization_pct ?? 0)}%` }} />
+                </div>
+                <div className="mt-2.5 truncate text-[11px] text-slate-400 dark:text-zinc-500">
                   {pool?.capacity_memory_bytes
-                    ? t('剩余 {avail} · Worker {r}/{t} 就绪', '{avail} free · {r}/{t} workers ready', { avail: fmtGiB(pool.available_memory_bytes), r: pool.ready_worker_count, t: pool.worker_count })
+                    ? t('可用 {avail} · Worker {r}/{t}', '{avail} free · {r}/{t} workers', { avail: fmtGiB(pool.available_memory_bytes), r: pool.ready_worker_count, t: pool.worker_count })
                     : t('Worker {r}/{t} 就绪', '{r}/{t} workers ready', { r: pool?.ready_worker_count ?? 0, t: pool?.worker_count ?? 0 })}
                 </div>
               </div>
 
               {/* Instances */}
-              <div className={`${CLS.card} p-4`}>
+              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><Zap className="h-3.5 w-3.5 text-emerald-500" /> {t('运行实例', 'Instances')}</span>
-                  {(pool?.active_runs ?? 0) > 0 && <Badge tone="amber">{t('{n} 执行中', '{n} running', { n: pool?.active_runs ?? 0 })}</Badge>}
+                  <span className="inline-flex items-center gap-1.5 font-medium"><Zap className="h-3.5 w-3.5 text-slate-400" /> {t('运行实例', 'Instances')}</span>
+                  {(pool?.active_runs ?? 0) > 0 && <span className="font-mono text-xs font-medium text-amber-600 dark:text-amber-400">{t('{n} 执行中', '{n} running', { n: pool?.active_runs ?? 0 })}</span>}
                 </div>
-                <div className="mt-2 flex items-baseline gap-2 font-mono">
-                  <span className="text-2xl font-bold text-slate-900 dark:text-zinc-100">{pool?.running_tasks ?? 0}</span>
-                  <span className="text-xs text-slate-400">{t('运行中', 'running')} / {pool?.total_tasks ?? 0} {t('总计', 'total')}</span>
+                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
+                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{pool?.running_tasks ?? 0}</span>
+                  <span className="text-xs text-slate-400">/ {pool?.total_tasks ?? 0} {t('实例', 'total')}</span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-                  <span>{t('休眠 {n}', 'Suspended {n}', { n: pool?.suspended_tasks ?? 0 })}</span>
-                  <span>·</span>
-                  <span>{t('在线 {n}', 'Online {n}', { n: pool?.online_bridges ?? 0 })}</span>
-                  <span>·</span>
-                  <span>{t('执行中 {n}', 'Active {n}', { n: pool?.active_runs ?? 0 })}</span>
+                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                  <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${Math.min(100, runningPct)}%` }} />
+                </div>
+                <div className="mt-2.5 truncate text-[11px] text-slate-400 dark:text-zinc-500">
+                  {t('休眠 {s} · 在线 {o} · 执行中 {a}', 'Suspended {s} · Online {o} · Active {a}', { s: pool?.suspended_tasks ?? 0, o: pool?.online_bridges ?? 0, a: pool?.active_runs ?? 0 })}
                 </div>
               </div>
 
-              {/* Storage & Runtime */}
-              <div className={`${CLS.card} p-4`}>
+              {/* Platform Services */}
+              <div title={serviceSummaryTip} className={`${CLS.card} flex flex-col justify-between p-4`}>
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><Database className="h-3.5 w-3.5 text-indigo-500" /> {t('存储与服务', 'Storage & Runtime')}</span>
-                  <span className={`text-xs font-medium ${infra?.postgres_ready && infra?.minio_ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>{infra?.postgres_ready && infra?.minio_ready ? t('正常', 'Healthy') : t('异常', 'Degraded')}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium"><ShieldCheck className="h-3.5 w-3.5 text-slate-400" /> {t('平台服务', 'Services')}</span>
+                  <span className={`text-xs font-medium ${healthyServices === 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {healthyServices === 4 ? t('正常', 'Healthy') : t('异常', 'Degraded')}
+                  </span>
                 </div>
-                <div className="mt-2 flex items-baseline gap-2 font-mono">
-                  <span className="text-lg font-bold text-slate-900 dark:text-zinc-100">PG v{infra?.postgres_version ?? 0}</span>
-                  <span className="text-xs text-slate-400">· {infra?.artifact_count ?? 0} {t('产物', 'files')} · {fmtGiB(infra?.artifact_total_bytes ?? 0)}</span>
+                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
+                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{healthyServices}</span>
+                  <span className="text-xs text-slate-400">/ 4 {t('组件就绪', 'ready')}</span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-slate-500 dark:text-zinc-400">
-                  <span>Heap {fmtGiB(rt?.heap_alloc_bytes ?? 0)}</span>
-                  <span>·</span>
-                  <span>{rt?.goroutines ?? 0} goroutines</span>
-                  <span>·</span>
-                  <span>{fmtUptime(rt?.uptime_seconds ?? 0, isZh)}</span>
+                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                  <div className={`h-full rounded-full transition-all ${healthyServices === 4 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(healthyServices / 4) * 100}%` }} />
+                </div>
+                <div className="mt-2.5 flex items-center gap-2.5 text-[11px] text-slate-400 dark:text-zinc-500">
+                  <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${pgReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />PG</span>
+                  <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${minioReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />MinIO</span>
+                  <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${haReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />HA</span>
+                  <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${bridgeBinReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />Bridge</span>
                 </div>
               </div>
             </div>
@@ -347,7 +340,7 @@ export function SystemResourcesPage({
             <div className={`${CLS.card} overflow-hidden`}>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
                 <div className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <Activity className="h-4 w-4 text-slate-400" />
                   <h2 className="text-sm font-semibold">{t('运行中', 'Running')}</h2>
                   <span className="font-mono text-xs text-slate-400">{runningList.length}</span>
                 </div>
@@ -358,7 +351,7 @@ export function SystemResourcesPage({
                     onChange={(v) => setIdleThresholdMin(Number(v))}
                     searchable={false}
                     align="right"
-                    className="w-40"
+                    className="w-36"
                     options={[
                       { value: '15', label: t('空闲 ≥ 15 分钟', 'Idle ≥ 15 min') },
                       { value: '30', label: t('空闲 ≥ 30 分钟', 'Idle ≥ 30 min') },
@@ -366,7 +359,7 @@ export function SystemResourcesPage({
                       { value: '0', label: t('全部空闲实例', 'All idle instances') },
                     ]}
                   />
-                  <Btn variant="primary" size="xs" disabled={batchSuspending || idleCandidateCount === 0} onClick={() => void handleSuspendIdle()}>
+                  <Btn size="xs" disabled={batchSuspending || idleCandidateCount === 0} onClick={() => void handleSuspendIdle()}>
                     {batchSuspending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pause className="h-3.5 w-3.5" />}
                     {t('休眠空闲 ({n})', 'Suspend Idle ({n})', { n: idleCandidateCount })}
                   </Btn>
@@ -382,13 +375,11 @@ export function SystemResourcesPage({
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400">
                       <tr>
-                        <th className="whitespace-nowrap px-4 py-2.5">{t('实例名称', 'Instance')}</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">{t('空间', 'Space')}</th>
+                        <th className="whitespace-nowrap px-4 py-2.5">{t('实例', 'Instance')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5">{t('运行时', 'Runtime')}</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">{t('资源占用', 'Resources')}</th>
+                        <th className="whitespace-nowrap px-3 py-2.5">{t('资源', 'Resources')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5">{t('状态', 'Status')}</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">{t('空闲时长', 'Idle Time')}</th>
-                        <th className="whitespace-nowrap px-3 py-2.5">{t('归属', 'Owner')}</th>
+                        <th className="whitespace-nowrap px-3 py-2.5">{t('空闲', 'Idle')}</th>
                         <th className="whitespace-nowrap px-4 py-2.5 text-right">{t('操作', 'Actions')}</th>
                       </tr>
                     </thead>
@@ -397,37 +388,36 @@ export function SystemResourcesPage({
                         const rowKey = `${sb.atespace}/${sb.task_name}`;
                         const isBusy = busyTaskKey === rowKey;
                         const canOpen = sb.atespace === activeTenant;
+                        const metaLine = [sb.atespace, sb.owner_username, sb.team_id ? `team:${sb.team_id}` : ''].filter(Boolean).join(' · ');
                         return (
                           <tr key={rowKey} className="transition hover:bg-slate-50/70 dark:hover:bg-zinc-800/40">
-                            <td className="max-w-[260px] px-4 py-2.5">
+                            <td className="max-w-[280px] px-4 py-2.5">
                               <div className="flex items-center gap-1.5">
                                 {canOpen ? (
                                   <button type="button" onClick={() => onOpenAgent(sb.task_name)} className="inline-flex min-w-0 items-center gap-1 truncate font-mono font-medium text-slate-800 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
                                     <span className="truncate">{sb.task_name}</span>
-                                    <ArrowUpRight className="h-3 w-3 shrink-0 opacity-60" />
+                                    <ArrowUpRight className="h-3 w-3 shrink-0 opacity-50" />
                                   </button>
                                 ) : (
                                   <span className="truncate font-mono font-medium text-slate-800 dark:text-zinc-100">{sb.task_name}</span>
                                 )}
                               </div>
-                              {sb.team_id && <div className="mt-0.5 truncate font-mono text-[10.5px] text-slate-400">team: {sb.team_id}</div>}
+                              {metaLine && <div className="mt-0.5 truncate font-mono text-[10.5px] text-slate-400">{metaLine}</div>}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-500">{sb.atespace}</td>
                             <td className="whitespace-nowrap px-3 py-2.5 text-slate-600 dark:text-zinc-300">{runnerDisplayName(sb.runner, lang)}</td>
                             <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-700 dark:text-zinc-200">{fmtCores(sb.cpu_millicores)}C / {fmtGiB(sb.memory_bytes)}</td>
                             <td className="whitespace-nowrap px-3 py-2.5">
                               {sb.active_run ? (
-                                <Badge tone="amber">{t('执行中', 'Running')}</Badge>
+                                <span className="inline-flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" />{t('执行中', 'Running')}</span>
                               ) : sb.bridge_online ? (
-                                <Badge tone="emerald">{t('空闲', 'Idle')}</Badge>
+                                <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{t('空闲', 'Idle')}</span>
                               ) : (
-                                <Badge tone="slate">{t('启动中', 'Starting')}</Badge>
+                                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-zinc-400"><span className="h-1.5 w-1.5 rounded-full bg-slate-400" />{t('启动中', 'Starting')}</span>
                               )}
                             </td>
                             <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-500">
-                              {sb.active_run ? <span className="text-amber-600 dark:text-amber-400">{t('执行中', 'Running')}</span> : fmtIdle(sb.idle_seconds, isZh)}
+                              {sb.active_run ? '—' : fmtIdle(sb.idle_seconds, isZh)}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">{sb.owner_username || '—'}</td>
                             <td className="whitespace-nowrap px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1.5">
                                 <Btn size="xs" disabled={isBusy || sb.active_run || !canOpen} title={!canOpen ? t('请先切换至对应空间', 'Switch to that space first') : sb.active_run ? t('执行中不可休眠', 'Cannot suspend while running') : t('休眠实例', 'Suspend instance')} onClick={() => void handleSuspendOne(sb)}>
@@ -453,7 +443,7 @@ export function SystemResourcesPage({
               <div className={`${CLS.card} overflow-hidden`}>
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
                   <div className="flex items-center gap-2">
-                    <Server className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                    <Server className="h-4 w-4 text-slate-400" />
                     <h2 className="text-sm font-semibold">{t('Worker 节点', 'Worker Pods')}</h2>
                     <span className="font-mono text-xs text-slate-400">{workers.length}</span>
                   </div>
@@ -464,26 +454,19 @@ export function SystemResourcesPage({
                 ) : (
                   <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
                     {workers.map((w) => (
-                      <div key={`${w.namespace}/${w.name}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+                      <div key={`${w.namespace}/${w.name}`} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${w.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                            <span className="truncate font-mono font-semibold text-slate-800 dark:text-zinc-100">{w.name}</span>
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${w.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                            <span className="truncate font-mono font-medium text-slate-800 dark:text-zinc-100">{w.name}</span>
                             {!w.ready && <Badge tone="red">{w.phase || t('异常', 'NotReady')}</Badge>}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-slate-400">
-                            <span>{w.pool || 'ax-pool'}</span>
-                            <span>·</span>
-                            <span>{w.node_name || '—'}</span>
-                            <span>·</span>
-                            <span>{w.pod_ip || '—'}</span>
-                            <span>·</span>
-                            <span>{t('重启 {n} 次', 'restarts {n}', { n: w.restarts })}</span>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                            {w.pool || 'ax-pool'} · {w.node_name || '—'} · {w.pod_ip || '—'}{w.restarts > 0 ? ` · ${t('重启 {n}', 'restarts {n}', { n: w.restarts })}` : ''}
                           </div>
                         </div>
-                        <div className="text-right font-mono text-[11px]">
-                          <div className="font-semibold text-slate-800 dark:text-zinc-100">{fmtCores(w.cpu_limit_millicores)}C / {fmtGiB(w.memory_limit_bytes)}</div>
-                          <div className="text-[10px] text-slate-400">{t('单节点上限', 'Pod limit')}</div>
+                        <div className="shrink-0 text-right font-mono text-xs text-slate-700 dark:text-zinc-200">
+                          {fmtCores(w.cpu_limit_millicores)}C / {fmtGiB(w.memory_limit_bytes)}
                         </div>
                       </div>
                     ))}
@@ -495,33 +478,30 @@ export function SystemResourcesPage({
               <div className={`${CLS.card} overflow-hidden`}>
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
                   <div className="flex items-center gap-2">
-                    <HardDrive className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <HardDrive className="h-4 w-4 text-slate-400" />
                     <h2 className="text-sm font-semibold">{t('集群节点', 'Cluster Nodes')}</h2>
                     <span className="font-mono text-xs text-slate-400">{nodes.length}</span>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
-                    <Box className="h-3 w-3" /> {rt?.go_version || 'Go'}
-                  </span>
                 </div>
                 {!nodes.length ? (
                   <div className="py-10 text-center text-xs text-slate-400">{t('暂无节点信息', 'No node info available')}</div>
                 ) : (
                   <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
                     {nodes.map((nd) => (
-                      <div key={nd.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+                      <div key={nd.name} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${nd.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                            <span className="font-mono font-semibold text-slate-800 dark:text-zinc-100">{nd.name}</span>
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${nd.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                            <span className="font-mono font-medium text-slate-800 dark:text-zinc-100">{nd.name}</span>
                             {!nd.ready && <Badge tone="red">NotReady</Badge>}
                           </div>
-                          <div className="mt-1 font-mono text-[10.5px] text-slate-400">
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
                             {nd.kubelet_version || '—'}{nd.os_image ? ` · ${nd.os_image}` : ''}
                           </div>
                         </div>
-                        <div className="text-right font-mono text-[11px]">
-                          <div className="font-semibold text-slate-800 dark:text-zinc-100">{fmtCores(nd.cpu_allocatable_millicores)}C / {fmtGiB(nd.memory_allocatable_bytes)}</div>
-                          <div className="text-[10px] text-slate-400">{t('总容量 {c}C / {m}', 'Total {c}C / {m}', { c: fmtCores(nd.cpu_capacity_millicores), m: fmtGiB(nd.memory_capacity_bytes) })}</div>
+                        <div className="shrink-0 text-right font-mono text-xs text-slate-700 dark:text-zinc-200">
+                          <div>{fmtCores(nd.cpu_allocatable_millicores)}C / {fmtGiB(nd.memory_allocatable_bytes)}</div>
+                          <div className="text-[10.5px] text-slate-400">{t('总 {c}C / {m}', 'Total {c}C / {m}', { c: fmtCores(nd.cpu_capacity_millicores), m: fmtGiB(nd.memory_capacity_bytes) })}</div>
                         </div>
                       </div>
                     ))}

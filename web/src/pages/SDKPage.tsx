@@ -9,18 +9,22 @@ import type { AXTask } from '../types/api';
 export function SDKPage({
   tasks,
   standalone = false,
+  embedded = false,
+  selectedTask: controlledTask,
   brandName = 'Apex',
   onCopy,
 }: {
   tasks: AXTask[];
   standalone?: boolean;
+  embedded?: boolean;
+  selectedTask?: string;
   brandName?: string;
   onCopy: (text: string) => void;
 }) {
   const { lang, t } = useI18n();
   const [sdkLang, setSdkLang] = useState<'ts' | 'py' | 'go'>('ts');
   const [selectedTask, setSelectedTask] = useState('');
-  const taskName = selectedTask || tasks[0]?.metadata.name || 'my-agent-1';
+  const taskName = controlledTask || selectedTask || tasks[0]?.metadata.name || 'my-agent-1';
   const tenant = getActiveTenant() || 'default';
   const originBase = `${window.location.origin}${APP_BASE}`;
 
@@ -67,6 +71,61 @@ export function SDKPage({
     ['webhooks', t('Webhook 管理与验签', 'Webhooks & Verification'), 'UpsertWebhook / VerifyWebhookSignature', 'upsertWebhook / verifyWebhookSignature', 'upsert_webhook / verify_webhook_signature', 'POST /rpc/v1/webhook.upsert'],
   ] as const, [t]);
 
+  const body = (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className={`${CLS.card} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300"><Package className="h-4 w-4" /></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold">{sdk.title}</h2>
+            <code className="font-mono text-xs text-slate-500 dark:text-zinc-400">{sdk.pkgPath}</code>
+          </div>
+        </div>
+        {embedded ? (
+          <Tabs value={sdkLang} onChange={setSdkLang} items={[{ id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
+        ) : (
+          <Badge mono className="hidden sm:inline-flex">RPC: {FULL_RPC_BASE}</Badge>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {sdk.cards.map((c) => <CodeBox key={c.title} title={c.title} code={c.code} onCopy={onCopy} />)}
+      </div>
+
+      <div className={`${CLS.card} overflow-hidden`}>
+        <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold dark:border-zinc-800">{t('SDK 方法与接口速查', 'SDK Methods & Endpoints')}</div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
+              <tr>
+                <th className={CLS.th}>{t('能力', 'Capability')}</th>
+                <th className={CLS.th}>Go SDK</th>
+                <th className={CLS.th}>TypeScript SDK</th>
+                <th className={CLS.th}>Python SDK</th>
+                <th className={CLS.th}>{t('对应端点', 'Endpoint')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+              {sdkMatrix.map(([id, cap, goM, tsM, pyM, ep]) => (
+                <tr key={id} className={CLS.tr}>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-slate-700 dark:text-zinc-200">{cap}</td>
+                  <td className="px-3.5 py-2 font-mono text-[11px] text-blue-700 dark:text-blue-300">{goM}</td>
+                  <td className="px-3.5 py-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">{tsM}</td>
+                  <td className="px-3.5 py-2 font-mono text-[11px] text-amber-700 dark:text-amber-300">{pyM}</td>
+                  <td className="px-3.5 py-2 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{ep}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return <div className="flex-1 overflow-y-auto px-7 py-6">{body}</div>;
+  }
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <header className={CLS.header}>
@@ -83,9 +142,6 @@ export function SDKPage({
             <h1 className="text-[17px] font-semibold tracking-tight">{t('SDK 集成', 'SDK Integration')}</h1>
             <Badge mono>Base: {originBase}</Badge>
             <a href={`${FULL_RPC_BASE}/docs`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><ExternalLink className="h-3 w-3" /> {t('JSON-RPC 文档', 'JSON-RPC Docs')}</a>
-            {!standalone && (
-              <a href={`${APP_HOME}?view=sdk&standalone=1`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"><ExternalLink className="h-3 w-3" /> {t('新窗口打开', 'Open in New Tab')}</a>
-            )}
           </div>
           <div className="flex items-center gap-2 text-xs">
             {tasks.length > 0 && (
@@ -106,52 +162,7 @@ export function SDKPage({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-7 py-6">
-        <div className="mx-auto max-w-6xl space-y-5">
-          <div className={`${CLS.card} flex items-center justify-between gap-3 px-4 py-3`}>
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300"><Package className="h-4 w-4" /></div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold">{sdk.title}</h2>
-                <Badge mono>{sdk.pkgPath}</Badge>
-              </div>
-            </div>
-            <Badge mono className="hidden sm:inline-flex">RPC: {FULL_RPC_BASE}</Badge>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {sdk.cards.map((c) => <CodeBox key={c.title} title={c.title} code={c.code} onCopy={onCopy} />)}
-          </div>
-
-          <div className={`${CLS.card} overflow-hidden`}>
-            <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold dark:border-zinc-800">{t('SDK 方法与接口速查', 'SDK Methods & Endpoints')}</div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
-                  <tr>
-                    <th className={CLS.th}>{t('能力', 'Capability')}</th>
-                    <th className={CLS.th}>Go SDK</th>
-                    <th className={CLS.th}>TypeScript SDK</th>
-                    <th className={CLS.th}>Python SDK</th>
-                    <th className={CLS.th}>{t('对应端点', 'Endpoint')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                  {sdkMatrix.map(([id, cap, goM, tsM, pyM, ep]) => (
-                    <tr key={id} className={CLS.tr}>
-                      <td className="px-3.5 py-2 text-slate-700 dark:text-zinc-200">{cap}</td>
-                      <td className="px-3.5 py-2 font-mono text-[11px] text-blue-700 dark:text-blue-300">{goM}</td>
-                      <td className="px-3.5 py-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">{tsM}</td>
-                      <td className="px-3.5 py-2 font-mono text-[11px] text-amber-700 dark:text-amber-300">{pyM}</td>
-                      <td className="px-3.5 py-2 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{ep}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div className="flex-1 overflow-y-auto px-7 py-6">{body}</div>
     </div>
   );
 }
