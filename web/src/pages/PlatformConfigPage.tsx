@@ -267,23 +267,69 @@ export function PlatformConfigPage({
   const modelCols = useMemo<ColumnDef<ModelConfig, unknown>[]>(() => [
     {
       id: 'name', header: t('模型配置', 'Model Config'), accessorFn: (r) => `${r.name} ${r.id}`,
-      cell: ({ row: { original: m } }) => (
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-            <span>{m.name}</span>{m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}{m.web_search && <Badge tone="indigo">{t('支持联网', 'Web Search')}</Badge>}
-            <Badge tone={m.is_shared ? 'emerald' : 'amber'}>{m.is_shared ? t('平台共享', 'Shared') : m.tenant_id ? t('空间专属 · {tenant}', 'Space · {tenant}', { tenant: m.tenant_id }) : m.owner_username ? t('私有 · {owner}', 'Private · {owner}', { owner: m.owner_username }) : t('空间专属', 'Space Only')}</Badge>
+      cell: ({ row: { original: m } }) => {
+        const scopeLabel = m.is_shared
+          ? t('平台共享', 'Shared')
+          : m.tenant_id
+            ? t('空间 · {tenant}', 'Space · {tenant}', { tenant: m.tenant_id })
+            : m.owner_username
+              ? t('私有 · {owner}', 'Private · {owner}', { owner: m.owner_username })
+              : t('空间专属', 'Space');
+        return (
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
+              <span className="truncate">{m.name}</span>
+              {m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+              <span className="font-mono">{m.id}</span>
+              <span className="text-slate-300 dark:text-zinc-700">·</span>
+              <span>{scopeLabel}</span>
+              {m.web_search && (
+                <>
+                  <span className="text-slate-300 dark:text-zinc-700">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-blue-600 dark:text-blue-400">
+                    <Globe className="h-3 w-3" />
+                    {t('联网', 'Web')}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
-            <span>{m.id}</span>
-            {((m.input_price_per_1m ?? 0) > 0 || (m.output_price_per_1m ?? 0) > 0) && <Badge tone="amber" mono>{m.price_currency === 'USD' ? '$' : '¥'}{m.input_price_per_1m ?? 0} / {m.output_price_per_1m ?? 0} per 1M</Badge>}
-          </div>
-        </div>
-      ),
+        );
+      },
     },
-    { id: 'protocol', header: t('接口协议', 'Protocol'), accessorFn: (r) => r.api_protocol, cell: ({ row: { original: m } }) => <Badge mono tone={m.api_protocol === 'anthropic-messages' ? 'violet' : m.api_protocol === 'openai-responses' ? 'blue' : 'emerald'}>{m.api_protocol}</Badge> },
+    {
+      id: 'protocol', header: t('接口协议', 'Protocol'), accessorFn: (r) => r.api_protocol,
+      cell: ({ row: { original: m } }) => {
+        const dotCls = m.api_protocol === 'anthropic-messages'
+          ? 'bg-violet-500'
+          : m.api_protocol === 'openai-responses'
+            ? 'bg-blue-500'
+            : 'bg-emerald-500';
+        return (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-xs text-slate-700 dark:text-zinc-300">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
+            {m.api_protocol}
+          </span>
+        );
+      },
+    },
     { id: 'endpoint', header: 'Model ID / Base URL', accessorFn: (r) => `${r.model_id} ${r.base_url}`, cell: ({ row: { original: m } }) => <div className="max-w-xs font-mono text-xs"><div className="truncate" title={m.model_id}>{m.model_id}</div><div className="mt-0.5 truncate text-[11px] text-slate-500" title={m.base_url}>{m.base_url}</div></div> },
     { id: 'auth', header: t('认证头 / 网关', 'Auth Header / Gateway'), accessorFn: (r) => `${r.header_name} ${r.gateway_name}`, cell: ({ row: { original: m } }) => <div className="whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-zinc-300"><div>{m.header_name}{m.header_prefix ? ` (${m.header_prefix.trim()})` : ''}</div><div className="text-slate-400">{m.gateway_name}</div></div> },
-    { id: 'limits', header: t('上下文 / 输出', 'Context / Max Out'), accessorFn: (r) => r.context_window, cell: ({ row: { original: m } }) => <span className="whitespace-nowrap font-mono text-[11px] text-slate-500">{Math.round(m.context_window / 1000)}k / {Math.round(m.max_tokens / 1000)}k</span> },
+    {
+      id: 'limits', header: t('规格 / 单价', 'Limits / Price'), accessorFn: (r) => r.context_window,
+      cell: ({ row: { original: m } }) => {
+        const hasPrice = (m.input_price_per_1m ?? 0) > 0 || (m.output_price_per_1m ?? 0) > 0;
+        const cur = m.price_currency === 'USD' ? '$' : '¥';
+        return (
+          <div className="whitespace-nowrap font-mono text-[11px]">
+            <div className="text-slate-700 dark:text-zinc-300">{Math.round(m.context_window / 1000)}k / {Math.round(m.max_tokens / 1000)}k</div>
+            {hasPrice && <div className="mt-0.5 text-slate-400">{cur}{m.input_price_per_1m ?? 0} / {m.output_price_per_1m ?? 0} · 1M</div>}
+          </div>
+        );
+      },
+    },
     {
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: m } }) => !isAdmin && (!currentUser?.id || m.owner_id !== currentUser.id) ? <span className="text-[11px] text-slate-400">{t('平台只读', 'Read-only')}</span> : (
