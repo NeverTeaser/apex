@@ -31,12 +31,19 @@ type Store struct {
 }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
+	return OpenWithMaxConns(ctx, dsn, 32)
+}
+
+func OpenWithMaxConns(ctx context.Context, dsn string, maxOpen int) (*Store, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	db.SetMaxOpenConns(32)
-	db.SetMaxIdleConns(16)
+	if maxOpen <= 0 {
+		maxOpen = 32
+	}
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(min(maxOpen, max(16, maxOpen/2)))
 	db.SetConnMaxLifetime(30 * time.Minute)
 	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

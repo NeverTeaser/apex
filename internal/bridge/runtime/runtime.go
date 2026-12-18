@@ -18,9 +18,13 @@ type (
 		Name() string
 		HandleTurn(ctx context.Context, reqID, sessionID, userMsg, modelOverride string, emit EmitFunc) error
 	}
+	sessionLockEntry struct {
+		mu   sync.Mutex
+		refs int
+	}
 	SessionLockMap struct {
 		mu    sync.Mutex
-		locks map[string]*sync.Mutex
+		locks map[string]*sessionLockEntry
 	}
 	LimitedBuffer struct {
 		mu       sync.Mutex
@@ -33,9 +37,12 @@ type (
 		CallDepth                              int
 	}
 	SessionTurnConfig struct {
-		Memories []protocol.BridgeRuntimeMemory
-		Env      map[string]string
-		MaxSteps int
+		Memories     []protocol.BridgeRuntimeMemory
+		Env          map[string]string
+		Skills       []protocol.BridgeRuntimeSkill
+		MCPServers   []protocol.BridgeRuntimeMCPServer
+		SystemPrompt string
+		MaxSteps     int
 	}
 )
 
@@ -91,7 +98,7 @@ func WithRuntimeProfile(ctx context.Context, prof *protocol.BridgeRuntimeProfile
 }
 
 func WithSessionTurnConfig(ctx context.Context, cfg SessionTurnConfig) context.Context {
-	if len(cfg.Memories) == 0 && len(cfg.Env) == 0 && cfg.MaxSteps <= 0 {
+	if len(cfg.Memories) == 0 && len(cfg.Env) == 0 && len(cfg.Skills) == 0 && len(cfg.MCPServers) == 0 && strings.TrimSpace(cfg.SystemPrompt) == "" && cfg.MaxSteps <= 0 {
 		return ctx
 	}
 	return context.WithValue(ctx, keySessionTurnConfig, cfg)
@@ -118,18 +125,37 @@ func NormalizeSessionKey(raw string) string {
 }
 
 func (m *SessionLockMap) Lock(key string) func() {
-	var sm *sync.Mutex
+	var entry *sessionLockEntry
 	WithLock(&m.mu, func() {
 		if key = cmp.Or(key, "default"); m.locks == nil {
-			m.locks = map[string]*sync.Mutex{}
+			m.locks = map[string]*sessionLockEntry{}
 		}
-		if sm = m.locks[key]; sm == nil {
-			sm = &sync.Mutex{}
-			m.locks[key] = sm
+		if entry = m.locks[key]; entry == nil {
+			entry = &sessionLockEntry{}
+			m.locks[key] = entry
 		}
+		entry.refs++
 	})
-	sm.Lock()
-	return sm.Unlock
+	entry.mu.Lock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			entry.mu.Unlock()
+			WithLock(&m.mu, func() {
+				entry.refs--
+				if entry.refs <= 0 && m.locks[key] == entry {
+					delete(m.locks, key)
+				}
+			})
+		})
+	}
+}
+
+func (m *SessionLockMap) Len() int {
+	m.mu.Lock()
+	n := len(m.locks)
+	m.mu.Unlock()
+	return n
 }
 
 func EffectiveBaseURL(baseURL, apiProtocol string) string {

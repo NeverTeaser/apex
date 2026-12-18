@@ -77,11 +77,13 @@ func (s *HubService) CreateTenant(ctx context.Context, req domain.CreateTenantRe
 		return domain.Tenant{}, errUp(err)
 	}
 	_ = actorID
+	s.ensureTenantCredentialPolicy(ctx, t.Slug)
 	s.ensureTenantDefaultGateway(ctx, t.Slug)
 	s.RecordAudit(ctx, t.Slug, "tenant.create", "tenant", t.ID, "ok", map[string]any{"name": t.Name})
 	return t, nil
 }
 func (s *HubService) ensureTenantDefaultGateway(ctx context.Context, atespace string) {
+	s.ensureTenantCredentialPolicy(ctx, atespace)
 	gwName := defaultStr(s.DefaultGatewayName(), "platform-ai-gw")
 	if s.ax == nil || strings.TrimSpace(atespace) == "" {
 		return

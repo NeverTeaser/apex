@@ -3,31 +3,39 @@ package protocol
 import "time"
 
 const (
-	DownlinkUserMsg, DownlinkCancel, DownlinkPing, DownlinkApprovalResp = "user_msg", "cancel", "ping", "approval_resp"
-	EventReady, EventDelta, EventThinking                               = "ready", "delta", "thinking"
-	EventToolCall, EventToolResult, EventArtifact, EventApprovalRequest = "tool_call", "tool_result", "artifact", "approval_req"
-	EventDone, EventError                                               = "done", "error"
+	DownlinkUserMsg, DownlinkCancel, DownlinkPing, DownlinkApprovalResp, DownlinkExecTool = "user_msg", "cancel", "ping", "approval_resp", "exec_tool"
+	EventReady, EventStatus, EventDelta, EventThinking                                    = "ready", "status", "delta", "thinking"
+	EventToolCall, EventToolResult, EventArtifact, EventApprovalRequest                   = "tool_call", "tool_result", "artifact", "approval_req"
+	EventDone, EventError, EventToolExecDone                                              = "done", "error", "tool_exec_done"
 )
 
 type (
 	DownlinkMessage struct {
-		Type           string                `json:"type"`
-		ReqID          string                `json:"req_id,omitempty"`
-		TraceID        string                `json:"trace_id,omitempty"`
-		ProfileID      string                `json:"profile_id,omitempty"`
-		ConfigVersion  int64                 `json:"config_version,omitempty"`
-		TeamID         string                `json:"team_id,omitempty"`
-		CallDepth      int                   `json:"call_depth,omitempty"`
-		SessionID      string                `json:"session_id,omitempty"`
-		Content        string                `json:"content,omitempty"`
-		Model          string                `json:"model,omitempty"`
-		InputArtifacts []string              `json:"input_artifacts,omitempty"`
-		Memories       []BridgeRuntimeMemory `json:"memories,omitempty"`
-		SessionEnv     map[string]string     `json:"session_env,omitempty"`
-		MaxSteps       int                   `json:"max_steps,omitempty"`
-		ApprovalID     string                `json:"approval_id,omitempty"`
-		Approved       *bool                 `json:"approved,omitempty"`
-		Reason         string                `json:"reason,omitempty"`
+		Type                string                   `json:"type"`
+		ReqID               string                   `json:"req_id,omitempty"`
+		TraceID             string                   `json:"trace_id,omitempty"`
+		ProfileID           string                   `json:"profile_id,omitempty"`
+		ConfigVersion       int64                    `json:"config_version,omitempty"`
+		TeamID              string                   `json:"team_id,omitempty"`
+		CallDepth           int                      `json:"call_depth,omitempty"`
+		SessionID           string                   `json:"session_id,omitempty"`
+		Content             string                   `json:"content,omitempty"`
+		Model               string                   `json:"model,omitempty"`
+		InputArtifacts      []string                 `json:"input_artifacts,omitempty"`
+		Memories            []BridgeRuntimeMemory    `json:"memories,omitempty"`
+		SessionEnv          map[string]string        `json:"session_env,omitempty"`
+		SessionSkills       []BridgeRuntimeSkill     `json:"session_skills,omitempty"`
+		SessionMCPServers   []BridgeRuntimeMCPServer `json:"session_mcp_servers,omitempty"`
+		SessionSystemPrompt string                   `json:"session_system_prompt,omitempty"`
+		MaxSteps            int                      `json:"max_steps,omitempty"`
+		ApprovalID          string                   `json:"approval_id,omitempty"`
+		Approved            *bool                    `json:"approved,omitempty"`
+		Reason              string                   `json:"reason,omitempty"`
+		ExecID              string                   `json:"exec_id,omitempty"`
+		LogicalTask         string                   `json:"logical_task,omitempty"`
+		ToolName            string                   `json:"tool_name,omitempty"`
+		ToolArgs            string                   `json:"tool_args,omitempty"`
+		TimeoutSeconds      int                      `json:"timeout_seconds,omitempty"`
 	}
 	BridgeRuntimeMemory struct {
 		ReadKey     string `json:"read_key,omitempty"`
@@ -92,6 +100,7 @@ type (
 		Task       string         `json:"task"`
 		Atespace   string         `json:"atespace,omitempty"`
 		ReqID      string         `json:"req_id,omitempty"`
+		ExecID     string         `json:"exec_id,omitempty"`
 		Type       string         `json:"type"`
 		Content    string         `json:"content,omitempty"`
 		Tool       string         `json:"tool,omitempty"`
@@ -101,6 +110,7 @@ type (
 		SessionID  string         `json:"session_id,omitempty"`
 		Runner     string         `json:"runner,omitempty"`
 		Artifact   *ArtifactInfo  `json:"artifact,omitempty"`
+		Artifacts  []ArtifactInfo `json:"artifacts,omitempty"`
 		Error      string         `json:"error,omitempty"`
 		Meta       map[string]any `json:"meta,omitempty"`
 		Timestamp  time.Time      `json:"timestamp"`

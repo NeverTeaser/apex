@@ -11,15 +11,17 @@ import (
 // --- Task Transcripts & Sessions ---
 
 func (s *Store) ListTaskSessions(ctx context.Context, atespace, taskName string) ([]domain.TaskSessionSummary, error) {
-	return queryAll(ctx, s.db, `WITH t AS (SELECT session_id, COUNT(*) AS msg_count, MAX(created_at) AS last_ts FROM task_transcripts WHERE atespace=$1 AND task_name=$2 GROUP BY session_id), t_last AS (SELECT DISTINCT ON (session_id) session_id, content AS last_msg FROM task_transcripts WHERE atespace=$1 AND task_name=$2 ORDER BY session_id, id DESC), merged AS (SELECT session_id, MAX(ts) AS last_updated FROM (SELECT session_id, updated_at AS ts FROM task_sessions WHERE atespace=$1 AND task_name=$2 UNION ALL SELECT session_id, last_ts FROM t) u GROUP BY session_id) SELECT m.session_id, COALESCE(ts.title,''), COALESCE(ts.end_user_id,''), COALESCE(ts.memory_ids_json,'[]'::jsonb), COALESCE(ts.env_profile_ids_json,'[]'::jsonb), COALESCE(ts.extra_env_json,'{}'::jsonb), COALESCE(ts.max_steps,0), COALESCE(t.msg_count,0), m.last_updated, COALESCE(tl.last_msg,'') FROM merged m LEFT JOIN task_sessions ts ON ts.atespace=$1 AND ts.task_name=$2 AND ts.session_id=m.session_id LEFT JOIN t ON t.session_id=m.session_id LEFT JOIN t_last tl ON tl.session_id=m.session_id ORDER BY m.last_updated DESC`,
+	return queryAll(ctx, s.db, `WITH t AS (SELECT session_id, COUNT(*) AS msg_count, MAX(created_at) AS last_ts FROM task_transcripts WHERE atespace=$1 AND task_name=$2 GROUP BY session_id), t_last AS (SELECT DISTINCT ON (session_id) session_id, content AS last_msg FROM task_transcripts WHERE atespace=$1 AND task_name=$2 ORDER BY session_id, id DESC), merged AS (SELECT session_id, MAX(ts) AS last_updated FROM (SELECT session_id, updated_at AS ts FROM task_sessions WHERE atespace=$1 AND task_name=$2 UNION ALL SELECT session_id, last_ts FROM t) u GROUP BY session_id) SELECT m.session_id, COALESCE(ts.title,''), COALESCE(ts.end_user_id,''), COALESCE(ts.memory_ids_json,'[]'::jsonb), COALESCE(ts.env_profile_ids_json,'[]'::jsonb), COALESCE(ts.extra_env_json,'{}'::jsonb), COALESCE(ts.skill_ids_json,'[]'::jsonb), COALESCE(ts.mcp_bindings_json,'[]'::jsonb), COALESCE(ts.system_prompt,''), COALESCE(ts.model_config_id,''), COALESCE(ts.max_steps,0), COALESCE(t.msg_count,0), m.last_updated, COALESCE(tl.last_msg,'') FROM merged m LEFT JOIN task_sessions ts ON ts.atespace=$1 AND ts.task_name=$2 AND ts.session_id=m.session_id LEFT JOIN t ON t.session_id=m.session_id LEFT JOIN t_last tl ON tl.session_id=m.session_id ORDER BY m.last_updated DESC`,
 		func(sc rowScanner) (domain.TaskSessionSummary, error) {
 			var item domain.TaskSessionSummary
-			var memRaw, envProfRaw, extraEnvRaw []byte
-			err := sc.Scan(&item.SessionID, &item.Title, &item.EndUserID, &memRaw, &envProfRaw, &extraEnvRaw, &item.MaxSteps, &item.MessageCount, &item.LastUpdatedAt, &item.LastMessage)
+			var memRaw, envProfRaw, extraEnvRaw, skillsRaw, mcpsRaw []byte
+			err := sc.Scan(&item.SessionID, &item.Title, &item.EndUserID, &memRaw, &envProfRaw, &extraEnvRaw, &skillsRaw, &mcpsRaw, &item.SystemPrompt, &item.ModelConfigID, &item.MaxSteps, &item.MessageCount, &item.LastUpdatedAt, &item.LastMessage)
 			if err == nil {
 				unmarshalSlice(memRaw, &item.MemoryIDs)
 				unmarshalSlice(envProfRaw, &item.EnvProfileIDs)
 				unmarshalJSON(extraEnvRaw, &item.ExtraEnv)
+				unmarshalSlice(skillsRaw, &item.SkillIDs)
+				unmarshalSlice(mcpsRaw, &item.MCPBindings)
 			}
 			item.LastMessage = truncRunes(item.LastMessage, 80)
 			return item, err

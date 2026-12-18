@@ -111,21 +111,29 @@ type MemoryDreamJob struct {
 	FinishedAt          *time.Time            `json:"finished_at,omitempty"`
 }
 
-// SessionConfig holds per-session configuration for reused-instance sessions (memories, env overrides, step budget).
+// SessionConfig holds per-session configuration for reused-instance sessions (memories, env overrides, tools, step budget).
 type SessionConfig struct {
-	Title         string            `json:"title,omitempty"`
-	MemoryIDs     []string          `json:"memory_ids,omitempty"`
-	EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-	ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-	MaxSteps      int               `json:"max_steps,omitempty"`
+	Title         string                 `json:"title,omitempty"`
+	MemoryIDs     []string               `json:"memory_ids,omitempty"`
+	EnvProfileIDs []string               `json:"env_profile_ids,omitempty"`
+	ExtraEnv      map[string]string      `json:"extra_env,omitempty"`
+	SkillIDs      []string               `json:"skill_ids,omitempty"`
+	MCPBindings   []SmartAgentMCPBinding `json:"mcp_bindings,omitempty"`
+	SystemPrompt  string                 `json:"system_prompt,omitempty"`
+	ModelConfigID string                 `json:"model_config_id,omitempty"`
+	MaxSteps      int                    `json:"max_steps,omitempty"`
 }
 
-// CreateSessionRequest creates a new session on an existing task instance with optional title, memories, and env overrides.
+// CreateSessionRequest creates a new session on an existing task instance with optional title, memories, tools, and env overrides.
 type CreateSessionRequest struct {
-	SessionID     string            `json:"session_id,omitempty"`
-	Title         string            `json:"title,omitempty"`
-	MemoryIDs     []string          `json:"memory_ids,omitempty"`
-	EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-	ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-	MaxSteps      int               `json:"max_steps,omitempty"`
+	SessionID     string                 `json:"session_id,omitempty"`
+	Title         string                 `json:"title,omitempty"`
+	MemoryIDs     []string               `json:"memory_ids,omitempty"`
+	EnvProfileIDs []string               `json:"env_profile_ids,omitempty"`
+	ExtraEnv      map[string]string      `json:"extra_env,omitempty"`
+	SkillIDs      []string               `json:"skill_ids,omitempty"`
+	MCPBindings   []SmartAgentMCPBinding `json:"mcp_bindings,omitempty"`
+	SystemPrompt  string                 `json:"system_prompt,omitempty"`
+	ModelConfigID string                 `json:"model_config_id,omitempty"`
+	MaxSteps      int                    `json:"max_steps,omitempty"`
 }

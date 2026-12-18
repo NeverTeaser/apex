@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"reflect"
@@ -60,8 +61,12 @@ type rpcRegistry struct {
 func newRPCRegistry(s *Server) *rpcRegistry {
 	reg := &rpcRegistry{methods: make(map[string]*rpcMethodMeta)}
 	s.registerRPCMethods(reg)
-	reg.openAPIEnJSON, _ = json.Marshal(reg.buildOpenAPI("en"))
-	reg.openAPIZhJSON, _ = json.Marshal(reg.buildOpenAPI("zh"))
+	brand := "Apex"
+	if s != nil && s.svc != nil {
+		brand = s.svc.BrandName()
+	}
+	reg.openAPIEnJSON, _ = json.Marshal(reg.buildOpenAPI("en", brand))
+	reg.openAPIZhJSON, _ = json.Marshal(reg.buildOpenAPI("zh", brand))
 	reg.catalogJSON, _ = json.Marshal(map[string]any{
 		"version":  "v1",
 		"protocol": "action-json-rpc",
@@ -362,7 +367,7 @@ func (reg *rpcRegistry) mount(mux *http.ServeMux, s *Server) {
 	}
 }
 
-const rpcDocsHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Apex JSON-RPC v1 Docs</title><style>html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}.apex-lang-bar{position:fixed;top:12px;right:16px;z-index:9999;display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:8px;background:rgba(255,255,255,.92);border:1px solid rgba(148,163,184,.35);box-shadow:0 2px 8px rgba(15,23,42,.08);backdrop-filter:blur(8px);font-size:12px}.apex-lang-bar.dark{background:rgba(24,24,27,.92);border-color:rgba(63,63,70,.8)}.apex-lang-btn{border:0;background:transparent;color:#64748b;padding:4px 10px;border-radius:6px;cursor:pointer;font-weight:500;font-size:12px;line-height:1.2}.apex-lang-bar.dark .apex-lang-btn{color:#a1a1aa}.apex-lang-btn.active{background:#2563eb;color:#fff!important}</style></head><body><div id="apex-lang-bar" class="apex-lang-bar" role="group" aria-label="RPC Docs Language"><button id="btn-zh" type="button" class="apex-lang-btn">中文</button><button id="btn-en" type="button" class="apex-lang-btn">English</button></div><div id="app"></div><script src="docs/scalar.js"></script><script>(function(){var p=new URLSearchParams(location.search),tp=p.get('theme'),dk=tp==='dark'||(tp!=='light'&&matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches),rl=(p.get('lang')||(navigator.language||'').toLowerCase()),lg=rl.indexOf('en')===0?'en':'zh',bp=location.pathname.replace(/\/rpc\/v1\/docs\/?$/,''),su=bp+'/rpc/v1/openapi.json?lang='+lg,sv=location.origin+bp,bar=document.getElementById('apex-lang-bar');if(p.get('embed')==='1'||window.self!==window.top){bar.style.display='none';}if(dk)bar.classList.add('dark');document.getElementById(lg==='zh'?'btn-zh':'btn-en').classList.add('active');document.title=lg==='zh'?'Apex Action JSON-RPC v1 文档':'Apex Action JSON-RPC v1 Docs';function sw(n){if(n===lg)return;p.set('lang',n);location.search=p.toString();}document.getElementById('btn-zh').addEventListener('click',function(){sw('zh');});document.getElementById('btn-en').addEventListener('click',function(){sw('en');});Scalar.createApiReference('#app',{url:su,servers:[{url:sv,description:lg==='zh'?'当前 Apex 服务':'Current Apex Server'}],darkMode:dk,withDefaultFonts:false,hideDownloadButton:false,hideModels:false,defaultOpenAllTags:false,authentication:{preferredSecurityScheme:'BearerAPIKey'}});})();</script></body></html>`
+const rpcDocsHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>__BRAND_HTML__ JSON-RPC v1 Docs</title><style>html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}.apex-lang-bar{position:fixed;top:12px;right:16px;z-index:9999;display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:8px;background:rgba(255,255,255,.92);border:1px solid rgba(148,163,184,.35);box-shadow:0 2px 8px rgba(15,23,42,.08);backdrop-filter:blur(8px);font-size:12px}.apex-lang-bar.dark{background:rgba(24,24,27,.92);border-color:rgba(63,63,70,.8)}.apex-lang-btn{border:0;background:transparent;color:#64748b;padding:4px 10px;border-radius:6px;cursor:pointer;font-weight:500;font-size:12px;line-height:1.2}.apex-lang-bar.dark .apex-lang-btn{color:#a1a1aa}.apex-lang-btn.active{background:#2563eb;color:#fff!important}</style></head><body><div id="apex-lang-bar" class="apex-lang-bar" role="group" aria-label="RPC Docs Language"><button id="btn-zh" type="button" class="apex-lang-btn">中文</button><button id="btn-en" type="button" class="apex-lang-btn">English</button></div><div id="app"></div><script src="docs/scalar.js"></script><script>(function(){var b=__BRAND_JSON__,p=new URLSearchParams(location.search),tp=p.get('theme'),dk=tp==='dark'||(tp!=='light'&&matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches),rl=(p.get('lang')||(navigator.language||'').toLowerCase()),lg=rl.indexOf('en')===0?'en':'zh',bp=location.pathname.replace(/\/rpc\/v1\/docs\/?$/,''),su=bp+'/rpc/v1/openapi.json?lang='+lg,sv=location.origin+bp,bar=document.getElementById('apex-lang-bar');if(p.get('embed')==='1'||window.self!==window.top){bar.style.display='none';}if(dk)bar.classList.add('dark');document.getElementById(lg==='zh'?'btn-zh':'btn-en').classList.add('active');document.title=lg==='zh'?(b+' Action JSON-RPC v1 文档'):(b+' Action JSON-RPC v1 Docs');function sw(n){if(n===lg)return;p.set('lang',n);location.search=p.toString();}document.getElementById('btn-zh').addEventListener('click',function(){sw('zh');});document.getElementById('btn-en').addEventListener('click',function(){sw('en');});Scalar.createApiReference('#app',{url:su,servers:[{url:sv,description:lg==='zh'?('当前 '+b+' 服务'):('Current '+b+' Server')}],darkMode:dk,withDefaultFonts:false,hideDownloadButton:false,hideModels:false,defaultOpenAllTags:false,authentication:{preferredSecurityScheme:'BearerAPIKey'}});})();</script></body></html>`
 
 func (s *Server) handleGetRPCDocs(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/docs/") {
@@ -373,7 +378,14 @@ func (s *Server) handleGetRPCDocs(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // relative same-origin redirect to ../docs
 		return
 	}
+	brand := "Apex"
+	if s != nil && s.svc != nil {
+		brand = s.svc.BrandName()
+	}
+	brandJSON, _ := json.Marshal(brand)
+	page := strings.ReplaceAll(rpcDocsHTML, "__BRAND_HTML__", html.EscapeString(brand))
+	page = strings.ReplaceAll(page, "__BRAND_JSON__", string(brandJSON))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, rpcDocsHTML)
+	_, _ = io.WriteString(w, page)
 }

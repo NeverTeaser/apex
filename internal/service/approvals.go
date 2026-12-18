@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/bridge/runtime"
 	"github.com/NeverTeaser/apex/internal/domain"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -153,14 +154,16 @@ func (s *HubService) DecideToolApproval(ctx context.Context, approvalID string, 
 	}
 
 	approved := req.Approved
-	if derr := s.hub.DispatchAsync(ap.Atespace, ap.TaskName, protocol.DownlinkMessage{
-		Type:       protocol.DownlinkApprovalResp,
-		ReqID:      ap.RunID,
-		ApprovalID: ap.ID,
-		Approved:   &approved,
-		Reason:     reason,
-	}); derr != nil {
-		s.warnErr("dispatch approval_resp downlink failed", derr, "approval_id", ap.ID, "task", ap.TaskName)
+	if s.harnessApprovals == nil || !s.harnessApprovals.Resolve(ap.ID, runtime.ApprovalDecision{Approved: approved, Reason: reason}) {
+		if derr := s.hub.DispatchAsync(ap.Atespace, ap.TaskName, protocol.DownlinkMessage{
+			Type:       protocol.DownlinkApprovalResp,
+			ReqID:      ap.RunID,
+			ApprovalID: ap.ID,
+			Approved:   &approved,
+			Reason:     reason,
+		}); derr != nil {
+			s.warnErr("dispatch approval_resp downlink failed", derr, "approval_id", ap.ID, "task", ap.TaskName)
+		}
 	}
 	s.RecordAudit(ctx, ap.Atespace, "tool_approval."+nextStatus, "tool_approval", ap.ID, "ok", map[string]any{"run_id": ap.RunID, "tool": ap.ToolName, "reason": reason})
 

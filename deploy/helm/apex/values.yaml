@@ -19,6 +19,8 @@ rbac:
   create: true
   secretsNamespace: "default"
   manageCoreDNS: true
+  manageCredentialPolicy: true
+  credentialPolicyNamespace: "ate-system"
   clusterReader: true
 
 service:
@@ -94,8 +96,13 @@ config:
   minioAccessKey: "apexadmin"
   adminUsername: "admin"
   autoSuspendIdleSeconds: 1800
-  # Multi-replica HA mode: "local" (single replica) or "postgres" (PG LISTEN/NOTIFY bus)
+  # Multi-replica HA mode: "local", "postgres", or "redis"
   haMode: "local"
+  databaseMaxOpenConns: 32
+  redisUrl: ""
+  directMaxConcurrentRuns: 2500
+  lazySandboxIdleSeconds: 300
+  lazySandboxWarmPoolSize: 0
   # Automated TTL retention pruning in days (0 = disabled)
   dataRetentionDays: 0
   # Default per-tenant RPM rate limit (0 = unlimited)

@@ -154,15 +154,23 @@ function RunNodeCard({ node, depth, focusRunID, onCopy, onOpenAgent }: {
             {node.deliveries?.length ? (
               <div className="space-y-1.5">
                 <div className="text-[11px] font-medium text-slate-500">{t('回调投递记录', 'Webhook Deliveries')}</div>
-                {node.deliveries.map((d) => (
+                {node.deliveries.map((d) => {
+                  const actionLabel = d.event === 'run.completed' ? t('执行成功', 'Run Completed')
+                    : d.event === 'run.failed' ? t('执行失败', 'Run Failed')
+                    : d.event === 'run.canceled' ? t('任务取消', 'Run Canceled')
+                    : d.event === 'approval.requested' ? t('人工审批请求', 'Approval Requested')
+                    : d.event === 'webhook.ping' ? t('连通性测试', 'Test Ping')
+                    : d.event;
+                  return (
                   <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950/60">
                     <div className="flex min-w-0 items-center gap-1.5">
                       {d.status === 'succeeded' ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> : <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />}
-                      <span className="font-mono">{d.event}</span><span className="truncate text-slate-500">{d.url}</span>
+                      <span className="shrink-0 font-medium text-slate-700 dark:text-zinc-200" title={d.event}>{actionLabel}</span><span className="truncate text-slate-500">{d.url}</span>
                     </div>
-                    <div className="flex items-center gap-2 font-mono text-slate-500"><span>HTTP {d.http_status || '-'}</span><span>{d.attempts === 1 ? t('{n} 次', '{n} attempt', { n: d.attempts }) : t('{n} 次', '{n} attempts', { n: d.attempts })}</span><span>{formatDuration(d.duration_ms)}</span></div>
+                    <div className="flex items-center gap-2 font-mono text-slate-500"><span>{formatTime(d.created_at, lang)}</span><span>HTTP {d.http_status || '-'}</span><span>{d.attempts === 1 ? t('{n} 次', '{n} attempt', { n: d.attempts }) : t('{n} 次', '{n} attempts', { n: d.attempts })}</span><span>{formatDuration(d.duration_ms)}</span></div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ) : null}
           </div>

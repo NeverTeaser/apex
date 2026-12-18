@@ -86,3 +86,28 @@ func TestSyncCoreDNSIPAliasesCreateMergeAndLegacyCleanup(t *testing.T) {
 	hosts := d[coreDNSHostsKey].(string)
 	chk(t, d["other.server"] == "keep-me" && d["old-egress.server"] == nil && strings.Contains(hosts, "10.1.2.3 ip-10-1-2-3.egress.apex.local") && strings.Contains(hosts, "10.1.2.4 ip-10-1-2-4.egress.apex.local") && strings.Contains(hosts, "10.9.9.9 legacy.egress.apex.local"), "merged cm: %+v", d)
 }
+
+func TestSyncCoreDNSStandardK8sCorefileTemplate(t *testing.T) {
+	c, mu, objs := mockK8s(t, "sa-tok")
+	ctx := context.Background()
+	mu.Lock()
+	objs["kube-system/configmaps/coredns"] = map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata":   map[string]any{"name": "coredns", "namespace": "kube-system"},
+		"data": map[string]any{
+			"Corefile": ".:53 {\n    errors\n    reload\n}\n",
+		},
+	}
+	mu.Unlock()
+
+	chk(t, c.SyncCoreDNSIPAliases(ctx, "egress.apex.local", map[string]string{"10.195.136.60": "ip-10-195-136-60.egress.apex.local"}) == nil, "standard coredns sync failed")
+	cf := objs["kube-system/configmaps/coredns"]["data"].(map[string]any)["Corefile"].(string)
+	chk(t, strings.Contains(cf, "egress.apex.local:53") && strings.Contains(cf, `match ^ip-([0-9]+)-([0-9]+)-([0-9]+)-([0-9]+)\.egress\.apex\.local\.$`) && strings.Contains(cf, `{{ index .Match 1 }}.{{ index .Match 2 }}.{{ index .Match 3 }}.{{ index .Match 4 }}`) && strings.Contains(cf, ".:53"), "unexpected Corefile: %s", cf)
+	chk(t, objs["kube-system/configmaps/coredns-custom"] == nil, "should not write coredns-custom on standard K8s CoreDNS")
+
+	// Second call must be idempotent without duplicating the block.
+	chk(t, c.EnsureCoreDNSEgressZone(ctx, "egress.apex.local") == nil, "idempotent ensure failed")
+	cf2 := objs["kube-system/configmaps/coredns"]["data"].(map[string]any)["Corefile"].(string)
+	chk(t, strings.Count(cf2, "egress.apex.local:53") == 1, "expected single server block, got: %s", cf2)
+}

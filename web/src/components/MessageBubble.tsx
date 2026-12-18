@@ -3,7 +3,7 @@ import { Download, Eye, FileText } from 'lucide-react';
 import { MarkdownView } from './MarkdownView';
 import { Badge, Btn, type Tone } from './ui';
 import { artifactDownloadURL } from '../lib/api';
-import { formatBytes } from '../lib/format';
+import { formatBytes, runnerDisplayName } from '../lib/format';
 import { useI18n, type TranslateFn } from '../lib/i18n';
 import type { TranscriptMessage, TranscriptStep } from '../types/api';
 
@@ -39,7 +39,7 @@ function stepMeta(st: TranscriptStep, t: TranslateFn): { tone: Tone; tag: string
 export const MessageBubble = memo(function MessageBubble({
   message: m, isStreamingLast, progressLabel, elapsedSec, onCopy, onPreviewArtifact,
 }: MessageBubbleProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   if (m.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -53,16 +53,16 @@ export const MessageBubble = memo(function MessageBubble({
     <div className="space-y-1.5">
       <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
         <span className="grid h-5 w-5 place-items-center rounded bg-slate-900 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-950">AI</span>
-        <span className="font-medium">{m.runner || 'Agent'}</span>
+        <span className="font-medium">{runnerDisplayName(m.runner, lang)}</span>
       </div>
-      <div className="ml-7 space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="ml-7 min-w-0 space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         {(m.steps ?? []).map((st, sIdx) => {
           const { tone, tag, title, right, raw } = stepMeta(st, t);
           const body = raw.length > 24000 ? `${raw.slice(0, 24000)}\n\n${t('...（已截断，仅显示前 24,000 字符）', '...(truncated, showing first 24,000 characters)')}` : raw;
           return (
             <details key={sIdx} className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs select-none hover:bg-slate-100 dark:hover:bg-zinc-900">
-                <span className="flex items-center gap-2 truncate">
+                <span className="flex min-w-0 items-center gap-2 truncate">
                   <Badge tone={tone}>{tag}</Badge>
                   <span className="truncate font-medium text-slate-700 dark:text-zinc-200">{title}</span>
                 </span>
@@ -98,9 +98,10 @@ export const MessageBubble = memo(function MessageBubble({
         ))}
 
         {isStreamingLast && progressLabel && (
-          <Badge tone="blue" className="gap-2 px-3 py-1 text-xs tabular-nums">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-            <span>{progressLabel}{elapsedSec && ` · ${elapsedSec}s`}</span>
+          <Badge tone="blue" title={progressLabel} className="max-w-full gap-2 overflow-hidden px-3 py-1 text-xs tabular-nums">
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+            <span className="min-w-0 truncate">{progressLabel}</span>
+            {elapsedSec && <span className="shrink-0">· {elapsedSec}s</span>}
           </Badge>
         )}
       </div>

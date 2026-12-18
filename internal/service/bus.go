@@ -69,6 +69,11 @@ type ClusterBusReporter interface {
 	Status() ClusterBusStatus
 }
 
+// ClusterBusPayloadLimit is optionally implemented by ClusterBus backends that allow payloads larger than PG NOTIFY's 8KB limit (e.g. Redis).
+type ClusterBusPayloadLimit interface {
+	MaxPayloadBytes() int
+}
+
 // ClusterBusReconnectHook is optionally implemented to re-sync bridge presence on reconnect.
 type ClusterBusReconnectHook interface {
 	SetOnConnected(fn func())
@@ -209,8 +214,12 @@ func (h *SessionHub) publishDownlinkViaBus(atespace, task string, msg protocol.D
 		Task:     task,
 		Downlink: &msg,
 	}
-	if raw, err := json.Marshal(env); err == nil && len(raw) > 7500 {
-		return fmt.Errorf("cross-replica downlink payload exceeds PG NOTIFY limit (%d bytes)", len(raw))
+	maxBytes := 7500
+	if lim, ok := bus.(ClusterBusPayloadLimit); ok && lim.MaxPayloadBytes() > 0 {
+		maxBytes = lim.MaxPayloadBytes()
+	}
+	if raw, err := json.Marshal(env); err == nil && len(raw) > maxBytes {
+		return fmt.Errorf("cross-replica downlink payload exceeds bus limit (%d > %d bytes)", len(raw), maxBytes)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -222,12 +231,13 @@ func (h *SessionHub) publishDownlinkViaBus(atespace, task string, msg protocol.D
 func (h *SessionHub) EmitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time) {
 	h.publishEventLocal(ev)
 	var rec *domain.RunEventRecord
-	if ev.ReqID != "" {
+	if ev.ReqID != "" && ev.Type != protocol.EventToolExecDone {
 		r := domain.RunEventRecord{Seq: seq, RunID: ev.ReqID, EventType: ev.Type, Event: ev, CreatedAt: ts}
 		rec = &r
 		h.publishRunRecordLocal(r)
 	}
-	if h.clusterBus() == nil {
+	bus := h.clusterBus()
+	if bus == nil {
 		return
 	}
 	env := ClusterEnvelope{
@@ -237,7 +247,11 @@ func (h *SessionHub) EmitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time
 		Timestamp: ts,
 		Event:     &ev,
 	}
-	if raw, err := json.Marshal(env); err == nil && len(raw) > haMaxInlinePayloadBytes && rec != nil && seq > 0 {
+	inlineCap := haMaxInlinePayloadBytes
+	if lim, ok := bus.(ClusterBusPayloadLimit); ok && lim.MaxPayloadBytes() > 0 {
+		inlineCap = lim.MaxPayloadBytes()
+	}
+	if raw, err := json.Marshal(env); err == nil && len(raw) > inlineCap && rec != nil && seq > 0 {
 		// Exceeds safe PG NOTIFY threshold; broadcast lightweight pointer so peer replicas reload from PG.
 		env = ClusterEnvelope{
 			Kind:      haKindRunEventRef,
@@ -293,7 +307,7 @@ func (h *SessionHub) handleClusterEnvelope(env ClusterEnvelope) {
 		}
 		ev := *env.Event
 		h.publishEventLocal(ev)
-		if ev.ReqID != "" {
+		if ev.ReqID != "" && ev.Type != protocol.EventToolExecDone {
 			h.publishRunRecordLocal(domain.RunEventRecord{
 				Seq:       env.Seq,
 				RunID:     ev.ReqID,

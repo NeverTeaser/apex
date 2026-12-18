@@ -166,19 +166,20 @@ func (s *HubService) UpsertMCPServer(ctx context.Context, req domain.UpsertMCPSe
 			return domain.MCPServer{}, err
 		}
 		prev := ptrOr(existing, domain.MCPServer{})
+		ownerID, ownerUsername := preserveOwner(ctx, prev.OwnerID, prev.OwnerUsername)
+		isShared, tenantID := resolveAdminShare(ctx, existing == nil, req.IsShared, prev.IsShared, prev.TenantID, ns, s.cfg.DefaultAtespace)
 		authHeaderName, authHeaderPrefix := resolveAuthHeader(req.AuthHeaderMode, req.AuthHeaderName, req.AuthHeaderPrefix, false)
 		gwName, secretName := defaultStr(req.GatewayName, s.DefaultGatewayName()), prev.SecretName
 		if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" && isHTTP {
 			secretName = defaultStr(secretName, "mcp-"+sanitizeSlug(ns, 12)+"-"+sanitizeSlug(slug, 24)+"-creds")
-			if err := s.putSecret(ctx, secretName, "api-key", apiKey); err != nil {
+			if err := s.putScopedSecret(ctx, pick(isShared, "shared", defaultStr(tenantID, ns)), secretName, "api-key", apiKey); err != nil {
 				return domain.MCPServer{}, err
 			}
+			s.ensureTenantCredentialPolicy(ctx, ns)
 		}
 		if isHTTP && gwName != "" && s.ax != nil {
 			s.warnErr("upsert gateway egress rule for mcp server failed", s.upsertGatewayEgressForEndpoint(ctx, ns, gwName, endpoint, authHeaderName, authHeaderPrefix, secretName, "api-key"), "mcp", slug, "endpoint", endpoint)
 		}
-		ownerID, ownerUsername := preserveOwner(ctx, prev.OwnerID, prev.OwnerUsername)
-		isShared, tenantID := resolveAdminShare(ctx, existing == nil, req.IsShared, prev.IsShared, prev.TenantID, ns, s.cfg.DefaultAtespace)
 		return saveAndReload(ctx, id, domain.MCPServer{ID: id, TenantID: tenantID, Slug: slug, Name: name, Description: strings.TrimSpace(req.Description), Transport: transport, Endpoint: endpoint, Command: command, Args: trimNonEmptyStrings(req.Args), Env: req.Env, Headers: req.Headers, SecretName: secretName, HasSecret: secretName != "", AuthHeaderName: authHeaderName, AuthHeaderPrefix: authHeaderPrefix, GatewayName: gwName, CachedTools: prev.CachedTools, DefaultAllowedTools: dedupeTrimStrings(req.DefaultAllowedTools), SourceType: strings.ToLower(defaultStr(req.SourceType, "local")), ExternalID: strings.TrimSpace(req.ExternalID), SourceURL: strings.TrimSpace(req.SourceURL), Version: defaultStr(req.Version, "1.0.0"), IsShared: isShared, Enabled: ptrOr(req.Enabled, existing == nil || prev.Enabled), OwnerID: ownerID, OwnerUsername: ownerUsername}, s.meta.UpsertMCPServer, s.meta.GetMCPServer, nil)
 	})
 }

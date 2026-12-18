@@ -146,6 +146,8 @@ type MemMeta struct {
 	DreamJobs        map[string]domain.MemoryDreamJob
 	SessionConfigs   map[string]domain.SessionConfig
 	Agents           map[string]domain.SmartAgent
+	HarnessAgents    map[string]domain.HarnessAgent
+	SessionSandboxes map[string]domain.SessionSandboxLease
 	Artifacts        map[string]protocol.ArtifactInfo
 	Quotas           map[string]domain.TenantQuota
 	AuditLogs        []domain.AuditLog
@@ -170,15 +172,17 @@ func NewMemMeta() *MemMeta {
 		Members: map[string]domain.TenantMember{}, Webhooks: map[string]domain.Webhook{}, Skills: map[string]domain.Skill{},
 		MCPs: map[string]domain.MCPServer{}, EnvProfiles: map[string]domain.EnvProfile{}, Memories: map[string]domain.Memory{},
 		MemoryVersions: map[string][]domain.MemoryVersion{}, DreamJobs: map[string]domain.MemoryDreamJob{}, SessionConfigs: map[string]domain.SessionConfig{},
-		Agents:    map[string]domain.SmartAgent{},
-		Artifacts: map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
+		Agents:           map[string]domain.SmartAgent{},
+		HarnessAgents:    map[string]domain.HarnessAgent{},
+		SessionSandboxes: map[string]domain.SessionSandboxLease{},
+		Artifacts:        map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
 		Outbox: map[string]domain.WebhookOutboxItem{}, Approvals: map[string]domain.ToolApproval{},
 		AgentVersions: map[string][]domain.SmartAgentVersion{}, ApprovalPolicies: map[string][]string{}, Starts: map[string]int64{},
 	}
 }
 
 func (m *MemMeta) Ping(cx) error                             { return nil }
-func (m *MemMeta) CurrentMigrationVersion(cx) (int64, error) { return 24, nil }
+func (m *MemMeta) CurrentMigrationVersion(cx) (int64, error) { return 27, nil }
 func (m *MemMeta) GetRunStats(cx, string, string, string, string, *time.Time) (domain.RunStats, error) {
 	return m.Stats, nil
 }

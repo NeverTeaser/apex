@@ -91,3 +91,38 @@ func TestSystemResourceStatusAndSuspendIdle(t *testing.T) {
 		t.Fatalf("unexpected freed totals: cpu=%d mem=%d", res.FreedCPUMillicores, res.FreedMemoryBytes)
 	}
 }
+
+func TestSystemResourceStatusFallbackToNodeAllocatableForUnboundedWorkers(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	meta := testutil.NewMemMeta()
+	hub := NewSessionHub()
+	k8sFake := fakeClusterSecrets{
+		snap: domain.ClusterResourceSnapshot{
+			Available: true,
+			Nodes: []domain.ClusterNodeInfo{
+				{Name: "node-a", Ready: true, CPUCapacityMillicores: 16000, CPUAllocatableMillis: 16000, MemoryCapacityBytes: 40 << 30, MemoryAllocatableBytes: 38 << 30},
+			},
+			Workers: []domain.WorkerPoolPodInfo{
+				{Name: "ax-workers-1", Namespace: "ate-workers", Pool: "ax-workers", NodeName: "node-a", Phase: "Running", Ready: true},
+				{Name: "ax-workers-2", Namespace: "ate-workers", Pool: "ax-workers", NodeName: "node-a", Phase: "Running", Ready: true},
+			},
+		},
+	}
+
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, axFake, k8sFake, nil, hub, nil, "").WithMetadataStore(meta)
+	adminCtx := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{User: domain.User{ID: "u1", Username: "admin", Role: "admin"}})
+	st, err := svc.GetSystemResourceStatus(adminCtx, true)
+	if err != nil {
+		t.Fatalf("GetSystemResourceStatus err: %v", err)
+	}
+	// Multiple unbounded workers on the same node must not double-count node capacity.
+	if st.Pool.CapacityCPUMillicores != 16000 || st.Pool.CapacityMemoryBytes != 38<<30 {
+		t.Fatalf("expected node allocatable fallback 16000m / 38GiB, got cpu=%d mem=%d", st.Pool.CapacityCPUMillicores, st.Pool.CapacityMemoryBytes)
+	}
+	if st.Pool.MaxSingleWorkerCPUMillicores != 16000 {
+		t.Fatalf("expected max single worker cpu=16000, got %d", st.Pool.MaxSingleWorkerCPUMillicores)
+	}
+	if len(st.Workers) != 2 || st.Workers[0].CPULimitMillicores != 16000 || st.Workers[0].MemoryLimitBytes != 38<<30 {
+		t.Fatalf("expected worker effective capacity populated, got %+v", st.Workers)
+	}
+}

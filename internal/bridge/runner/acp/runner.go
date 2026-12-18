@@ -278,10 +278,9 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		p.turnMu.Unlock()
 		turn.flushStream()
 	}()
-	if ws := runtime.EffectiveWebSearch(r.cfg, prof); ws {
-		if cleanup := proxy.AttachDefaultObserver(r.cfg.Model.EffectiveBaseURLForWebSearch(ws), reqID, sid, r.Name(), turn.flushAndEmit); cleanup != nil {
-			defer cleanup()
-		}
+	ws := runtime.EffectiveWebSearch(r.cfg, prof)
+	if cleanup := proxy.AttachDefaultObserver(r.cfg.Model.EffectiveBaseURLForWebSearch(ws), reqID, sid, r.Name(), turn.flushAndEmit); cleanup != nil {
+		defer cleanup()
 	}
 
 	// Send `session/cancel` automatically if caller cancels the turn mid-flight.

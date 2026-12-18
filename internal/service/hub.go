@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -201,6 +202,80 @@ func (h *SessionHub) sendToBridge(atespace, task string, msg protocol.DownlinkMe
 		return fmt.Errorf("sandbox downlink queue full for %s", key)
 	}
 }
+
+// RegisterLocalRequest binds an in-process request channel (used by the stateless harness engine)
+// without requiring a remote sandbox bridge tunnel.
+func (h *SessionHub) RegisterLocalRequest(reqID string) (chan protocol.BridgeEvent, func()) {
+	evCh := make(chan protocol.BridgeEvent, 128)
+	h.mu.Lock()
+	h.requests[reqID] = evCh
+	h.mu.Unlock()
+	var once sync.Once
+	return evCh, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.requests, reqID)
+			h.mu.Unlock()
+		})
+	}
+}
+
+// OpenToolExec dispatches a single DownlinkExecTool message to a tool-exec sandbox bridge
+// and registers a dedicated response channel keyed by msg.ExecID (isolated from parent ReqID).
+func (h *SessionHub) OpenToolExec(atespace, sandboxTask string, msg protocol.DownlinkMessage) (chan protocol.BridgeEvent, func(), error) {
+	execID := strings.TrimSpace(msg.ExecID)
+	if execID == "" {
+		return nil, nil, fmt.Errorf("exec_id is required")
+	}
+	evCh := make(chan protocol.BridgeEvent, 4)
+	var cleanup func()
+	err := h.sendToBridge(atespace, sandboxTask, msg, func(key string, sess *BridgeSession) func() {
+		h.requests[execID] = evCh
+		sess.ActiveReqs++
+		h.activeRuns[key]++
+		var once sync.Once
+		cleanup = func() {
+			once.Do(func() {
+				h.mu.Lock()
+				delete(h.requests, execID)
+				sess.ActiveReqs = max(0, sess.ActiveReqs-1)
+				h.decActiveRunLocked(key)
+				sess.touchNow()
+				h.mu.Unlock()
+			})
+		}
+		return cleanup
+	})
+	if err == nil {
+		return evCh, cleanup, nil
+	}
+	key := sessionKey(atespace, sandboxTask)
+	h.mu.Lock()
+	hasBus := h.bus != nil
+	rb, hasRemote := h.remoteBridges[key]
+	if hasBus && hasRemote && time.Since(rb.LastSeen) <= haRemoteBridgeTTL {
+		h.requests[execID] = evCh
+		h.activeRuns[key]++
+		var once sync.Once
+		cleanup = func() {
+			once.Do(func() {
+				h.mu.Lock()
+				delete(h.requests, execID)
+				h.decActiveRunLocked(key)
+				h.mu.Unlock()
+			})
+		}
+		h.mu.Unlock()
+		if perr := h.publishDownlinkViaBus(atespace, sandboxTask, msg); perr != nil {
+			cleanup()
+			return nil, nil, perr
+		}
+		return evCh, cleanup, nil
+	}
+	h.mu.Unlock()
+	return nil, nil, err
+}
+
 func (h *SessionHub) OpenRequest(atespace, task string, msg protocol.DownlinkMessage) (chan protocol.BridgeEvent, func(), error) {
 	evCh := make(chan protocol.BridgeEvent, 128)
 	var cleanup func()

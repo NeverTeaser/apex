@@ -40,6 +40,11 @@ type Config struct {
 	MinIOAccessKey          string        `mapstructure:"minio_access_key"`
 	MinIOSecretKey          string        `mapstructure:"minio_secret_key"`
 	PostgresDSN             string        `mapstructure:"database_url"`
+	DatabaseMaxOpenConns    int           `mapstructure:"database_max_open_conns"`
+	RedisURL                string        `mapstructure:"redis_url"`
+	DirectMaxConcurrentRuns int           `mapstructure:"direct_max_concurrent_runs"`
+	LazySandboxIdleSeconds  int           `mapstructure:"lazy_sandbox_idle_seconds"`
+	LazySandboxWarmPoolSize int           `mapstructure:"lazy_sandbox_warm_pool_size"`
 	NewAPIBaseURL           string        `mapstructure:"new_api_base_url"`
 	AutoSuspendIdleSeconds  int           `mapstructure:"auto_suspend_idle_seconds"`
 	AutoSuspendIdle         time.Duration `mapstructure:"auto_suspend_idle"`
@@ -65,7 +70,9 @@ var cfgDefaults = map[string]any{
 	"default_ai_secret": "platform-ai-creds", "default_ai_base_url": "https://api.openai.com/v1", "default_ai_model": "gpt-4o-mini",
 	"extra_default_egress_hosts": []string(nil), "egress_alias_domain": "egress.apex.local",
 	"minio_endpoint": "http://ax-minio.ax-system.svc.cluster.local:9000", "minio_bucket": "ax-artifacts",
-	"minio_access_key": "apexadmin", "minio_secret_key": "", "database_url": "", "new_api_base_url": "https://api.openai.com",
+	"minio_access_key": "apexadmin", "minio_secret_key": "", "database_url": "", "database_max_open_conns": 32,
+	"redis_url": "", "direct_max_concurrent_runs": 2500, "lazy_sandbox_idle_seconds": 300, "lazy_sandbox_warm_pool_size": 0,
+	"new_api_base_url":          "https://api.openai.com",
 	"auto_suspend_idle_seconds": 0, "auto_suspend_idle": time.Duration(0), "data_retention_days": 0, "default_tenant_rpm": 0,
 	"metrics_enabled": true, "metrics_token": "", "otel_exporter_otlp_endpoint": "", "otel_service_name": "apex-hub", "otel_exporter_otlp_headers": "",
 	"ha_mode":        "local",
@@ -139,8 +146,12 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.PostgresDSN) == "" {
 			return fmt.Errorf("HA_MODE=postgres requires DATABASE_URL")
 		}
+	case "redis":
+		if strings.TrimSpace(c.RedisURL) == "" {
+			return fmt.Errorf("HA_MODE=redis requires REDIS_URL")
+		}
 	default:
-		return fmt.Errorf("invalid HA_MODE %q (allowed: local, postgres)", c.HAMode)
+		return fmt.Errorf("invalid HA_MODE %q (allowed: local, postgres, redis)", c.HAMode)
 	}
 	return nil
 }

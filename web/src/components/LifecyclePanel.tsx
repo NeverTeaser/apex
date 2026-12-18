@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { hubAPI } from '../lib/api';
-import { formatTime } from '../lib/format';
+import { formatTime, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { LifecycleReport } from '../types/api';
 import { formatDuration, sourceMeta } from './TraceDrawer';
@@ -114,7 +114,7 @@ export function LifecyclePanel({ task, range, refresh, detailed, onDetails, onOp
                       <td className="px-4 py-3">{e.caller_name || '—'}</td>
                       <td className="px-4 py-3">{e.status === 'failed' ? <span className="text-red-500">{t('失败 · {reason}', 'Failed · {reason}', { reason: failures[e.failure || ''] || t('启动异常', 'Startup error') })}</span> : e.status === 'pending' ? <span className="text-blue-500">{t('启动中', 'Starting')}</span> : <span className="text-emerald-600 dark:text-emerald-400">{start ? t('已就绪', 'Ready') : t('已创建', 'Created')}</span>}</td>
                       <td className="px-4 py-3 font-mono">{start ? formatDuration(e.duration_ms) : '—'}</td>
-                      <td className="px-4 py-3 font-mono">{start ? e.runner || '—' : e.retired ? t('{id}（已删除）', '{id} (deleted)', { id: e.session_id || '' }) : <button type="button" className={`${LINK} block max-w-60 truncate`} title={e.session_id} onClick={() => onOpenSessions(e.task_name, e.session_id)}>{e.session_id}</button>}</td>
+                      <td className="px-4 py-3 font-mono">{start ? (e.runner ? runnerDisplayName(e.runner, lang) : '—') : e.retired ? t('{id}（已删除）', '{id} (deleted)', { id: e.session_id || '' }) : <button type="button" className={`${LINK} block max-w-60 truncate`} title={e.session_id} onClick={() => onOpenSessions(e.task_name, e.session_id)}>{e.session_id}</button>}</td>
                     </tr>
                   );
                 })}

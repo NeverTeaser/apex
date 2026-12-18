@@ -77,7 +77,8 @@ export interface SuspendIdleResult {
 export interface AXTask {
   metadata: { name: string; atespace?: string; createTime?: string; labels?: Record<string, string> };
   spec?: { workspace?: { name: string; path?: string }; gateway?: { name: string }; env?: TaskEnvVar[]; goal?: { text?: string } };
-  status?: { state?: string; actor?: string }; bridge?: { online: boolean; runner?: string; last_active?: string };
+  status?: { state?: string; actor?: string; sandbox_state?: string }; bridge?: { online: boolean; runner?: string; last_active?: string };
+  execution_mode?: string; sandbox_state?: string;
   artifact_count?: number; owner_id?: string; owner_username?: string;
 }
 export interface AXGateway {
@@ -105,7 +106,9 @@ export interface TranscriptMessage {
 }
 export interface TaskSessionSummary {
   session_id: string; title?: string; end_user_id?: string; memory_ids?: string[]; env_profile_ids?: string[];
-  extra_env?: Record<string, string>; max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
+  extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; model_config_id?: string;
+  max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
 }
 export interface BridgeSSEEvent {
   task?: string; req_id?: string; run_id?: string; type?: string; content?: string; tool?: string;
@@ -206,7 +209,8 @@ export interface GlobalSessionSummary {
   last_duration_ms: number; total_duration_ms: number; avg_duration_ms: number; avg_first_token_ms: number; running: boolean;
   latest_start?: StartTiming; latest_wake?: StartTiming; agent_session_id?: string; atespace: string; task_name: string;
   smart_agent_id?: string; smart_agent_name?: string; session_id: string; title?: string; memory_ids?: string[];
-  env_profile_ids?: string[]; extra_env?: Record<string, string>; max_steps?: number;
+  env_profile_ids?: string[]; extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; model_config_id?: string; max_steps?: number;
   message_count: number; run_count: number; sources?: string[];
   last_prompt?: string; last_message?: string; total_tokens: number; estimated_cost: number; cost_currency?: string; last_updated_at: string;
 }
@@ -260,7 +264,8 @@ export interface MemoryDreamJob extends OwnedMeta {
 }
 export interface SessionConfig {
   title?: string; memory_ids?: string[]; env_profile_ids?: string[];
-  extra_env?: Record<string, string>; max_steps?: number;
+  extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; model_config_id?: string; max_steps?: number;
 }
 export type ToolPermissionAction = 'allow' | 'ask' | 'deny';
 

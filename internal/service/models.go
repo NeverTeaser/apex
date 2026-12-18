@@ -136,9 +136,10 @@ func (s *HubService) UpsertModelConfig(ctx context.Context, req domain.UpsertMod
 			return domain.ModelConfig{}, err
 		}
 		gwName, secretName := defaultStr(req.GatewayName, s.DefaultGatewayName()), strings.TrimSpace(req.SecretName)
+		secretScope := pick(isShared, "shared", defaultStr(tenantID, atespace))
 		if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" {
 			secretName = defaultStr(secretName, pick(tenantID != "", "model-"+sanitizeSlug(tenantID, 14)+"-"+sanitizeSlug(id, 24)+"-creds", "model-"+sanitizeSlug(id, 36)+"-creds"))
-			if err := s.putSecret(ctx, secretName, "api-key", apiKey); err != nil {
+			if err := s.putScopedSecret(ctx, secretScope, secretName, "api-key", apiKey); err != nil {
 				return domain.ModelConfig{}, err
 			} else if host := normalizeHostname(baseURL); host == "" {
 				return domain.ModelConfig{}, errInvalid("无法从 base_url %q 解析域名", baseURL)
@@ -147,7 +148,11 @@ func (s *HubService) UpsertModelConfig(ctx context.Context, req domain.UpsertMod
 			}
 		} else {
 			secretName = defaultStr(secretName, defaultStr(prev.SecretName, s.cfg.DefaultSecret))
+			if secretName != "" {
+				s.ensureSecretScopeLabel(ctx, secretName, pick(secretName == s.cfg.DefaultSecret || isShared, "shared", secretScope))
+			}
 		}
+		s.ensureTenantCredentialPolicy(ctx, atespace)
 		now := time.Now().UTC()
 		m := domain.ModelConfig{ID: id, Name: defaultStr(req.Name, modelID), APIProtocol: proto, BaseURL: baseURL, ModelID: modelID, GatewayName: gwName, SecretName: secretName, HeaderName: headerName, HeaderPrefix: headerPrefix, ContextWindow: pick(req.ContextWindow > 0, req.ContextWindow, pick(proto == ProtocolAnthropicMessages, 200000, 131072)), MaxTokens: pick(req.MaxTokens > 0, req.MaxTokens, 16384), Reasoning: ptrOr(req.Reasoning, true), WebSearch: ptrOr(req.WebSearch, prev.WebSearch), InputPricePer1M: inputPrice, OutputPricePer1M: outputPrice, PriceCurrency: priceCurrency, IsDefault: req.IsDefault, OwnerID: ownerID, OwnerUsername: ownerUsername, TenantID: tenantID, IsShared: isShared, CreatedAt: now, UpdatedAt: now}
 		if err := s.meta.UpsertModelConfig(ctx, m); err != nil {

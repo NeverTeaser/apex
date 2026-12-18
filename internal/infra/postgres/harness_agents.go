@@ -1,0 +1,149 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/NeverTeaser/apex/internal/domain"
+)
+
+const harnessAgentCols = `id, atespace, name, description, model_config_id, model, system_prompt, gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled, collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, mcp_bindings_json, approval_tools_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at, max_steps, context_max_turns, config_version, owner_id, owner_username, created_at, updated_at`
+
+func scanHarnessAgent(sc rowScanner) (domain.HarnessAgent, error) {
+	var a domain.HarnessAgent
+	var collabRaw, toolsRaw, skillsRaw, mcpsRaw, apprRaw, envRaw []byte
+	var lastUsed sql.NullTime
+	err := sc.Scan(
+		&a.ID, &a.Atespace, &a.Name, &a.Description, &a.ModelConfigID, &a.Model, &a.SystemPrompt,
+		&a.GatewayName, &a.WorkspaceName, &a.CPU, &a.Memory, &a.Image, &a.WebSearch, &a.CollabEnabled,
+		&collabRaw, &a.ToolMode, &toolsRaw, &skillsRaw, &mcpsRaw, &apprRaw, &envRaw,
+		&a.SandboxTaskName, &a.SandboxState, &lastUsed, &a.MaxSteps, &a.ContextMaxTurns, &a.ConfigVersion,
+		&a.OwnerID, &a.OwnerUsername, &a.CreatedAt, &a.UpdatedAt,
+	)
+	if err == nil {
+		unmarshalSlice(collabRaw, &a.CollabTargets)
+		unmarshalSlice(toolsRaw, &a.EnabledTools)
+		unmarshalSlice(skillsRaw, &a.SkillIDs)
+		unmarshalSlice(mcpsRaw, &a.MCPBindings)
+		unmarshalSlice(apprRaw, &a.ApprovalTools)
+		unmarshalJSON(envRaw, &a.Env)
+		if lastUsed.Valid {
+			t := lastUsed.Time.UTC()
+			a.SandboxLastUsedAt = &t
+		}
+	}
+	return a, err
+}
+
+func (s *Store) ListHarnessAgents(ctx context.Context, atespace string) ([]domain.HarnessAgent, error) {
+	return queryAll(ctx, s.db, `SELECT `+harnessAgentCols+` FROM harness_agents WHERE ($1='' OR atespace=$1) ORDER BY updated_at DESC`, scanHarnessAgent, atespace)
+}
+
+func (s *Store) GetHarnessAgent(ctx context.Context, atespace, name string) (*domain.HarnessAgent, error) {
+	return queryOne(ctx, s.db, `SELECT `+harnessAgentCols+` FROM harness_agents WHERE atespace=$1 AND name=$2`, scanHarnessAgent, defaultStr(atespace, "default"), name)
+}
+
+func (s *Store) GetHarnessAgentByID(ctx context.Context, id string) (*domain.HarnessAgent, error) {
+	return queryOne(ctx, s.db, `SELECT `+harnessAgentCols+` FROM harness_agents WHERE id=$1`, scanHarnessAgent, id)
+}
+
+func (s *Store) UpsertHarnessAgent(ctx context.Context, a domain.HarnessAgent) (domain.HarnessAgent, error) {
+	envBytes := []byte("{}")
+	if len(a.Env) > 0 {
+		if b, err := json.Marshal(a.Env); err == nil {
+			envBytes = b
+		}
+	}
+	return scanHarnessAgent(s.db.QueryRowContext(ctx, `INSERT INTO harness_agents (
+			id, atespace, name, description, model_config_id, model, system_prompt,
+			gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled,
+			collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, mcp_bindings_json,
+			approval_tools_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at,
+			max_steps, context_max_turns, config_version, owner_id, owner_username, created_at, updated_at
+		) VALUES (
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,1,$27,$28,NOW(),NOW()
+		) ON CONFLICT (atespace, name) DO UPDATE SET
+			description=EXCLUDED.description,
+			model_config_id=EXCLUDED.model_config_id,
+			model=EXCLUDED.model,
+			system_prompt=EXCLUDED.system_prompt,
+			gateway_name=EXCLUDED.gateway_name,
+			workspace_name=EXCLUDED.workspace_name,
+			cpu=EXCLUDED.cpu,
+			memory=EXCLUDED.memory,
+			image=EXCLUDED.image,
+			web_search=EXCLUDED.web_search,
+			collab_enabled=EXCLUDED.collab_enabled,
+			collab_targets_json=EXCLUDED.collab_targets_json,
+			tool_mode=EXCLUDED.tool_mode,
+			enabled_tools_json=EXCLUDED.enabled_tools_json,
+			skill_ids_json=EXCLUDED.skill_ids_json,
+			mcp_bindings_json=EXCLUDED.mcp_bindings_json,
+			approval_tools_json=EXCLUDED.approval_tools_json,
+			env_json=EXCLUDED.env_json,
+			sandbox_task_name=EXCLUDED.sandbox_task_name,
+			sandbox_state=EXCLUDED.sandbox_state,
+			sandbox_last_used_at=EXCLUDED.sandbox_last_used_at,
+			max_steps=EXCLUDED.max_steps,
+			context_max_turns=EXCLUDED.context_max_turns,
+			config_version=harness_agents.config_version+1,
+			updated_at=NOW()
+		RETURNING `+harnessAgentCols,
+		a.ID, defaultStr(a.Atespace, "default"), a.Name, a.Description, a.ModelConfigID, a.Model, a.SystemPrompt,
+		a.GatewayName, a.WorkspaceName, a.CPU, a.Memory, a.Image, a.WebSearch, a.CollabEnabled,
+		mustJSONSlice(a.CollabTargets), defaultStr(a.ToolMode, "default"), mustJSONSlice(a.EnabledTools),
+		mustJSONSlice(a.SkillIDs), mustJSONSlice(a.MCPBindings), mustJSONSlice(a.ApprovalTools), envBytes,
+		a.SandboxTaskName, defaultStr(a.SandboxState, "none"), a.SandboxLastUsedAt,
+		max(a.MaxSteps, 1), max(a.ContextMaxTurns, 1), a.OwnerID, a.OwnerUsername,
+	))
+}
+
+func (s *Store) DeleteHarnessAgent(ctx context.Context, atespace, name string) (bool, error) {
+	return s.execAffected(ctx, `DELETE FROM harness_agents WHERE atespace=$1 AND name=$2`, defaultStr(atespace, "default"), name)
+}
+
+func (s *Store) UpdateHarnessSandboxState(ctx context.Context, atespace, name, sandboxTask, state string, lastUsed *time.Time) error {
+	return s.exec(ctx, `UPDATE harness_agents SET sandbox_task_name=$3, sandbox_state=$4, sandbox_last_used_at=$5, updated_at=NOW() WHERE atespace=$1 AND name=$2`,
+		defaultStr(atespace, "default"), name, sandboxTask, defaultStr(state, "none"), lastUsed)
+}
+
+func (s *Store) ListIdleHarnessSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.HarnessAgent, error) {
+	return queryAll(ctx, s.db, `SELECT `+harnessAgentCols+` FROM harness_agents
+		WHERE sandbox_task_name <> '' AND sandbox_state IN ('starting','running') AND sandbox_last_used_at IS NOT NULL AND sandbox_last_used_at < $1
+		ORDER BY sandbox_last_used_at ASC LIMIT $2`,
+		scanHarnessAgent, idleBefore.UTC(), clampLimit(limit, 50, 200))
+}
+
+func (s *Store) GetSessionSandbox(ctx context.Context, atespace, taskName, sessionID string) (string, error) {
+	var sb string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sandbox_task_name,'') FROM task_sessions WHERE atespace=$1 AND task_name=$2 AND session_id=$3`,
+		defaultStr(atespace, "default"), taskName, defaultStr(sessionID, "default")).Scan(&sb)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return sb, err
+}
+
+func (s *Store) UpdateSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, lastUsed *time.Time) error {
+	return s.exec(ctx, `INSERT INTO task_sessions (atespace, task_name, session_id, sandbox_task_name, sandbox_last_used_at, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,NOW(),NOW())
+		ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
+			sandbox_task_name=EXCLUDED.sandbox_task_name,
+			sandbox_last_used_at=EXCLUDED.sandbox_last_used_at,
+			updated_at=NOW()`,
+		defaultStr(atespace, "default"), taskName, defaultStr(sessionID, "default"), sandboxTask, lastUsed)
+}
+
+func (s *Store) ListIdleSessionSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.SessionSandboxLease, error) {
+	return queryAll(ctx, s.db, `SELECT atespace, task_name, session_id, sandbox_task_name, COALESCE(sandbox_last_used_at, updated_at)
+		FROM task_sessions
+		WHERE sandbox_task_name <> '' AND COALESCE(sandbox_last_used_at, updated_at) < $1
+		ORDER BY sandbox_last_used_at ASC LIMIT $2`,
+		func(sc rowScanner) (domain.SessionSandboxLease, error) {
+			var l domain.SessionSandboxLease
+			err := sc.Scan(&l.Atespace, &l.TaskName, &l.SessionID, &l.SandboxTaskName, &l.SandboxLastUsedAt)
+			return l, err
+		}, idleBefore.UTC(), clampLimit(limit, 50, 200))
+}

@@ -330,3 +330,38 @@ func TestNewAIUpstreamTransportNegotiatesHTTP1OverH2CapableTLS(t *testing.T) {
 		t.Fatalf("expected HTTP/1.1 without h2 ALPN, got status=%d proto=%q alpn=%q", resp.StatusCode, gotProto, gotALPN)
 	}
 }
+
+func TestAIProxyInjectsOpenCodeSessionAndUserAgent(t *testing.T) {
+	var gotSess, gotUA string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSess = r.Header.Get(HeaderOpenCodeSession)
+		gotUA = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer up.Close()
+
+	p, err := StartAIProxy(context.Background(), up.URL+"/v1", false, "bearer", "placeholder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.SetSessionPrefix("tenant-a", "agent-1")
+
+	// 1. Scoped turn observer provides stable session ID and replaces generic Go-http-client UA.
+	scopedURL, cleanup := RegisterTurnObserver(p.BaseURL(), "req-1", "sess-42", "pi", func(protocol.BridgeEvent) {})
+	defer cleanup()
+	postJSON(t, scopedURL+"/chat/completions", `{"model":"m"}`, nil)
+	if gotSess != "apex-tenant-a-agent-1-sess-42" || gotUA != DefaultUserAgent {
+		t.Fatalf("unexpected injected headers: session=%q ua=%q", gotSess, gotUA)
+	}
+
+	// 2. Preserves explicit x-opencode-session and custom non-generic User-Agent.
+	postJSON(t, p.BaseURL()+"/chat/completions", `{"model":"m"}`, map[string]string{
+		HeaderOpenCodeSession: "custom-session-99",
+		"User-Agent":          "opencode-cli/2.0",
+	})
+	if gotSess != "custom-session-99" || gotUA != "opencode-cli/2.0" {
+		t.Fatalf("expected explicit headers preserved, got session=%q ua=%q", gotSess, gotUA)
+	}
+}

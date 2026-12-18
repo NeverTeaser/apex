@@ -76,6 +76,18 @@ func sendGuaranteed[T any](ch chan T, v T, guaranteed bool, attempts int) {
 
 func (h *SessionHub) publishEventLocal(ev protocol.BridgeEvent) {
 	key, now, isTerminal := sessionKey(ev.Atespace, ev.Task), time.Now(), ev.Type == protocol.EventDone || ev.Type == protocol.EventError
+	if ev.Type == protocol.EventToolExecDone && ev.ExecID != "" {
+		h.mu.RLock()
+		s, ch := h.bridges[key], h.requests[ev.ExecID]
+		if s != nil {
+			s.lastActiveNano.Store(now.UnixNano())
+		}
+		h.mu.RUnlock()
+		if ch != nil {
+			sendGuaranteed(ch, ev, true, 4)
+		}
+		return
+	}
 	h.mu.RLock()
 	s, ch := h.bridges[key], h.requests[ev.ReqID]
 	if s != nil {

@@ -30,6 +30,9 @@ func (s *HubService) EnsureBridgeOnline(ctx context.Context, atespace, taskName,
 	if err != nil {
 		return err
 	}
+	if s.isHarnessAgent(ctx, ns, taskName) {
+		return nil
+	}
 	if err := s.EnsureTaskExists(ctx, ns, taskName); err != nil {
 		return err
 	}
@@ -102,14 +105,17 @@ func (s *HubService) invokeTask(ctx context.Context, o invokeOpts) (domain.Invok
 	downlink := protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: reqID, TraceID: traceID, ProfileID: o.smartAgentID, ConfigVersion: o.configVersion, TeamID: o.teamID, CallDepth: o.callDepth, SessionID: sid, Content: o.req.Message, Model: o.req.Model, InputArtifacts: o.req.InputArtifacts}
 	s.EnrichDownlinkForSession(ctx, ns, o.taskName, sid, &downlink)
 	if o.req.Async {
-		if err := s.hub.DispatchAsync(ns, o.taskName, downlink); err != nil {
+		if err := s.DispatchAsyncRun(ctx, ns, o.taskName, downlink); err != nil {
 			s.failOrphanedRun(ctx, reqID, err.Error())
 			return domain.InvokeResult{}, errUp(err)
 		}
 		_, runner, _ := s.hub.IsOnline(ns, o.taskName)
+		if runner == "" && s.isHarnessAgent(ctx, ns, o.taskName) {
+			runner = "builtin-react"
+		}
 		return domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: "running", Runner: runner, SessionID: cleanSID, EndUserID: endUserID, Steps: []domain.TranscriptStep{}, Artifacts: []protocol.ArtifactInfo{}, CallbackURL: cbURL}, nil
 	}
-	evCh, cleanup, err := s.hub.OpenRequest(ns, o.taskName, downlink)
+	evCh, cleanup, err := s.OpenRunRequest(ctx, ns, o.taskName, downlink)
 	if err != nil {
 		s.failOrphanedRun(ctx, reqID, err.Error())
 		return domain.InvokeResult{}, errUp(err)

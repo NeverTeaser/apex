@@ -163,3 +163,32 @@ func TestActionJSONRPCv1CatalogOpenAPIAndSecurity(t *testing.T) {
 		t.Fatalf("expected 302 redirect to /platform/?view=sdk&standalone=1, got %d loc=%q", rrRedir.Code, rrRedir.Header().Get("Location"))
 	}
 }
+
+func TestPublicDocsAndBrandNameSubstitution(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	meta := testutil.NewMemMeta()
+	cfg := config.Config{DefaultAtespace: "default", BrandName: "LeapMind Cloud"}
+	svc := service.NewHubService(cfg, axFake, nil, nil, service.NewSessionHub(), nil, "# Apex 自定义 Agent 开发与接入规范（v1）\n注册到 **Apex** 后生效").WithMetadataStore(meta)
+	h := NewServer(svc, nil, nil).Handler()
+
+	// 1. Unauthenticated system.spec returns branded markdown.
+	reqSpec := httptest.NewRequest(http.MethodPost, "/rpc/v1/system.spec", strings.NewReader(`{}`))
+	reqSpec.Header.Set("Content-Type", "application/json")
+	rrSpec := httptest.NewRecorder()
+	h.ServeHTTP(rrSpec, reqSpec)
+	if rrSpec.Code != http.StatusOK || !strings.Contains(rrSpec.Body.String(), "LeapMind Cloud 自定义 Agent 开发与接入规范") || strings.Contains(rrSpec.Body.String(), "Apex") {
+		t.Fatalf("unexpected public system.spec response: code=%d body=%s", rrSpec.Code, rrSpec.Body.String())
+	}
+
+	// 2. Unauthenticated OpenAPI and Scalar docs reflect configured BrandName.
+	rrOA := httptest.NewRecorder()
+	h.ServeHTTP(rrOA, httptest.NewRequest(http.MethodGet, "/rpc/v1/openapi.json?lang=zh", nil))
+	if rrOA.Code != http.StatusOK || !strings.Contains(rrOA.Body.String(), "LeapMind Cloud Action JSON-RPC v1") {
+		t.Fatalf("unexpected OpenAPI title: code=%d", rrOA.Code)
+	}
+	rrDocs := httptest.NewRecorder()
+	h.ServeHTTP(rrDocs, httptest.NewRequest(http.MethodGet, "/rpc/v1/docs", nil))
+	if rrDocs.Code != http.StatusOK || !strings.Contains(rrDocs.Body.String(), "LeapMind Cloud JSON-RPC v1 Docs") {
+		t.Fatalf("unexpected RPC docs HTML: code=%d", rrDocs.Code)
+	}
+}

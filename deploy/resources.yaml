@@ -36,7 +36,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["coredns-custom"]
+    resourceNames: ["coredns", "coredns-custom"]
     verbs: ["get", "update", "patch"]
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -55,6 +55,34 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: ax-platform-coredns-custom
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ax-platform-credential-policy
+  namespace: ate-system
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["k8s-credential-provider-namespace-policy"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ax-platform-credential-policy
+  namespace: ate-system
+subjects:
+  - kind: ServiceAccount
+    name: ax-platform
+    namespace: ax-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ax-platform-credential-policy
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

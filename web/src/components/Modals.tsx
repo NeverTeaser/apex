@@ -218,6 +218,7 @@ export function CreateAgentModal({
   const [f, setF] = useState<AgentForm>(() => makeDefaultForm(defaultGateway, defaultModel, defaultBaseURL, defaultTaskCPU, defaultTaskMemory));
   const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[]; envs: EnvProfile[] }>({ skills: [], mcps: [], envs: [] });
   const [tab, setTab] = useState<'basic' | 'tools' | 'capabilities' | 'collab' | 'env'>('basic');
+  const [showSandboxAdv, setShowSandboxAdv] = useState(false);
   const [deploy, setDeploy] = useState({ active: false, pct: 0, sec: 0 });
   const [skillZipBusy, setSkillZipBusy] = useState(false);
   const skillZipInputRef = useRef<HTMLInputElement | null>(null);
@@ -250,13 +251,19 @@ export function CreateAgentModal({
         setLib({ skills, mcps, envs: (envRes.env_profiles || []).filter((p) => p.enabled) });
         if (recreateTask) patch(hydrateTaskCaps(recreateTask, skills, mcps));
       });
-    if (recreateTask) { setF(hydrateTaskBase(recreateTask, models, { gw: defaultGateway, model: defaultModel, url: defaultBaseURL, cpu: defaultTaskCPU, mem: defaultTaskMemory })); return; }
+    if (recreateTask) {
+      const hydrated = hydrateTaskBase(recreateTask, models, { gw: defaultGateway, model: defaultModel, url: defaultBaseURL, cpu: defaultTaskCPU, mem: defaultTaskMemory });
+      setF(hydrated);
+      setShowSandboxAdv(Boolean(hydrated.workspace));
+      return;
+    }
     const initRunner = presetRunner || 'builtin-react', defMC = models.find((m) => m.is_default) || models[0];
     const fallbackGW = gateways.some((g) => g.metadata.name === defaultGateway) ? defaultGateway : (gateways[0]?.metadata.name || defaultGateway);
     const initWS = presetWorkspace || '';
     const initWSObj = initWS ? workspaces.find((w) => w.metadata.name === initWS) : undefined;
     const initCPU = initWSObj?.spec?.profile?.resources?.limits?.cpu?.trim() || defaultTaskCPU;
     const initMem = initWSObj?.spec?.profile?.resources?.limits?.memory?.trim() || defaultTaskMemory;
+    setShowSandboxAdv(Boolean(initWS));
     setF({
       ...makeDefaultForm(defMC?.gateway_name || fallbackGW, defMC?.model_id || defaultModel, defMC?.base_url || defaultBaseURL, initCPU, initMem),
       runner: initRunner, modelConfigID: defMC?.id || '', workspace: initWS,
@@ -517,7 +524,34 @@ export function CreateAgentModal({
               )}
             </SectionCard>
 
-            <SectionCard title={t('运行环境与算力', 'Environment & Compute')} icon={<HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />} extra={<Badge mono>{f.cpuLimit.trim() || defaultTaskCPU} CPU · {f.memoryLimit.trim() || defaultTaskMemory}</Badge>}>
+            {f.runner === 'builtin-react' && !showSandboxAdv ? (
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+                <button type="button" onClick={() => setShowSandboxAdv(true)} className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                    <HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>{t('按需沙箱高级配置', 'On-demand Sandbox Settings')}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                    {f.workspace || t('默认工作区', 'Default Workspace')} · {f.cpuLimit.trim() || defaultTaskCPU} CPU / {f.memoryLimit.trim() || defaultTaskMemory}
+                  </span>
+                </button>
+              </div>
+            ) : (
+            <SectionCard
+              title={f.runner === 'builtin-react' ? t('按需沙箱高级配置', 'On-demand Sandbox Settings') : t('运行环境与算力', 'Environment & Compute')}
+              icon={<HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
+              extra={
+                <div className="flex items-center gap-2">
+                  <Badge mono>{f.cpuLimit.trim() || defaultTaskCPU} CPU · {f.memoryLimit.trim() || defaultTaskMemory}</Badge>
+                  {f.runner === 'builtin-react' && (
+                    <button type="button" onClick={() => setShowSandboxAdv(false)} className="text-[11px] text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200">
+                      {t('收起', 'Collapse')}
+                    </button>
+                  )}
+                </div>
+              }
+            >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <Field label={t('出口网关', 'Egress Gateway')} className="sm:col-span-4"><GatewaySelect value={f.gateway} onChange={(gateway) => patch({ gateway })} gateways={gateways} fallback={defaultGateway} /></Field>
                 <Field label={t('工作区', 'Workspace')} className="sm:col-span-5">
@@ -577,6 +611,7 @@ export function CreateAgentModal({
                 )}
               </div>
             </SectionCard>
+            )}
 
             <SectionCard title={t('系统提示词', 'System Prompt')} icon={<FileText className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />} extra={<span className="font-mono text-[10.5px] text-slate-400">{f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选', 'Optional')}</span>}>
               <textarea rows={3} value={f.systemPrompt} onChange={(e) => patch({ systemPrompt: e.target.value })} placeholder={t('定义该 Agent 的角色定位、回答规范与任务约束...', 'Define this Agent’s role, response guidelines, and constraints...')} className={CLS.textarea} />

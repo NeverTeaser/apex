@@ -119,7 +119,7 @@ export function DebugPage({
       await exec((evType, ev) => {
         if (ev.runner) pendingRunner = runnerDisplayName(ev.runner, lang);
         if (evType === 'run_started') { const rid = ev.run_id || ev.req_id; if (rid) activeRunIDRef.current = rid; }
-        else if (evType === 'status') { pendingLabel = ev.message || t('唤醒中', 'Waking up'); schedule(); }
+        else if (evType === 'status') { pendingLabel = ev.message || ev.content || t('唤醒中', 'Waking up'); schedule(); }
         else if (evType === 'thinking') { const c = ev.content || ''; thinkChars += c.length; pendingThink += c; pendingLabel = t('思考中 ({chars} 字)', 'Thinking ({chars} chars)', { chars: thinkChars }); schedule(); }
         else if (evType === 'delta') { pendingDelta += ev.content || ''; pendingLabel = t('输出中', 'Generating'); schedule(); }
         else if (evType === 'tool_call') { flush(); setProgress({ label: t('执行 {tool}', 'Running {tool}', { tool: ev.tool || 'tool' }), startedAt }); mutateAssistant((m) => m.steps!.push({ kind: 'tool_call', tool: ev.tool, input: ev.tool_input || '' })); }

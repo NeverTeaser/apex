@@ -105,7 +105,7 @@ func (s *HubService) A2ASendMessage(ctx context.Context, baseURL, atespace, task
 		if req.Configuration != nil && req.Configuration.ReturnImmediately {
 			if p, err := s.prepareA2ALiveRun(ctx, ns, taskName, req, cbURL, cbSecret, nil); err != nil {
 				return nil, err
-			} else if err := s.hub.DispatchAsync(ns, taskName, p.downlink); err != nil {
+			} else if err := s.DispatchAsyncRun(ctx, ns, taskName, p.downlink); err != nil {
 				s.failOrphanedRun(ctx, p.runID, err.Error())
 				return nil, errUp(err)
 			} else {
@@ -132,7 +132,7 @@ func (s *HubService) A2AStartStream(ctx context.Context, atespace, taskName stri
 	return withTask(ctx, s, atespace, taskName, false, func(ns string) (*A2AStreamSession, error) {
 		if p, err := s.prepareA2ALiveRun(ctx, ns, taskName, req, "", "", onWaking); err != nil {
 			return nil, err
-		} else if evCh, cleanup, err := s.hub.OpenRequest(ns, taskName, p.downlink); err != nil {
+		} else if evCh, cleanup, err := s.OpenRunRequest(ctx, ns, taskName, p.downlink); err != nil {
 			s.failOrphanedRun(ctx, p.runID, err.Error())
 			return nil, errUp(err)
 		} else {

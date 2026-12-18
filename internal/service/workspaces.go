@@ -98,9 +98,10 @@ func (s *HubService) CreateWorkspace(ctx context.Context, req domain.CreateWorks
 					return nil, errInvalid("无法从仓库地址 %q 解析域名", repo)
 				}
 				gitSecretName = gateway.GitHostSecretName(atespace, gwName, gitHost)
-				if err := s.putSecret(ctx, gitSecretName, "git-auth", base64.StdEncoding.EncodeToString([]byte(defaultStr(g.Username, pick(gitHost == "github.com", "x-access-token", "oauth2"))+":"+tok))); err != nil {
+				if err := s.putScopedSecret(ctx, atespace, gitSecretName, "git-auth", base64.StdEncoding.EncodeToString([]byte(defaultStr(g.Username, pick(gitHost == "github.com", "x-access-token", "oauth2"))+":"+tok))); err != nil {
 					return nil, err
 				} else if !isPlainHTTP {
+					s.ensureTenantCredentialPolicy(ctx, atespace)
 					if err := s.upsertGatewayAuthRule(ctx, atespace, gwName, gitHost, "Authorization", "Basic ", gitSecretName, "git-auth", false); err != nil {
 						return nil, err
 					}

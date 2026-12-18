@@ -342,7 +342,7 @@ func (s *Server) handleOpenAIStreaming(ctx context.Context, w http.ResponseWrite
 	traceID := s.svc.StartRunWithOptions(execCtx, startOpts)
 	downlink.ReqID, downlink.TraceID = reqID, traceID
 
-	evCh, cleanup, err := s.svc.Hub().OpenRequest(taskNS, taskName, downlink)
+	evCh, cleanup, err := s.svc.OpenRunRequest(execCtx, taskNS, taskName, downlink)
 	if err != nil {
 		s.svc.FailOrphanedRun(execCtx, reqID, err.Error())
 		writeDomainError(w, err)

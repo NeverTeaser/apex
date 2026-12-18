@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import {
   AlertCircle,
   ArrowRight,
+  BookOpen,
   Eye,
   EyeOff,
   Languages,
@@ -20,6 +21,7 @@ interface LoginPageProps {
   brandName?: string;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onOpenDocs?: () => void;
   onLoggedIn: (user: User) => void;
 }
 
@@ -56,7 +58,7 @@ function makeRandomDot(cols: number, rows: number, key: number, initialDelay: bo
   };
 }
 
-export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn }: LoginPageProps) {
+export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs, onLoggedIn }: LoginPageProps) {
   const { lang, toggleLang, t } = useI18n();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -191,6 +193,16 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
             <span className="text-sm font-bold tracking-tight">{brandName}</span>
           </div>
           <div className="flex items-center gap-2">
+            {onOpenDocs && (
+              <button
+                type="button"
+                onClick={onOpenDocs}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>{t('文档', 'Docs')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleLang}

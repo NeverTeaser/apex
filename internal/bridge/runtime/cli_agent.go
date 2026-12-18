@@ -192,7 +192,7 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 			model = strings.TrimSpace(prof.Model)
 		}
 		baseURL = sp.Cfg.Model.EffectiveBaseURLForWebSearch(ws)
-		if ws && sp.ObserveBaseURL != nil {
+		if sp.ObserveBaseURL != nil {
 			baseURL, cleanupObs = sp.ObserveBaseURL(baseURL, reqID, sid, emit)
 		}
 		if model = cmp.Or(modelOverride, model, sp.Cfg.Model.Model); bin == "" {

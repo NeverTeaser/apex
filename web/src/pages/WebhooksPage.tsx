@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Bell, CheckCircle2, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { hubAPI } from '../lib/api';
+import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { AXTask, Webhook, WebhookDelivery } from '../types/api';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -12,10 +13,11 @@ const EMPTY_FORM = { id: undefined as string | undefined, name: '', taskName: '*
 export function WebhooksPage({ tasks, canManage, onNotify }: {
   tasks: AXTask[]; canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const confirm = useConfirm();
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
+  const [deliverySortDesc, setDeliverySortDesc] = useState(true);
   const [loading, setLoading] = useState(false);
   const [testingID, setTestingID] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -29,6 +31,17 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
     ['approval.requested', t('人工审批请求', 'Approval Requested')],
   ];
   const eventLabel = Object.fromEntries(eventOptions) as Record<string, string>;
+  const deliveryEventLabel: Record<string, string> = {
+    ...eventLabel,
+    'webhook.ping': t('连通性测试', 'Test Ping'),
+  };
+  const sortedDeliveries = useMemo(() => {
+    const parseTs = (iso?: string) => (iso ? Date.parse(iso) || 0 : 0);
+    return [...deliveries].sort((a, b) => {
+      const diff = parseTs(a.created_at) - parseTs(b.created_at);
+      return deliverySortDesc ? -diff : diff;
+    });
+  }, [deliveries, deliverySortDesc]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -161,8 +174,18 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <tr>
+                    <th className={CLS.th}>
+                      <button
+                        type="button"
+                        onClick={() => setDeliverySortDesc((v) => !v)}
+                        className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-zinc-200"
+                      >
+                        {t('时间', 'Time')}
+                        {deliverySortDesc ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />}
+                      </button>
+                    </th>
                     <th className={CLS.th}>{t('状态', 'Status')}</th>
-                    <th className={CLS.th}>{t('事件', 'Event')}</th>
+                    <th className={CLS.th}>{t('动作', 'Action')}</th>
                     <th className={CLS.th}>Agent / Run</th>
                     <th className={CLS.th}>{t('目标地址', 'Target URL')}</th>
                     <th className={CLS.th}>{t('HTTP / 重试 / 耗时', 'HTTP / Retries / Latency')}</th>
@@ -170,14 +193,17 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                  {deliveries.map((d) => (
+                  {sortedDeliveries.map((d) => (
                     <tr key={d.id} className={CLS.tr}>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500" title={d.created_at ? new Date(d.created_at).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN') : ''}>
+                        {formatTime(d.created_at, lang)}
+                      </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         <Badge tone={d.status === 'succeeded' ? 'emerald' : 'red'}>
                           {d.status === 'succeeded' ? <><CheckCircle2 className="h-3 w-3" /> {t('成功', 'Succeeded')}</> : <><XCircle className="h-3 w-3" /> {t('失败', 'Failed')}</>}
                         </Badge>
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px]">{d.event}</td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap text-xs font-medium text-slate-700 dark:text-zinc-200" title={d.event}>{deliveryEventLabel[d.event] || d.event}</td>
                       <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
                         <div>{d.task_name || '-'}</div>
                         {d.run_id && <div className="text-[10.5px] text-slate-400">{d.run_id}</div>}

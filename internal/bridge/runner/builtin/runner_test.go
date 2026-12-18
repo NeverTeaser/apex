@@ -630,3 +630,32 @@ func TestNativeWebSearchEventsAcrossProtocols(t *testing.T) {
 		}
 	})
 }
+
+func TestBuiltinRunnerSendsStableOpenCodeSessionHeader(t *testing.T) {
+	var sessions, uas []string
+	srv := srvHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+		sessions = append(sessions, r.Header.Get(proxy.HeaderOpenCodeSession))
+		uas = append(uas, r.Header.Get("User-Agent"))
+		sse(`{"choices":[{"delta":{"content":"ok"}}]}`, `[DONE]`)(w, r)
+	})
+	cfg := testCfg(t.TempDir(), srv.URL)
+	cfg.Atespace, cfg.TaskName = "default", "opencode-agent"
+	r := New(cfg, nil)
+	r.httpClient = srv.Client()
+
+	if err := r.HandleTurn(context.Background(), "req-1", "conv-a", "hi", "", func(protocol.BridgeEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.HandleTurn(context.Background(), "req-2", "conv-a", "again", "", func(protocol.BridgeEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.HandleTurn(context.Background(), "req-3", "conv-b", "other", "", func(protocol.BridgeEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 3 || sessions[0] == "" || sessions[0] != sessions[1] || sessions[0] == sessions[2] {
+		t.Fatalf("expected stable per-session x-opencode-session, got %v", sessions)
+	}
+	if uas[0] != proxy.DefaultUserAgent {
+		t.Fatalf("expected User-Agent=%q, got %q", proxy.DefaultUserAgent, uas[0])
+	}
+}

@@ -394,6 +394,8 @@ func (m *MemMeta) GetSessionConfig(_ cx, ns, task, sid string) (*domain.SessionC
 		cp := c
 		cp.MemoryIDs = append([]string(nil), c.MemoryIDs...)
 		cp.EnvProfileIDs = append([]string(nil), c.EnvProfileIDs...)
+		cp.SkillIDs = append([]string(nil), c.SkillIDs...)
+		cp.MCPBindings = append([]domain.SmartAgentMCPBinding(nil), c.MCPBindings...)
 		if c.ExtraEnv != nil {
 			cp.ExtraEnv = make(map[string]string, len(c.ExtraEnv))
 			for k, v := range c.ExtraEnv {
@@ -413,6 +415,8 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 	cp := cfg
 	cp.MemoryIDs = append([]string(nil), cfg.MemoryIDs...)
 	cp.EnvProfileIDs = append([]string(nil), cfg.EnvProfileIDs...)
+	cp.SkillIDs = append([]string(nil), cfg.SkillIDs...)
+	cp.MCPBindings = append([]domain.SmartAgentMCPBinding(nil), cfg.MCPBindings...)
 	if cfg.ExtraEnv != nil {
 		cp.ExtraEnv = make(map[string]string, len(cfg.ExtraEnv))
 		for k, v := range cfg.ExtraEnv {
@@ -429,6 +433,10 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 			m.Sessions[k][i].MemoryIDs = cp.MemoryIDs
 			m.Sessions[k][i].EnvProfileIDs = cp.EnvProfileIDs
 			m.Sessions[k][i].ExtraEnv = cp.ExtraEnv
+			m.Sessions[k][i].SkillIDs = cp.SkillIDs
+			m.Sessions[k][i].MCPBindings = cp.MCPBindings
+			m.Sessions[k][i].SystemPrompt = cp.SystemPrompt
+			m.Sessions[k][i].ModelConfigID = cp.ModelConfigID
 			m.Sessions[k][i].MaxSteps = cfg.MaxSteps
 			m.Sessions[k][i].LastUpdatedAt = now
 			return nil
@@ -436,7 +444,9 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 	}
 	m.Sessions[k] = append(m.Sessions[k], tSess{
 		SessionID: sid, Title: cfg.Title, MemoryIDs: cp.MemoryIDs, EnvProfileIDs: cp.EnvProfileIDs,
-		ExtraEnv: cp.ExtraEnv, MaxSteps: cfg.MaxSteps, LastUpdatedAt: now,
+		ExtraEnv: cp.ExtraEnv, SkillIDs: cp.SkillIDs, MCPBindings: cp.MCPBindings,
+		SystemPrompt: cp.SystemPrompt, ModelConfigID: cp.ModelConfigID,
+		MaxSteps: cfg.MaxSteps, LastUpdatedAt: now,
 	})
 	return nil
 }

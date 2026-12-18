@@ -41,6 +41,9 @@ func (s *HubService) validateAndNormalizeSessionConfig(ctx context.Context, ns s
 		Title:         strings.TrimSpace(cfg.Title),
 		MemoryIDs:     dedupeTrimStrings(cfg.MemoryIDs),
 		EnvProfileIDs: dedupeTrimStrings(cfg.EnvProfileIDs),
+		SkillIDs:      dedupeTrimStrings(cfg.SkillIDs),
+		SystemPrompt:  strings.TrimSpace(cfg.SystemPrompt),
+		ModelConfigID: strings.TrimSpace(cfg.ModelConfigID),
 		MaxSteps:      min(max(cfg.MaxSteps, 0), 100),
 	}
 	if len(out.MemoryIDs) > maxSessionMemoryCount {
@@ -75,6 +78,44 @@ func (s *HubService) validateAndNormalizeSessionConfig(ctx context.Context, ns s
 			if _, ok := byID[pid]; !ok {
 				return domain.SessionConfig{}, errNotFound("环境变量配置集 %q 不存在或无权访问", pid)
 			}
+		}
+	}
+	if len(out.SkillIDs) > 0 && s.meta != nil {
+		sm := s.fetchSkillsByIDs(ctx, out.SkillIDs)
+		for _, sid := range out.SkillIDs {
+			sk, ok := sm[sid]
+			if !ok || !s.canBindTenantResource(ns, sk.TenantID, sk.IsShared) {
+				return domain.SessionConfig{}, errNotFound("Skill %q 不存在或无权挂载", sid)
+			}
+		}
+	}
+	if len(cfg.MCPBindings) > 0 && s.meta != nil {
+		seen := map[string]bool{}
+		ids := make([]string, 0, len(cfg.MCPBindings))
+		cleanBinds := make([]domain.SmartAgentMCPBinding, 0, len(cfg.MCPBindings))
+		for _, b := range cfg.MCPBindings {
+			mid := strings.TrimSpace(b.MCPID)
+			if mid == "" || seen[mid] {
+				continue
+			}
+			seen[mid] = true
+			ids = append(ids, mid)
+			cleanBinds = append(cleanBinds, domain.SmartAgentMCPBinding{MCPID: mid, AllowedTools: dedupeTrimStrings(b.AllowedTools)})
+		}
+		if len(ids) > 0 {
+			mm := s.fetchMCPServersByIDs(ctx, ids)
+			for _, mid := range ids {
+				m, ok := mm[mid]
+				if !ok || !m.Enabled || !s.canBindTenantResource(ns, m.TenantID, m.IsShared) {
+					return domain.SessionConfig{}, errNotFound("MCP 服务 %q 不存在、已禁用或无权挂载", mid)
+				}
+			}
+			out.MCPBindings = cleanBinds
+		}
+	}
+	if out.ModelConfigID != "" && s.meta != nil {
+		if _, err := s.resolveModelConfig(ctx, out.ModelConfigID); err != nil {
+			return domain.SessionConfig{}, err
 		}
 	}
 	if len(cfg.ExtraEnv) > 0 {
@@ -122,6 +163,39 @@ func (s *HubService) EnrichDownlinkForSession(ctx context.Context, atespace, tas
 	}
 	if cfg.MaxSteps > 0 {
 		dl.MaxSteps = min(cfg.MaxSteps, 100)
+	}
+	if sp := strings.TrimSpace(cfg.SystemPrompt); sp != "" {
+		dl.SessionSystemPrompt = sp
+	}
+	if len(cfg.SkillIDs) > 0 {
+		sm := s.fetchSkillsByIDs(ctx, cfg.SkillIDs)
+		for _, id := range cfg.SkillIDs {
+			if sk, exists := sm[strings.TrimSpace(id)]; exists && s.canBindTenantResource(ns, sk.TenantID, sk.IsShared) {
+				dl.SessionSkills = append(dl.SessionSkills, protocol.BridgeRuntimeSkill{
+					Name: sk.Slug, Content: sk.Content, BundleURL: s.SkillBundleDownloadURL(sk.BundleURL),
+				})
+			}
+		}
+	}
+	if len(cfg.MCPBindings) > 0 {
+		ids := make([]string, 0, len(cfg.MCPBindings))
+		for _, b := range cfg.MCPBindings {
+			ids = append(ids, b.MCPID)
+		}
+		mm := s.fetchMCPServersByIDs(ctx, ids)
+		directTarget := s.isHarnessAgent(ctx, ns, taskName)
+		for _, b := range cfg.MCPBindings {
+			if m, exists := mm[strings.TrimSpace(b.MCPID)]; exists && m.Enabled && s.canBindTenantResource(ns, m.TenantID, m.IsShared) {
+				allowed := intersectAllowlists(m.DefaultAllowedTools, b.AllowedTools)
+				if directTarget {
+					if srv, okSrv := s.buildDirectMCPServer(ctx, m, allowed); okSrv {
+						dl.SessionMCPServers = append(dl.SessionMCPServers, srv)
+					}
+				} else {
+					dl.SessionMCPServers = append(dl.SessionMCPServers, s.buildSandboxMCPServer(ctx, m, allowed))
+				}
+			}
+		}
 	}
 	if len(cfg.MemoryIDs) > 0 {
 		if ms, mok := s.meta.(memoryStore); mok {

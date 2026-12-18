@@ -200,11 +200,11 @@ func (s *Store) FinishDreamJob(ctx context.Context, j domain.MemoryDreamJob) err
 
 func (s *Store) GetSessionConfig(ctx context.Context, atespace, taskName, sessionID string) (*domain.SessionConfig, error) {
 	var cfg domain.SessionConfig
-	var memRaw, envProfRaw, extraEnvRaw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT title, memory_ids_json, env_profile_ids_json, extra_env_json, max_steps
+	var memRaw, envProfRaw, extraEnvRaw, skillsRaw, mcpsRaw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT title, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, model_config_id, max_steps
 		FROM task_sessions WHERE atespace=$1 AND task_name=$2 AND session_id=$3`,
 		atespace, taskName, defaultStr(sessionID, "default")).
-		Scan(&cfg.Title, &memRaw, &envProfRaw, &extraEnvRaw, &cfg.MaxSteps)
+		Scan(&cfg.Title, &memRaw, &envProfRaw, &extraEnvRaw, &skillsRaw, &mcpsRaw, &cfg.SystemPrompt, &cfg.ModelConfigID, &cfg.MaxSteps)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -214,6 +214,8 @@ func (s *Store) GetSessionConfig(ctx context.Context, atespace, taskName, sessio
 	unmarshalSlice(memRaw, &cfg.MemoryIDs)
 	unmarshalSlice(envProfRaw, &cfg.EnvProfileIDs)
 	unmarshalJSON(extraEnvRaw, &cfg.ExtraEnv)
+	unmarshalSlice(skillsRaw, &cfg.SkillIDs)
+	unmarshalSlice(mcpsRaw, &cfg.MCPBindings)
 	return &cfg, nil
 }
 
@@ -226,21 +228,27 @@ func (s *Store) UpsertSessionConfig(ctx context.Context, atespace, taskName, ses
 		}
 	}
 	return s.exec(ctx, `WITH saved AS (
-			INSERT INTO task_sessions (atespace, task_name, session_id, title, end_user_id, memory_ids_json, env_profile_ids_json, extra_env_json, max_steps, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
+			INSERT INTO task_sessions (atespace, task_name, session_id, title, end_user_id, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, model_config_id, max_steps, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),NOW())
 			ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
 				title=CASE WHEN EXCLUDED.title<>'' THEN EXCLUDED.title ELSE task_sessions.title END,
 				end_user_id=CASE WHEN EXCLUDED.end_user_id<>'' THEN EXCLUDED.end_user_id ELSE task_sessions.end_user_id END,
 				memory_ids_json=EXCLUDED.memory_ids_json,
 				env_profile_ids_json=EXCLUDED.env_profile_ids_json,
 				extra_env_json=EXCLUDED.extra_env_json,
+				skill_ids_json=EXCLUDED.skill_ids_json,
+				mcp_bindings_json=EXCLUDED.mcp_bindings_json,
+				system_prompt=EXCLUDED.system_prompt,
+				model_config_id=EXCLUDED.model_config_id,
 				max_steps=EXCLUDED.max_steps,
 				updated_at=NOW()
 			RETURNING atespace, task_name, session_id, end_user_id, created_at
 		)
 		INSERT INTO lifecycle_events (atespace, task_name, session_id, kind, source, caller_name, end_user_id, started_at, finished_at)
-		SELECT atespace, task_name, session_id, 'session_create', 'explicit', $10, end_user_id, created_at, created_at FROM saved
+		SELECT atespace, task_name, session_id, 'session_create', 'explicit', $14, end_user_id, created_at, created_at FROM saved
 		ON CONFLICT DO NOTHING`,
 		atespace, taskName, defaultStr(sessionID, "default"), cfg.Title, domain.EndUserIDFrom(ctx),
-		mustJSONSlice(cfg.MemoryIDs), mustJSONSlice(cfg.EnvProfileIDs), extraEnv, cfg.MaxSteps, caller)
+		mustJSONSlice(cfg.MemoryIDs), mustJSONSlice(cfg.EnvProfileIDs), extraEnv,
+		mustJSONSlice(cfg.SkillIDs), mustJSONSlice(cfg.MCPBindings), cfg.SystemPrompt, cfg.ModelConfigID,
+		cfg.MaxSteps, caller)
 }

@@ -9,11 +9,11 @@ import { MarkdownView } from '../components/MarkdownView';
 import { MessageBubble } from '../components/MessageBubble';
 import { SessionTiming, SessionTraceList } from '../components/SessionTiming';
 import { TraceDrawer, formatCost, formatDuration, formatTokens, sourceMeta } from '../components/TraceDrawer';
-import { Badge, Btn, CLS, CheckCard, Field, KVEditor, Modal, SearchInput, Tabs, toggleItem, type KVRow } from '../components/ui';
+import { Badge, Btn, CLS, CheckCard, Field, KVEditor, Modal, SearchInput, Select, Tabs, toggleItem, type KVRow } from '../components/ui';
 import { hubAPI } from '../lib/api';
 import { formatTime, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import type { AXTask, AXWorkspace, AgentRunRecord, EnvProfile, GlobalSessionSummary, MemoryItem, MemorySourceSession, ModelConfig, ToolApproval, TranscriptMessage } from '../types/api';
+import type { AXTask, AXWorkspace, AgentRunRecord, EnvProfile, GlobalSessionSummary, MCPServerItem, MemoryItem, MemorySourceSession, ModelConfig, SkillItem, ToolApproval, TranscriptMessage } from '../types/api';
 
 export interface SessionScope { task?: string; agentID?: string; sessionID?: string }
 const PAGE_SIZE = 30;
@@ -47,12 +47,18 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
   const [sessMemIDs, setSessMemIDs] = useState<string[]>([]);
   const [sessEnvProfIDs, setSessEnvProfIDs] = useState<string[]>([]);
   const [sessExtraEnv, setSessExtraEnv] = useState<KVRow[]>([EMPTY_KV]);
+  const [sessSkillIDs, setSessSkillIDs] = useState<string[]>([]);
+  const [sessMCPIDs, setSessMCPIDs] = useState<string[]>([]);
+  const [sessSystemPrompt, setSessSystemPrompt] = useState('');
+  const [sessModelID, setSessModelID] = useState('');
   const [sessMaxSteps, setSessMaxSteps] = useState('');
   const [memSearch, setMemSearch] = useState('');
   const [previewMem, setPreviewMem] = useState<MemoryItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [envProfiles, setEnvProfiles] = useState<EnvProfile[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [mcpServers, setMCPServers] = useState<MCPServerItem[]>([]);
   const [selectedForDream, setSelectedForDream] = useState<GlobalSessionSummary[]>([]);
   const [dreamOpen, setDreamOpen] = useState(false);
   const [listFilterTask, setListFilterTask] = useState<string | undefined>(() => (!scope.sessionID ? scope.task : undefined));
@@ -66,12 +72,16 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
 
   const loadLibrary = useCallback(async () => {
     try {
-      const [mRes, eRes] = await Promise.all([
+      const [mRes, eRes, sRes, mcpRes] = await Promise.all([
         hubAPI.listMemories().catch(() => ({ memories: [] })),
         hubAPI.listEnvProfiles().catch(() => ({ env_profiles: [] })),
+        hubAPI.listSkills().catch(() => ({ skills: [] })),
+        hubAPI.listMCPServers().catch(() => ({ mcp_servers: [] })),
       ]);
       setMemories(mRes.memories || []);
       setEnvProfiles((eRes.env_profiles || []).filter((p) => p.enabled !== false));
+      setSkills(sRes.skills || []);
+      setMCPServers((mcpRes.mcp_servers || []).filter((m) => m.enabled !== false));
     } catch { /* ignore */ }
   }, []);
 
@@ -185,12 +195,16 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
       memory_ids: sessMemIDs,
       env_profile_ids: sessEnvProfIDs,
       extra_env: buildExtraEnvMap(),
+      skill_ids: sessSkillIDs,
+      mcp_bindings: sessMCPIDs.map((id) => ({ mcp_id: id })),
+      system_prompt: sessSystemPrompt.trim() || undefined,
+      model_config_id: sessModelID || undefined,
       max_steps: Number.isFinite(parsedSteps) && parsedSteps > 0 ? parsedSteps : 0,
     };
     try {
       if (modalMode === 'edit' && activeSession) {
         const updated = await hubAPI.updateTaskSessionConfig(activeSession.task_name, activeSession.session_id, cfg);
-        setActiveSession((prev) => (prev ? { ...prev, title: updated.title, memory_ids: updated.memory_ids, env_profile_ids: updated.env_profile_ids, extra_env: updated.extra_env, max_steps: updated.max_steps } : prev));
+        setActiveSession((prev) => (prev ? { ...prev, title: updated.title, memory_ids: updated.memory_ids, env_profile_ids: updated.env_profile_ids, extra_env: updated.extra_env, skill_ids: updated.skill_ids, mcp_bindings: updated.mcp_bindings, system_prompt: updated.system_prompt, model_config_id: updated.model_config_id, max_steps: updated.max_steps } : prev));
         setModalOpen(false);
         onNotify(t('会话配置已更新，将在下轮对话生效', 'Session config updated; takes effect on next turn'), 'ok');
         refresh();
@@ -201,7 +215,9 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
       setPage(0);
       const created: GlobalSessionSummary = {
         atespace: 'default', task_name: newTask, session_id: c.session_id, title: c.title,
-        memory_ids: c.memory_ids, env_profile_ids: c.env_profile_ids, extra_env: c.extra_env, max_steps: c.max_steps,
+        memory_ids: c.memory_ids, env_profile_ids: c.env_profile_ids, extra_env: c.extra_env,
+        skill_ids: c.skill_ids, mcp_bindings: c.mcp_bindings, system_prompt: c.system_prompt, model_config_id: c.model_config_id,
+        max_steps: c.max_steps,
         message_count: 0, run_count: 0, total_tokens: 0, estimated_cost: 0,
         last_duration_ms: 0, total_duration_ms: 0, avg_duration_ms: 0, avg_first_token_ms: 0,
         running: false, last_updated_at: new Date().toISOString(),
@@ -282,6 +298,8 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
               <span className="max-w-[150px] truncate font-mono" title={s.session_id}>{s.agent_session_id || s.session_id}</span>
               {(s.memory_ids?.length || 0) > 0 && <Badge tone="violet"><Brain className="mr-0.5 inline h-2.5 w-2.5" /> {s.memory_ids?.length}</Badge>}
+              {(s.skill_ids?.length || 0) > 0 && <Badge tone="emerald">Skill {s.skill_ids?.length}</Badge>}
+              {(s.mcp_bindings?.length || 0) > 0 && <Badge tone="indigo">MCP {s.mcp_bindings?.length}</Badge>}
               {((s.env_profile_ids?.length || 0) + Object.keys(s.extra_env || {}).length) > 0 && (
                 <Badge tone="blue"><SlidersHorizontal className="mr-0.5 inline h-2.5 w-2.5" /> {(s.env_profile_ids?.length || 0) + Object.keys(s.extra_env || {}).length}</Badge>
               )}
@@ -383,6 +401,10 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
     setSessMemIDs([]);
     setSessEnvProfIDs([]);
     setSessExtraEnv([EMPTY_KV]);
+    setSessSkillIDs([]);
+    setSessMCPIDs([]);
+    setSessSystemPrompt('');
+    setSessModelID('');
     setSessMaxSteps('');
     setMemSearch('');
     void loadLibrary();
@@ -396,6 +418,10 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
     setSessTitle(activeSession.title || '');
     setSessMemIDs(activeSession.memory_ids || []);
     setSessEnvProfIDs(activeSession.env_profile_ids || []);
+    setSessSkillIDs(activeSession.skill_ids || []);
+    setSessMCPIDs((activeSession.mcp_bindings || []).map((b) => b.mcp_id));
+    setSessSystemPrompt(activeSession.system_prompt || '');
+    setSessModelID(activeSession.model_config_id || '');
     const entries = Object.entries(activeSession.extra_env || {}).map(([key, value]) => ({ key, value }));
     setSessExtraEnv(entries.length ? entries : [EMPTY_KV]);
     setSessMaxSteps(activeSession.max_steps ? String(activeSession.max_steps) : '');
@@ -668,6 +694,66 @@ export function SessionsPage({ tasks, workspaces = EMPTY_WS, models = EMPTY_MODE
               )}
             </Field>
 
+            {skills.length > 0 && (
+              <Field label={t('挂载 Skill · 已选 {n}', 'Mounted Skills · {n} selected', { n: sessSkillIDs.length })}>
+                <div className="grid max-h-36 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {skills.map((sk) => (
+                    <CheckCard
+                      key={sk.id}
+                      checked={sessSkillIDs.includes(sk.id)}
+                      accent="blue"
+                      title={sk.name}
+                      code={sk.slug}
+                      desc={sk.description || sk.content.slice(0, 72)}
+                      onClick={() => setSessSkillIDs((prev) => toggleItem(prev, sk.id))}
+                    />
+                  ))}
+                </div>
+              </Field>
+            )}
+
+            {mcpServers.length > 0 && (
+              <Field label={t('挂载 MCP · 已选 {n}', 'Mounted MCP · {n} selected', { n: sessMCPIDs.length })}>
+                <div className="grid max-h-36 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {mcpServers.map((m) => (
+                    <CheckCard
+                      key={m.id}
+                      checked={sessMCPIDs.includes(m.id)}
+                      accent="blue"
+                      title={m.name}
+                      code={`${m.slug} · ${m.transport}`}
+                      desc={m.description || m.endpoint || m.command || ''}
+                      onClick={() => setSessMCPIDs((prev) => toggleItem(prev, m.id))}
+                    />
+                  ))}
+                </div>
+              </Field>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {models.length > 0 && (
+                <Field label={t('会话模型覆盖', 'Session Model Override')}>
+                  <Select
+                    value={sessModelID}
+                    onChange={setSessModelID}
+                    options={[
+                      { value: '', label: t('沿用实例默认模型', 'Use instance default model') },
+                      ...models.map((m) => ({ value: m.id, label: `${m.name} · ${m.model_id}` })),
+                    ]}
+                  />
+                </Field>
+              )}
+              <Field label={t('会话系统提示词覆盖', 'Session System Prompt Override')}>
+                <textarea
+                  rows={2}
+                  value={sessSystemPrompt}
+                  onChange={(e) => setSessSystemPrompt(e.target.value)}
+                  placeholder={t('留空沿用实例默认提示词', 'Leave empty to use instance prompt')}
+                  className={CLS.textarea}
+                />
+              </Field>
+            </div>
+
             {envProfiles.length > 0 && (
               <Field label={t('环境变量配置集 ({n} 已选)', 'Env Profiles ({n} selected)', { n: sessEnvProfIDs.length })}>
                 <div className="grid max-h-32 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
@@ -726,7 +812,7 @@ function Conversation({ session, available, canManage, revision, onRefresh, onAp
   onApprovalsChanged?: () => void; onCopy: (text: string) => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
   onPreviewArtifact: (art: { key: string; filename: string; downloadPath: string }) => void; onTrace: (id: string) => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const { task_name: task, session_id: sid, smart_agent_id: appID, agent_session_id: localID } = session;
   const [messages, setMessages] = useState<TranscriptMessage[]>([]), [draft, setDraft] = useState('');
   const [detailTab, setDetailTab] = useState<'chat' | 'traces'>('chat');
@@ -784,7 +870,7 @@ function Conversation({ session, available, canManage, revision, onRefresh, onAp
     void loadRuns();
   }, [loadRuns, revision, sending]);
 
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length, sending, messages.at(-1)?.content]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length, sending, messages.at(-1)?.content, messages.at(-1)?.steps?.length]);
 
   const send = async () => {
     const text = draft.trim();
@@ -792,15 +878,49 @@ function Conversation({ session, available, canManage, revision, onRefresh, onAp
     const ac = new AbortController(); stream.current = ac;
     setStartedAt(Date.now()); setSending(true); setDraft(''); setStatus(t('正在执行…', 'Running...')); setSendError('');
     const history: TranscriptMessage[] = [...messages, { role: 'user', content: text }];
-    let turn: TranscriptMessage = { role: 'assistant', content: '' }, failure = '';
+    let turn: TranscriptMessage = { role: 'assistant', content: '', steps: [], artifacts: [] }, failure = '';
     setMessages([...history, turn]);
     try {
       await hubAPI.streamChat(task, text, (type, ev) => {
+        if (ev.runner) {
+          const nextRunner = runnerDisplayName(ev.runner, lang);
+          if (turn.runner !== nextRunner) {
+            turn = { ...turn, runner: nextRunner };
+            setMessages([...history, turn]);
+          }
+        }
         if (type === 'error') failure = ev.error || t('执行失败', 'Execution failed');
-        if (type === 'status') { setStatus(ev.message || t('正在准备…', 'Preparing...')); onRefresh(); }
+        if (type === 'status') { setStatus(ev.message || ev.content || t('正在准备…', 'Preparing...')); onRefresh(); }
         if (type === 'run_started') { setStatus(t('正在执行…', 'Running...')); onRefresh(); }
-        if (type === 'tool_call') setStatus(t('调用 {tool}', 'Calling {tool}', { tool: ev.tool || '' }));
-        if (type === 'tool_result' && ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
+        if (type === 'thinking') {
+          const chunk = ev.content || '';
+          const steps = [...(turn.steps ?? [])];
+          if (steps.length && steps[steps.length - 1].kind === 'thinking') {
+            steps[steps.length - 1] = { ...steps[steps.length - 1], content: (steps[steps.length - 1].content || '') + chunk };
+          } else {
+            steps.push({ kind: 'thinking', content: chunk });
+          }
+          turn = { ...turn, steps };
+          setStatus(t('思考中…', 'Thinking...'));
+          setMessages([...history, turn]);
+        }
+        if (type === 'tool_call') {
+          const steps = [...(turn.steps ?? []), { kind: 'tool_call' as const, tool: ev.tool, input: ev.tool_input || '' }];
+          turn = { ...turn, steps };
+          setStatus(t('调用 {tool}', 'Calling {tool}', { tool: ev.tool || '' }));
+          setMessages([...history, turn]);
+        }
+        if (type === 'tool_result') {
+          if (ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
+          const steps = [...(turn.steps ?? []), { kind: 'tool_result' as const, tool: ev.tool, content: ev.content || '', exit_code: ev.exit_code ?? 0 }];
+          turn = { ...turn, steps };
+          setStatus(t('处理中…', 'Processing...'));
+          setMessages([...history, turn]);
+        }
+        if (type === 'artifact' && ev.artifact) {
+          turn = { ...turn, artifacts: [...(turn.artifacts ?? []), ev.artifact] };
+          setMessages([...history, turn]);
+        }
         if (type === 'approval_req' && ev.approval_id) {
           setStatus(t('等待人工审批：{tool}', 'Awaiting approval: {tool}', { tool: ev.tool || 'tool' }));
           const nowISO = new Date().toISOString();

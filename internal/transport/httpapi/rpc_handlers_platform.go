@@ -19,7 +19,7 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
-		Method: "system.spec", Group: "system", Scope: "invoke",
+		Method: "system.spec", Group: "system", Scope: "public",
 		SummaryZH: "获取 Agent 接入规范文档", SummaryEN: "Get Agent integration spec markdown",
 		Example: map[string]any{},
 	}, func(_ context.Context, _ string, _ struct{}) (map[string]any, error) {

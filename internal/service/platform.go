@@ -14,8 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/bridge/runtime"
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/infra/minio"
 	"github.com/NeverTeaser/apex/internal/service/sessionid"
 	"github.com/NeverTeaser/apex/internal/service/turn"
@@ -59,6 +61,14 @@ type (
 		UpsertCredentialSecret(ctx context.Context, namespace, name, key, value string) error
 		GetCredentialSecret(ctx context.Context, namespace, name, key string) (string, error)
 	}
+	scopedSecretManager interface {
+		UpsertScopedCredentialSecret(ctx context.Context, namespace, name, key, value, tenantScope string) error
+		EnsureCredentialSecretLabel(ctx context.Context, namespace, name, tenantScope string) error
+		EnsureTenantCredentialPolicy(ctx context.Context, atespace string, allowedNamespaces []string) error
+	}
+	coreDNSZoneEnsurer interface {
+		EnsureCoreDNSEgressZone(ctx context.Context, aliasZone string) error
+	}
 	ObjectStore interface {
 		Bucket() string
 		Endpoint() string
@@ -94,6 +104,14 @@ type (
 		activeTurnCache      *ttlCache[string, *cachedRunTurn]
 		quotaCache           *ttlCache[string, domain.TenantQuota]
 		resourceCache        *ttlCache[string, domain.SystemResourceStatus]
+		harnessAgentCache    *ttlCache[string, domain.HarnessAgent]
+		harness              *harness.Engine
+		redis                redisHotStore
+		harnessMu            sync.Mutex
+		harnessCancels       map[string]context.CancelFunc
+		harnessApprovals     *runtime.ApprovalBroker
+		warmPoolMu           sync.Mutex
+		warmPool             map[string][]string
 		startedAt            time.Time
 		limiter              *slidingWindowLimiter
 		metrics              *Metrics
@@ -118,8 +136,13 @@ func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store Ob
 		cfg: cfg, ax: ax, secrets: secrets, store: store, hub: hub, log: cmp.Or(logger, slog.Default()), specMD: specMD,
 		collabCalls: map[string]int{}, collabWorkers: map[string]map[string]struct{}{},
 		keyTouchCache: newTTLCache[string, struct{}](4096), activeTurnCache: newTTLCache[string, *cachedRunTurn](512),
-		quotaCache: newTTLCache[string, domain.TenantQuota](1024), resourceCache: newTTLCache[string, domain.SystemResourceStatus](8), startedAt: time.Now(),
-		limiter: newSlidingWindowLimiter(), metrics: NewMetrics(),
+		quotaCache: newTTLCache[string, domain.TenantQuota](1024), resourceCache: newTTLCache[string, domain.SystemResourceStatus](8),
+		harnessAgentCache: newTTLCache[string, domain.HarnessAgent](2048),
+		harnessCancels:    map[string]context.CancelFunc{},
+		harnessApprovals:  runtime.NewApprovalBroker(),
+		warmPool:          map[string][]string{},
+		startedAt:         time.Now(),
+		limiter:           newSlidingWindowLimiter(), metrics: NewMetrics(),
 		outboxWake: make(chan struct{}, 1),
 		dreamWake:  make(chan struct{}, 1),
 		shutdownCh: make(chan struct{}),
@@ -134,14 +157,28 @@ func (s *HubService) requireMeta(msg string) error {
 func (s *HubService) Config() config.Config { return s.cfg }
 func (s *HubService) Hub() *SessionHub      { return s.hub }
 func (s *HubService) Metrics() *Metrics     { return s.metrics }
-func (s *HubService) SpecMarkdown() string  { return s.specMD }
-func (s *HubService) BrandName() string     { return defaultStr(s.cfg.BrandName, "Apex") }
+func (s *HubService) SpecMarkdown() string {
+	brand := s.BrandName()
+	if brand == "" || brand == "Apex" {
+		return s.specMD
+	}
+	return strings.ReplaceAll(s.specMD, "Apex", brand)
+}
+func (s *HubService) BrandName() string { return defaultStr(s.cfg.BrandName, "Apex") }
 func (s *HubService) DefaultGatewayName() string {
 	return defaultStr(s.cfg.DefaultGatewayName, "platform-ai-gw")
 }
 func (s *HubService) EgressAliasDomain() string                     { return normalizeAliasDomain(s.cfg.EgressAliasDomain) }
 func (s *HubService) WithMetadataStore(m MetadataStore) *HubService { s.meta = m; return s }
-func (s *HubService) HasMetadataStore() bool                        { return s.meta != nil }
+func (s *HubService) WithHarnessEngine(e *harness.Engine) *HubService {
+	s.harness = e
+	return s
+}
+func (s *HubService) WithRedisStore(r redisHotStore) *HubService {
+	s.redis = r
+	return s
+}
+func (s *HubService) HasMetadataStore() bool { return s.meta != nil }
 func (s *HubService) normalizeAtespace(ns string) string {
 	return defaultStr(ns, s.cfg.DefaultAtespace)
 }
@@ -194,14 +231,22 @@ func (s *HubService) ReadyCheck(ctx context.Context) (bool, map[string]any) {
 			pgReady = s.meta.Ping(c) == nil
 		})
 	}
+	redisReady := true
+	if s.redis != nil {
+		redisReady = false
+		withTimeout(ctx, 2*time.Second, func(c context.Context) {
+			redisReady = s.redis.Ping(c) == nil
+		})
+	}
 	haMode := defaultStr(s.cfg.HAMode, "local")
 	haStatus := s.hub.ClusterBusStatus(haMode)
 	haReady := haMode == "local" || (haStatus.Enabled && haStatus.Ready)
-	ok := pgReady && haReady
+	ok := pgReady && redisReady && haReady
 	return ok, map[string]any{
 		"status":   pick(ok, "ready", "not_ready"),
 		"time":     time.Now().UTC().Format(time.RFC3339),
 		"postgres": map[string]any{"enabled": s.meta != nil, "ready": pgReady},
+		"redis":    map[string]any{"enabled": s.redis != nil, "ready": redisReady},
 		"ha_bus":   haStatus,
 	}
 }

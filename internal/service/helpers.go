@@ -241,6 +241,68 @@ func (s *HubService) putSecret(ctx context.Context, name, key, val string) error
 	}
 	return errUp(s.secrets.UpsertCredentialSecret(ctx, "default", name, key, val))
 }
+func (s *HubService) putScopedSecret(ctx context.Context, tenantScope, name, key, val string) error {
+	if s.secrets == nil {
+		return errUnavail("secret store unavailable")
+	}
+	if sm, ok := s.secrets.(scopedSecretManager); ok {
+		return errUp(sm.UpsertScopedCredentialSecret(ctx, "default", name, key, val, tenantScope))
+	}
+	return errUp(s.secrets.UpsertCredentialSecret(ctx, "default", name, key, val))
+}
+func (s *HubService) ensureSecretScopeLabel(ctx context.Context, name, tenantScope string) {
+	sm, ok := s.secrets.(scopedSecretManager)
+	if !ok || strings.TrimSpace(name) == "" || strings.TrimSpace(tenantScope) == "" {
+		return
+	}
+	s.warnErr("sync credential secret scope label failed", sm.EnsureCredentialSecretLabel(ctx, "default", strings.TrimSpace(name), tenantScope), "secret", name, "scope", tenantScope)
+}
+func (s *HubService) ensureTenantCredentialPolicy(ctx context.Context, atespace string) {
+	sm, ok := s.secrets.(scopedSecretManager)
+	ns := strings.TrimSpace(atespace)
+	if !ok || ns == "" {
+		return
+	}
+	s.warnErr("sync k8s-credential-provider namespace policy failed", sm.EnsureTenantCredentialPolicy(ctx, ns, []string{"ax-system", "default"}), "atespace", ns)
+}
+
+// SyncTenantCredentialPolicies idempotently reconciles scope labels on default/model secrets and
+// ensures every existing tenant atespace is authorized in k8s-credential-provider-namespace-policy.
+func (s *HubService) SyncTenantCredentialPolicies(ctx context.Context) {
+	if _, ok := s.secrets.(scopedSecretManager); !ok {
+		return
+	}
+	if defSec := strings.TrimSpace(s.cfg.DefaultSecret); defSec != "" {
+		s.ensureSecretScopeLabel(ctx, defSec, "shared")
+	}
+	s.ensureTenantCredentialPolicy(ctx, defaultStr(s.cfg.DefaultAtespace, "default"))
+	if s.meta == nil {
+		return
+	}
+	if tenants, err := s.meta.ListTenants(ctx); err == nil {
+		for _, tn := range tenants {
+			s.ensureTenantCredentialPolicy(ctx, tn.Slug)
+		}
+	}
+	if models, err := s.meta.ListModelConfigs(ctx); err == nil {
+		for _, m := range models {
+			if strings.TrimSpace(m.SecretName) == "" {
+				continue
+			}
+			scope := pick(m.IsShared || strings.TrimSpace(m.TenantID) == "", "shared", m.TenantID)
+			s.ensureSecretScopeLabel(ctx, m.SecretName, scope)
+		}
+	}
+}
+
+func (s *HubService) EnsureCoreDNSEgressZone(ctx context.Context) {
+	ensurer, ok := s.secrets.(coreDNSZoneEnsurer)
+	if !ok || ensurer == nil {
+		return
+	}
+	zone := s.EgressAliasDomain()
+	s.warnErr("sync CoreDNS egress alias zone failed", ensurer.EnsureCoreDNSEgressZone(ctx, zone), "zone", zone)
+}
 func mustGet[T any](ctx context.Context, id string, get func(context.Context, string) (*T, error), notFoundMsg string) (*T, error) {
 	if item, err := get(ctx, strings.TrimSpace(id)); err != nil {
 		return nil, errUp(err)

@@ -57,18 +57,20 @@ type (
 		UpdatedAt time.Time     `json:"updated_at"`
 	}
 	turnRuntime struct {
-		prof                                     *protocol.BridgeRuntimeProfile
-		model, systemPrompt, sessionPath         string
-		webSearch, webSearchForced, collabActive bool
-		allowedBuiltins                          map[string]bool
-		skills                                   []runtime.ActiveSkill
-		skillMap                                 map[string]runtime.ActiveSkill
-		memories                                 []protocol.BridgeRuntimeMemory
-		memoryMap                                map[string]protocol.BridgeRuntimeMemory
-		sessionEnv                               map[string]string
-		maxSteps                                 int
-		mcpSess                                  *mcpclient.TurnSession
-		openAITools                              []map[string]any
+		prof                                        *protocol.BridgeRuntimeProfile
+		model, systemPrompt, sessionPath, sessionID string
+		authHeaderName, authHeaderPrefix            string
+		sessionSystemPrompt                         string
+		webSearch, webSearchForced, collabActive    bool
+		allowedBuiltins                             map[string]bool
+		skills                                      []runtime.ActiveSkill
+		skillMap                                    map[string]runtime.ActiveSkill
+		memories                                    []protocol.BridgeRuntimeMemory
+		memoryMap                                   map[string]protocol.BridgeRuntimeMemory
+		sessionEnv                                  map[string]string
+		maxSteps                                    int
+		mcpSess                                     *mcpclient.TurnSession
+		openAITools                                 []map[string]any
 	}
 	Runner struct {
 		locks                                                       runtime.SessionLockMap
@@ -122,6 +124,25 @@ func (r *Runner) sessionPathFor(prof *protocol.BridgeRuntimeProfile, sid string)
 	_ = os.MkdirAll(dir, 0o750)
 	return filepath.Join(dir, "session.json")
 }
+
+const maxCachedSessions = 256
+
+func (r *Runner) evictOldestSessionLocked() {
+	if len(r.sessions) < maxCachedSessions {
+		return
+	}
+	var oldestKey string
+	var oldestTime time.Time
+	for k, v := range r.sessions {
+		if oldestKey == "" || v.UpdatedAt.Before(oldestTime) {
+			oldestKey, oldestTime = k, v.UpdatedAt
+		}
+	}
+	if oldestKey != "" {
+		delete(r.sessions, oldestKey)
+	}
+}
+
 func (r *Runner) loadSession(cacheKey, sid, sessPath, sysPrompt string) *persistedSession {
 	r.sessionsMu.Lock()
 	s := r.sessions[cacheKey]
@@ -130,8 +151,10 @@ func (r *Runner) loadSession(cacheKey, sid, sessPath, sysPrompt string) *persist
 		if data, err := os.ReadFile(sessPath); err == nil && json.Unmarshal(data, s) == nil && len(s.Messages) > 0 {
 			s.SessionID, s.Messages = sid, sanitizeTrailingIncompleteTurn(s.Messages)
 		}
+		r.evictOldestSessionLocked()
 		r.sessions[cacheKey] = s
 	}
+	s.UpdatedAt = time.Now()
 	r.sessionsMu.Unlock()
 	if len(s.Messages) == 0 || s.Messages[0].Role != "system" {
 		s.Messages = append([]chatMessage{{Role: "system", Content: sysPrompt}}, s.Messages...)
@@ -204,7 +227,11 @@ func resolveAllowedBuiltins(prof *protocol.BridgeRuntimeProfile, cfgMode string,
 }
 func (r *Runner) prepareTurnRuntime(ctx context.Context, sid, modelOverride string) *turnRuntime {
 	prof, sc, mcpServers := runtime.RuntimeProfileFrom(ctx), runtime.SessionTurnConfigFrom(ctx), r.staticMCPServers
-	rt := &turnRuntime{prof: prof, model: r.cfg.Model.Model, webSearch: r.cfg.WebSearch, collabActive: r.cfg.Collab.Enabled, skillMap: map[string]runtime.ActiveSkill{}, memoryMap: map[string]protocol.BridgeRuntimeMemory{}, sessionEnv: sc.Env, maxSteps: sc.MaxSteps, sessionPath: r.sessionPathFor(prof, sid)}
+	profileID := ""
+	if prof != nil {
+		profileID = prof.ProfileID
+	}
+	rt := &turnRuntime{prof: prof, model: r.cfg.Model.Model, webSearch: r.cfg.WebSearch, collabActive: r.cfg.Collab.Enabled, skillMap: map[string]runtime.ActiveSkill{}, memoryMap: map[string]protocol.BridgeRuntimeMemory{}, sessionEnv: sc.Env, sessionSystemPrompt: strings.TrimSpace(sc.SystemPrompt), maxSteps: sc.MaxSteps, sessionPath: r.sessionPathFor(prof, sid), sessionID: proxy.BuildUpstreamSessionID(r.cfg.Atespace, r.cfg.TaskName, profileID, sid)}
 	rt.memories = runtime.ResolveMemorySlugs(sc.Memories)
 	// Do not copy private documents to the shared workspace. This runner can
 	// always use read_memory, including for documents loaded lazily.
@@ -234,6 +261,17 @@ func (r *Runner) prepareTurnRuntime(ctx context.Context, sid, modelOverride stri
 		rt.skills = runtime.LoadSkillsFromDir(profSkillsDir)
 	} else {
 		rt.skills = runtime.LoadSkillsFromDir(filepath.Join(r.internalDir, "skills"))
+	}
+	if len(sc.MCPServers) > 0 {
+		mcpServers = sc.MCPServers
+	}
+	if len(sc.Skills) > 0 {
+		rt.skills = make([]runtime.ActiveSkill, 0, len(sc.Skills))
+		for _, sk := range sc.Skills {
+			if name := strings.TrimSpace(sk.Name); name != "" {
+				rt.skills = append(rt.skills, runtime.ActiveSkill{Name: name, Description: name, Content: sk.Content})
+			}
+		}
 	}
 	for _, as := range rt.skills {
 		rt.skillMap[strings.ToLower(as.Name)] = as
@@ -266,6 +304,9 @@ func (r *Runner) buildTurnSystemPrompt(rt *turnRuntime) string {
 	}
 	if prof != nil {
 		raw = append(raw, prof.SystemPrompt)
+	}
+	if rt.sessionSystemPrompt != "" {
+		raw = append(raw, rt.sessionSystemPrompt)
 	}
 	if len(rt.skills) > 0 {
 		var sb strings.Builder

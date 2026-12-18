@@ -82,10 +82,13 @@ func (s *HubService) UpsertGateway(ctx context.Context, req domain.CreateGateway
 			headerName, headerPrefix = pick(existingAIHeader != "", existingAIHeader, "Authorization"), pick(existingAIHeader != "", existingAIPrefix, cmp.Or(headerPrefix, "Bearer "))
 		}
 		if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" {
-			if err := s.putSecret(ctx, secretName, secretKey, apiKey); err != nil {
+			if err := s.putScopedSecret(ctx, atespace, secretName, secretKey, apiKey); err != nil {
 				return nil, err
 			}
+		} else if secretName == s.cfg.DefaultSecret {
+			s.ensureSecretScopeLabel(ctx, secretName, "shared")
 		}
+		s.ensureTenantCredentialPolicy(ctx, atespace)
 		makeAuthRule := func(host string, port int, hdr, pfx, sec, key string) map[string]any {
 			r := map[string]any{"hostnames": []string{host}, "effects": gateway.BuildReplaceHeadersEffects(hdr, pfx, sec, key)}
 			mapSetIf(r, "ports", port > 0, map[string]any{"numbers": []int{port}})
@@ -98,7 +101,7 @@ func (s *HubService) UpsertGateway(ctx context.Context, req domain.CreateGateway
 			if !ok {
 				return nil, errInvalid("不支持的 git_header_mode %q（仅支持 basic / bearer / private-token）", gitMode)
 			} else if tok := strings.TrimSpace(req.GitToken); tok != "" {
-				if err := s.putSecret(ctx, gitSecretName, "git-auth", pick(gitMode == "basic", base64.StdEncoding.EncodeToString([]byte(defaultStr(req.GitUsername, "oauth2")+":"+tok)), tok)); err != nil {
+				if err := s.putScopedSecret(ctx, atespace, gitSecretName, "git-auth", pick(gitMode == "basic", base64.StdEncoding.EncodeToString([]byte(defaultStr(req.GitUsername, "oauth2")+":"+tok)), tok)); err != nil {
 					return nil, err
 				}
 			}

@@ -40,8 +40,14 @@ func (s *HubService) ListTasks(ctx context.Context, atespace string) (map[string
 	return withTenant(ctx, s, atespace, "caller", false, func(ns string) (map[string]any, error) {
 		var resp map[string]any
 		var listErr error
+		var harnessList []domain.HarnessAgent
 		artCounts, taskOwners, wg := map[string]int{}, map[string]domain.TaskOwnerRecord(nil), sync.WaitGroup{}
 		wg.Go(func() { resp, listErr = s.ax.ListTasks(ctx, ns) })
+		if s.harness != nil {
+			if hs, ok := s.harnessStore(); ok {
+				wg.Go(func() { harnessList, _ = hs.ListHarnessAgents(ctx, ns) })
+			}
+		}
 		if am, ok := s.meta.(artifactMetaStore); ok {
 			wg.Go(func() {
 				withTimeout(ctx, 2*time.Second, func(lctx context.Context) {
@@ -67,28 +73,41 @@ func (s *HubService) ListTasks(ctx context.Context, atespace string) (map[string
 			wg.Go(func() { taskOwners, _ = s.meta.ListTaskOwners(ctx, ns) })
 		}
 		wg.Wait()
-		if listErr != nil {
+		if listErr != nil && len(harnessList) == 0 {
 			return nil, errUp(listErr)
 		}
-		if _, ok := resp["tasks"].([]any); ok {
-			visible := []any{}
-			p, hasP := domain.AuthPrincipalFrom(ctx)
-			eachAXItem(resp, "tasks", func(t map[string]any, name string) {
-				if !hasP || domain.PrincipalAllowsAgent(p, name) {
-					ownerRec := taskOwners[name]
-					t["artifact_count"] = artCounts[name]
-					s.enrichTaskBridge(t, defaultStr(mapStr(t, "metadata", "atespace"), ns), name, &ownerRec)
-					visible = append(visible, t)
-				}
-			})
-			resp["tasks"] = visible
+		if resp == nil {
+			resp = map[string]any{"tasks": []any{}}
 		}
+		visible := []any{}
+		seen := map[string]bool{}
+		p, hasP := domain.AuthPrincipalFrom(ctx)
+		for _, ha := range harnessList {
+			if !hasP || domain.PrincipalAllowsAgent(p, ha.Name) {
+				seen[ha.Name] = true
+				visible = append(visible, s.harnessAgentToTaskMap(ha, artCounts[ha.Name]))
+			}
+		}
+		eachAXItem(resp, "tasks", func(t map[string]any, name string) {
+			if !seen[name] && !isInternalLazySandboxTask(t) && (!hasP || domain.PrincipalAllowsAgent(p, name)) {
+				ownerRec := taskOwners[name]
+				t["artifact_count"] = artCounts[name]
+				s.enrichTaskBridge(t, defaultStr(mapStr(t, "metadata", "atespace"), ns), name, &ownerRec)
+				visible = append(visible, t)
+			}
+		})
+		resp["tasks"] = visible
 		return resp, nil
 	})
 }
 
 func (s *HubService) GetTask(ctx context.Context, atespace, name string) (map[string]any, error) {
 	return withTask(ctx, s, atespace, name, false, func(ns string) (map[string]any, error) {
+		if s.harness != nil {
+			if ha, err := s.getHarnessAgent(ctx, ns, name); err == nil && ha != nil {
+				return s.harnessAgentToTaskMap(*ha, 0), nil
+			}
+		}
 		resp, err := s.ax.GetTask(ctx, ns, name)
 		if err != nil {
 			if isNotFoundError(err) {
@@ -103,6 +122,9 @@ func (s *HubService) GetTask(ctx context.Context, atespace, name string) (map[st
 
 func (s *HubService) EnsureTaskExists(ctx context.Context, atespace, taskName string) error {
 	ns := s.normalizeAtespace(atespace)
+	if s.isHarnessAgent(ctx, ns, taskName) {
+		return nil
+	}
 	if s.ax == nil {
 		return nil
 	}
@@ -121,6 +143,9 @@ func (s *HubService) EnsureTaskExists(ctx context.Context, atespace, taskName st
 
 // IsTaskDeleted reports true only when AX explicitly returns NotFound for the task.
 func (s *HubService) IsTaskDeleted(ctx context.Context, atespace, taskName string) bool {
+	if s.isHarnessAgent(ctx, atespace, taskName) {
+		return false
+	}
 	if s.ax == nil {
 		return false
 	}
@@ -191,6 +216,18 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 			return nil, err
 		}
 		wsPath, effectiveCPU, effectiveMem, wsName := path.Clean(wsPath), defaultStr(reqCPU, s.defaultTaskCPU()), defaultStr(reqMem, s.defaultTaskMemory()), strings.TrimSpace(req.WorkspaceName)
+		if s.harness != nil && s.meta != nil && runner == "builtin-react" && actualBridgeRunner == "builtin-react" {
+			resolvedEnv, envErr := s.resolveTaskEnv(ctx, ns, runner, actualBridgeRunner, req.EnvProfileIDs, req.ExtraEnv)
+			if envErr != nil {
+				return nil, envErr
+			}
+			effectiveWebSearch := pick(modelCfg != nil, mc.WebSearch && ptrOr(req.WebSearch, mc.WebSearch), ptrOr(req.WebSearch, false))
+			var collabTargets []string
+			if req.EnableCollab && len(req.CollabAllowedAgents) > 0 && !slices.ContainsFunc(req.CollabAllowedAgents, func(a string) bool { return strings.TrimSpace(a) == "*" }) {
+				collabTargets = slices.DeleteFunc(dedupeTrimStrings(req.CollabAllowedAgents), func(a string) bool { return a == req.Name })
+			}
+			return s.createHarnessAgent(ctx, ns, req, mc, resolvedSkillIDs, resolvedMCPBindings, resolvedEnv.Vars, effectiveCPU, effectiveMem, effectiveWebSearch, toolMode, enabledTools, collabTargets)
+		}
 		var taskProfileOverride map[string]any
 		if wsName == "" {
 			wsName = workspace.SystemNameForResources(defWS, effectiveCPU, effectiveMem)
@@ -308,6 +345,21 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 
 func (s *HubService) SuspendTask(ctx context.Context, atespace, name string) (map[string]any, error) {
 	return withTask(ctx, s, atespace, name, true, func(ns string) (map[string]any, error) {
+		if s.harness != nil {
+			if ha, err := s.getHarnessAgent(ctx, ns, name); err == nil && ha != nil {
+				s.AbortRunningRunsForTask(ctx, ns, name, "实例已休眠")
+				if ha.SandboxTaskName != "" && s.ax != nil {
+					s.hub.DisconnectBridge(ns, ha.SandboxTaskName)
+					_, _ = s.ax.SuspendTask(ctx, ns, ha.SandboxTaskName)
+					if hs, ok := s.harnessStore(); ok {
+						_ = hs.UpdateHarnessSandboxState(ctx, ns, name, ha.SandboxTaskName, "suspended", ha.SandboxLastUsedAt)
+						s.invalidateHarnessAgentCache(ctx, ns, name)
+					}
+					ha.SandboxState = "suspended"
+				}
+				return s.harnessAgentToTaskMap(*ha, 0), nil
+			}
+		}
 		s.AbortRunningRunsForTask(ctx, ns, name, "实例已休眠")
 		result, err := s.ax.SuspendTask(ctx, ns, name)
 		if err != nil {
@@ -325,6 +377,11 @@ func (s *HubService) SuspendTask(ctx context.Context, atespace, name string) (ma
 
 func (s *HubService) ResumeTask(ctx context.Context, atespace, name string) (map[string]any, error) {
 	return withTask(ctx, s, atespace, name, true, func(ns string) (map[string]any, error) {
+		if s.harness != nil {
+			if ha, err := s.getHarnessAgent(ctx, ns, name); err == nil && ha != nil {
+				return s.harnessAgentToTaskMap(*ha, 0), nil
+			}
+		}
 		if online, _, _ := s.hub.IsOnline(ns, name); !online {
 			if err := s.CheckTaskQuota(ctx, ns); err != nil {
 				return nil, err
@@ -347,6 +404,13 @@ func (s *HubService) DeleteTask(ctx context.Context, atespace, name string) erro
 	ns, err := s.taskScope(ctx, atespace, name, true)
 	if err != nil {
 		return err
+	}
+	if s.harness != nil {
+		if deleted, derr := s.deleteHarnessAgent(ctx, ns, name); derr != nil {
+			return derr
+		} else if deleted {
+			return nil
+		}
 	}
 	s.AbortRunningRunsForTask(ctx, ns, name, "实例已删除")
 	s.hub.DisconnectBridge(ns, name)

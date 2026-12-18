@@ -53,7 +53,7 @@ func (s *Server) streamChatSSE(w http.ResponseWriter, r *http.Request, p chatStr
 
 	p.downlink.ReqID, p.downlink.TraceID = reqID, traceID
 	s.svc.EnrichDownlinkForSession(p.execCtx, p.atespace, p.taskName, p.mappedSID, &p.downlink)
-	evCh, cleanup, err := s.svc.Hub().OpenRequest(p.atespace, p.taskName, p.downlink)
+	evCh, cleanup, err := s.svc.OpenRunRequest(p.execCtx, p.atespace, p.taskName, p.downlink)
 	if err != nil {
 		s.svc.FailOrphanedRun(p.execCtx, reqID, err.Error())
 		sendSSE(w, flusher, "error", p.errPayload(reqID, err))

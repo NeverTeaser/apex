@@ -57,11 +57,17 @@ func (s *HubService) StartRunWithOptions(ctx context.Context, opts StartRunOptio
 		callerType, callerID, callerName = domain.CallerIdentityFrom(ctx)
 	}
 	model, modelConfigID := strings.TrimSpace(opts.Model), strings.TrimSpace(opts.ModelConfigID)
+	_, runner, _ := s.hub.IsOnline(ns, opts.TaskName)
+	if s.harness != nil {
+		if ha, err := s.getHarnessAgent(ctx, ns, opts.TaskName); err == nil && ha != nil {
+			runner = defaultStr(runner, "builtin-react")
+			model, modelConfigID = defaultStr(model, ha.Model), defaultStr(modelConfigID, ha.ModelConfigID)
+		}
+	}
 	if (model == "" || modelConfigID == "") && s.ax != nil {
 		m, mcid := s.resolveTaskModelInfo(ctx, ns, opts.TaskName)
 		model, modelConfigID = defaultStr(model, m), defaultStr(modelConfigID, mcid)
 	}
-	_, runner, _ := s.hub.IsOnline(ns, opts.TaskName)
 	s.warnErr("create agent_run record failed", s.meta.CreateRun(ctx, domain.AgentRun{
 		ID: opts.RunID, TraceID: traceID, ParentRunID: strings.TrimSpace(opts.ParentRunID), Atespace: ns, TaskName: opts.TaskName,
 		SmartAgentID: strings.TrimSpace(opts.SmartAgentID), SmartAgentName: strings.TrimSpace(opts.SmartAgentName), TeamID: strings.TrimSpace(opts.TeamID),
@@ -108,6 +114,10 @@ func attachEventSeq(ev *protocol.BridgeEvent, seq int) {
 }
 func (s *HubService) RecordBridgeEvent(ctx context.Context, ev protocol.BridgeEvent) {
 	now, seq := time.Now().UTC(), 0
+	if ev.Type == protocol.EventToolExecDone {
+		s.emitRunEvent(ev, 0, now)
+		return
+	}
 	if s.meta != nil && ev.ReqID != "" {
 		if gotSeq, err := s.meta.AppendRunEvent(ctx, ev.ReqID, ev); err == nil {
 			seq = gotSeq
@@ -135,13 +145,13 @@ func (s *HubService) RecordBridgeEventsBatch(ctx context.Context, events []proto
 	now := time.Now().UTC()
 	for i := 0; i < len(events); {
 		reqID := events[i].ReqID
-		if reqID == "" {
+		if reqID == "" || events[i].Type == protocol.EventToolExecDone {
 			s.RecordBridgeEvent(ctx, events[i])
 			i++
 			continue
 		}
 		j := i + 1
-		for j < len(events) && events[j].ReqID == reqID {
+		for j < len(events) && events[j].ReqID == reqID && events[j].Type != protocol.EventToolExecDone {
 			j++
 		}
 		group := events[i:j]
@@ -284,8 +294,10 @@ func (s *HubService) staleRunReason(run *domain.AgentRun, lastActivity time.Time
 		return "任务执行超过 20 分钟上限，已自动中止"
 	} else if time.Since(lastActivity) > 5*time.Minute {
 		return "超过 5 分钟无输出响应，已自动结束同步"
-	} else if online, _, _ := s.hub.IsOnline(run.Atespace, run.TaskName); !online && time.Since(lastActivity) > 45*time.Second {
-		return "沙箱连接已离线，执行流中断"
+	} else if !s.isHarnessRunActive(run.ID) && !s.isHarnessAgent(context.Background(), run.Atespace, run.TaskName) {
+		if online, _, _ := s.hub.IsOnline(run.Atespace, run.TaskName); !online && time.Since(lastActivity) > 45*time.Second {
+			return "沙箱连接已离线，执行流中断"
+		}
 	}
 	return ""
 }
@@ -414,6 +426,7 @@ func (s *HubService) CancelRun(ctx context.Context, atespace, taskName, runID st
 	} else if err := firstErr(rejectf((atespace != "" && !strings.EqualFold(run.Atespace, s.normalizeAtespace(atespace))) || (taskName != "" && run.TaskName != taskName), errNF, "run %q not found", id), rejectf(run.Status != "running", domain.ErrConflict, "run %q is already in terminal state %q", id, run.Status)); err != nil {
 		return nil, err
 	}
+	s.cancelHarnessRun(ctx, run.ID)
 	_ = s.hub.DispatchAsync(run.Atespace, run.TaskName, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: run.ID, SessionID: run.SessionID})
 	events, _ := s.meta.ListRunEvents(ctx, run.ID, 0)
 	cancelEv := protocol.BridgeEvent{Task: run.TaskName, Atespace: run.Atespace, ReqID: run.ID, Type: protocol.EventError, Error: "canceled by client", Meta: map[string]any{"canceled": true}}

@@ -199,7 +199,7 @@ func (s *HubService) dispatchCollabExecution(ctx context.Context, req domain.Col
 		}
 		traceID := s.StartRunWithOptions(ctx, StartRunOptions{RunID: runID, TraceID: req.TraceID, ParentRunID: req.ParentRunID, Atespace: d.ns, TaskName: d.workerTask, SmartAgentID: d.targetAgentID, SmartAgentName: d.targetAgentName, TeamID: d.rawTeamID, SessionID: sid, Prompt: req.Prompt, Source: domain.RunSourceCollab, CallerType: "agent", CallerID: d.callerAgentID, CallerName: d.callerLabel, Model: d.targetModel, ModelConfigID: d.targetModelConfigID})
 		// INV-28: Always propagate CallDepth = req.CallDepth + 1 across both SmartAgent and Task branches.
-		if err := s.hub.DispatchAsync(d.ns, d.workerTask, protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: runID, TraceID: traceID, ProfileID: d.targetAgentID, ConfigVersion: d.configVersion, TeamID: d.rawTeamID, CallDepth: d.nextDepth, SessionID: sid, Content: req.Prompt, Model: d.targetModel, InputArtifacts: req.InputArtifacts}); err != nil {
+		if err := s.DispatchAsyncRun(ctx, d.ns, d.workerTask, protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: runID, TraceID: traceID, ProfileID: d.targetAgentID, ConfigVersion: d.configVersion, TeamID: d.rawTeamID, CallDepth: d.nextDepth, SessionID: sid, Content: req.Prompt, Model: d.targetModel, InputArtifacts: req.InputArtifacts}); err != nil {
 			s.failOrphanedRun(ctx, runID, err.Error())
 			return failAsync("派发失败: ", errUp(err))
 		}

@@ -36,9 +36,18 @@ export const runnerDisplayName = (r?: string, lang: Lang = getLang()): string =>
 
 export function getTaskStatusInfo(task: AXTask, lang: Lang = getLang()): { label: string; tone: 'ok' | 'warn' | 'muted'; pulse?: boolean } {
   const en = lang === 'en';
+  if (task.execution_mode === 'harness') return { label: en ? 'Ready' : '就绪', tone: 'ok' };
   if (task.bridge?.online) return { label: en ? 'Online' : '在线', tone: 'ok' };
-  const raw = (task.status?.state || '').replace('TASK_STATE_', '');
+  const raw = String(task.status?.state ?? '').replace('TASK_STATE_', '');
   if (raw === 'SUSPENDED') return { label: en ? 'Suspended' : '休眠', tone: 'muted' };
   if (raw === 'WORKING') return { label: en ? 'Starting' : '启动中', tone: 'warn', pulse: true };
   return { label: raw || (en ? 'Ready' : '就绪'), tone: 'muted' };
+}
+
+export function getLazySandboxBadge(task: AXTask, lang: Lang = getLang()): { label: string; tone: 'blue' | 'slate' } | null {
+  if (task.execution_mode !== 'harness') return null;
+  const sb = String(task.sandbox_state ?? task.status?.sandbox_state ?? '').toLowerCase();
+  if (sb === 'running') return { label: lang === 'en' ? 'Sandbox Active' : '沙箱活跃', tone: 'blue' };
+  if (sb === 'suspended') return { label: lang === 'en' ? 'Sandbox Suspended' : '沙箱休眠', tone: 'slate' };
+  return null;
 }

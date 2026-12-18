@@ -216,6 +216,8 @@ func (s *HubService) invokeDreamLLM(ctx context.Context, mc domain.ModelConfig, 
 		return dreamLLMResult{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "apex-agent/1.0")
+	req.Header.Set("x-opencode-session", "apex-dream-"+defaultStr(mc.ID, defaultStr(mc.Name, "default")))
 	if apiKey != "" {
 		req.Header.Set(headerName, headerPrefix+apiKey)
 	}

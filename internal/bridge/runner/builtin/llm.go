@@ -45,11 +45,23 @@ func (r *Runner) doLLMPost(ctx context.Context, ep string, body any, rt *turnRun
 	if err != nil {
 		return nil, err
 	}
+	sessionID := ""
+	if rt != nil {
+		sessionID = rt.sessionID
+	}
 	xak := r.cfg.Model.AuthHeaderMode == "x-api-key"
+	authHdrName := runtime.If(xak, "x-api-key", "Authorization")
+	authHdrVal := runtime.If(xak, r.cfg.Model.APIKey, "Bearer "+r.cfg.Model.APIKey)
+	if rt != nil && strings.TrimSpace(rt.authHeaderName) != "" {
+		authHdrName = strings.TrimSpace(rt.authHeaderName)
+		authHdrVal = rt.authHeaderPrefix + r.cfg.Model.APIKey
+	}
 	hdr := map[string]string{
-		"Content-Type": "application/json", "anthropic-version": runtime.If(anth, "2023-06-01", ""),
-		proxy.HeaderDisableWebSearch:                  runtime.If(rt.webSearchForced && !rt.webSearch, "1", ""),
-		runtime.If(xak, "x-api-key", "Authorization"): runtime.If(xak, r.cfg.Model.APIKey, "Bearer "+r.cfg.Model.APIKey),
+		"Content-Type": "application/json", "User-Agent": proxy.DefaultUserAgent,
+		"anthropic-version":          runtime.If(anth, "2023-06-01", ""),
+		proxy.HeaderOpenCodeSession:  cmp.Or(sessionID, proxy.BuildUpstreamSessionID(r.cfg.Atespace, r.cfg.TaskName)),
+		proxy.HeaderDisableWebSearch: runtime.If(rt != nil && rt.webSearchForced && !rt.webSearch, "1", ""),
+		authHdrName:                  authHdrVal,
 	}
 	resp, err := runtime.DoHTTP(ctx, r.httpClient, http.MethodPost, ep, hdr, raw)
 	if err != nil {

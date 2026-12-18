@@ -4,7 +4,7 @@ import { Activity, Code2, Pause, Pencil, Play, Plus, RefreshCw, Terminal, Trash2
 import { DataTable } from '../components/DataTable';
 import { Badge, Btn, CLS, SearchInput, StatCard, Tabs } from '../components/ui';
 import { isSystemWorkspace } from '../lib/api';
-import { formatTime, getTaskEnv, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
+import { formatTime, getLazySandboxBadge, getTaskEnv, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { AXGateway, AXTask, AgentTemplate } from '../types/api';
 
@@ -45,7 +45,19 @@ export function AgentHubPage({
         );
       },
     },
-    { id: 'status', header: t('状态', 'Status'), accessorFn: (r) => getTaskStatusInfo(r, lang).label, cell: ({ row }) => { const st = getTaskStatusInfo(row.original, lang); return <Badge tone={st.tone === 'ok' ? 'emerald' : st.tone === 'warn' ? 'amber' : 'slate'}>{st.label}</Badge>; } },
+    {
+      id: 'status', header: t('状态', 'Status'), accessorFn: (r) => getTaskStatusInfo(r, lang).label,
+      cell: ({ row }) => {
+        const st = getTaskStatusInfo(row.original, lang);
+        const sb = getLazySandboxBadge(row.original, lang);
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone={st.tone === 'ok' ? 'emerald' : st.tone === 'warn' ? 'amber' : 'slate'}>{st.label}</Badge>
+            {sb && <Badge tone={sb.tone}>{sb.label}</Badge>}
+          </div>
+        );
+      },
+    },
     { id: 'runner', header: t('运行时', 'Runtime'), accessorFn: (r) => getTaskRunner(r), cell: ({ row }) => { const r = getTaskRunner(row.original), br = getTaskEnv(row.original, 'AGENT_RUNNER'); return <Badge tone={r === 'omp' ? 'violet' : r === 'acp' || br === 'acp' ? 'emerald' : r === 'pi' || r === 'builtin-react' ? 'blue' : 'slate'}>{runnerDisplayName(r, lang)}</Badge>; } },
     { id: 'model', header: t('模型 / 网关', 'Model / Gateway'), accessorFn: (r) => getTaskEnv(r, 'AI_MODEL'), cell: ({ row: { original: task } }) => <div><div className="font-mono text-xs">{getTaskEnv(task, 'AI_MODEL')}</div><div className="mt-0.5 text-[11.5px] text-slate-500">{t('网关: {gw}', 'Gateway: {gw}', { gw: task.spec?.gateway?.name || '-' })}</div></div> },
     {
@@ -58,15 +70,21 @@ export function AgentHubPage({
     {
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: task } }) => {
-        const name = task.metadata.name, suspended = (task.status?.state || '').includes('SUSPENDED');
+        const name = task.metadata.name;
+        const isHarness = task.execution_mode === 'harness';
+        const sbState = String(task.sandbox_state ?? task.status?.sandbox_state ?? '').toLowerCase();
+        const suspended = String(task.status?.state ?? '').includes('SUSPENDED');
+        const showLifecycleBtn = !isHarness || sbState === 'running';
         return (
           <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
             <Btn size="xs" title={t('查看调用观测、费用、链路与对话历史', 'View observability, cost, traces, and sessions')} onClick={() => onOpenDetail(name)}><Activity className="h-3 w-3 text-blue-600 dark:text-blue-400" /> {t('观测', 'Observe')}</Btn>
             <Btn size="xs" title={t('打开调试台', 'Open debug console')} onClick={() => onOpenDebug(name)}><Terminal className="h-3 w-3" /> {t('调试', 'Debug')}</Btn>
             <Btn variant="soft" size="xs" title={t('查看 API 与 A2A 接入示例', 'View API & A2A integration examples')} onClick={() => onOpenIntegrate(name)}><Code2 className="h-3 w-3" /> API</Btn>
-            <Btn size="icon" title={suspended ? t('唤醒实例', 'Resume instance') : t('休眠实例', 'Suspend instance')} onClick={() => onTaskAction(name, suspended ? 'resume' : 'suspend')} className={suspended ? 'text-emerald-600' : 'text-amber-600'}>
-              {suspended ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-            </Btn>
+            {showLifecycleBtn && (
+              <Btn size="icon" title={suspended ? t('唤醒实例', 'Resume instance') : isHarness ? t('休眠沙箱', 'Suspend sandbox') : t('休眠实例', 'Suspend instance')} onClick={() => onTaskAction(name, suspended ? 'resume' : 'suspend')} className={suspended ? 'text-emerald-600' : 'text-amber-600'}>
+                {suspended ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              </Btn>
+            )}
             <Btn size="icon" title={t('编辑 Agent 实例配置', 'Edit agent instance config')} onClick={() => onRecreateTask(task)}><Pencil className="h-3.5 w-3.5" /></Btn>
             <Btn variant="danger" size="icon" title={t('删除实例', 'Delete instance')} onClick={() => onDeleteTask(name)}><Trash2 className="h-3.5 w-3.5" /></Btn>
           </div>

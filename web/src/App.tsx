@@ -105,11 +105,15 @@ export function App() {
   const [specOpen, setSpecOpen] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<{ key: string; filename: string; downloadPath: string } | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [guestDocsOpen, setGuestDocsOpen] = useState(() => {
+    const raw = new URLSearchParams(window.location.search).get('view');
+    return raw === 'apidocs' || raw === 'sdk';
+  });
   const urlInitializedRef = useRef(false);
   const skipPushRef = useRef(false);
 
-  const standaloneDocs = view === 'apidocs' && Boolean(initURL.standalone);
-  const standaloneSDK = view === 'sdk' && Boolean(initURL.standalone);
+  const standaloneDocs = view === 'apidocs' && Boolean(initURL.standalone || (!currentUser && guestDocsOpen));
+  const standaloneSDK = view === 'sdk' && Boolean(initURL.standalone || (!currentUser && guestDocsOpen));
   const isStandalone = standaloneDocs || standaloneSDK;
 
   useEffect(() => {
@@ -117,8 +121,8 @@ export function App() {
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
   useEffect(() => {
-    if (!isStandalone) localStorage.setItem(VIEW_KEY, view);
-  }, [view, isStandalone]);
+    if (!isStandalone && currentUser) localStorage.setItem(VIEW_KEY, view);
+  }, [view, isStandalone, currentUser]);
   useEffect(() => {
     if (selectedTask) localStorage.setItem(SELECTED_TASK_KEY, selectedTask);
     else localStorage.removeItem(SELECTED_TASK_KEY);
@@ -177,6 +181,7 @@ export function App() {
       if (st.view === 'observability') setObsTab(st.tab && OBS_TABS.has(st.tab as ObservabilityPageTab) ? (st.tab as ObservabilityPageTab) : 'overview');
       if (st.view === 'apidocs') setDocsSection(st.tab && DOC_SECTIONS.has(st.tab as DocSection) ? (st.tab as DocSection) : 'rpc');
       if (st.view === 'sdk') setDocsSection('sdk');
+      setGuestDocsOpen(st.view === 'apidocs' || st.view === 'sdk');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -372,14 +377,58 @@ export function App() {
     }
   }, [view, currentUser, isAdmin]);
 
+  const toastOverlay = (
+    <div className="fixed right-5 bottom-5 z-50 flex flex-col gap-2">
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className={`rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
+            t.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-200'
+              : t.kind === 'err' ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-950 dark:text-red-200'
+                : 'border-slate-200 bg-white text-slate-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
+          }`}
+        >
+          {t.msg}
+        </div>
+      ))}
+    </div>
+  );
+
   if (!authReady) {
     return <div className="grid h-screen w-screen place-items-center bg-slate-100 text-xs text-slate-500 dark:bg-zinc-950 dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
   }
   if (!currentUser) {
+    if (guestDocsOpen && (view === 'apidocs' || view === 'sdk')) {
+      return (
+        <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
+          <main className="min-w-0 flex-1 overflow-hidden">
+            {view === 'sdk' ? (
+              <SDKPage tasks={[]} standalone brandName={effectiveBrand} onCopy={copyText} />
+            ) : (
+              <APIDocsPage
+                tasks={[]}
+                teams={[]}
+                section={docsSection}
+                onSectionChange={setDocsSection}
+                standalone
+                brandName={effectiveBrand}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                defaultGateway={defaultGateway}
+                defaultBaseURL={sysInfo?.default_ai_base_url || 'https://api.openai.com/v1'}
+                onCopy={copyText}
+              />
+            )}
+          </main>
+          {toastOverlay}
+        </div>
+      );
+    }
     return (
       <LoginPage
         brandName={effectiveBrand} theme={theme} onToggleTheme={toggleTheme}
-        onLoggedIn={(u) => { setCurrentUser(u); notify(t('已登录：{name}', 'Signed in as {name}', { name: u.display_name || u.username }), 'ok'); }}
+        onOpenDocs={() => { setDocsSection('rpc'); setGuestDocsOpen(true); setView('apidocs'); }}
+        onLoggedIn={(u) => { setGuestDocsOpen(false); setCurrentUser(u); notify(t('已登录：{name}', 'Signed in as {name}', { name: u.display_name || u.username }), 'ok'); }}
       />
     );
   }
@@ -511,20 +560,7 @@ export function App() {
       <SpecModal open={specOpen} onClose={() => setSpecOpen(false)} onOpenRegister={() => setRegisterOpen(true)} onCopy={copyText} />
       <ArtifactPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} onCopy={copyText} />
 
-      <div className="fixed right-5 bottom-5 z-50 flex flex-col gap-2">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
-              t.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-200'
-                : t.kind === 'err' ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-950 dark:text-red-200'
-                  : 'border-slate-200 bg-white text-slate-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
-            }`}
-          >
-            {t.msg}
-          </div>
-        ))}
-      </div>
+      {toastOverlay}
     </div>
   );
 }
