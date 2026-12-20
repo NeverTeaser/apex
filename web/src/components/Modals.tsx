@@ -425,11 +425,11 @@ export function CreateAgentModal({
             : t('新建 Agent 实例', 'New Agent Instance')
       }
       headerBottom={
-        <Tabs variant="underline" nowrap stretch value={tab} onChange={switchTab} items={[
+        <Tabs variant="underline" nowrap centered value={tab} onChange={switchTab} items={[
           { id: 'basic', label: t('基础配置', 'Basic'), icon: Cpu },
-          { id: 'tools', label: t('工具与权限', 'Tools & Policy'), icon: Wrench, badge: !supportsTools && !supportsApproval ? '' : (askRuleCount + denyRuleCount) > 0 ? `${askRuleCount ? `${askRuleCount}A` : ''}${askRuleCount && denyRuleCount ? '/' : ''}${denyRuleCount ? `${denyRuleCount}D` : ''}` : !supportsTools ? '' : f.toolPreset === 'none' ? t('已关', 'Off') : f.toolPreset === 'full' ? t('全部', 'All') : `${f.enabledTools.length}/${ALL_TOOLS.length}` },
+          { id: 'tools', label: t('工具与权限', 'Tools & Policy'), icon: Wrench, badge: (askRuleCount + denyRuleCount + offToolCount) || '' },
           { id: 'capabilities', label: t('技能与 MCP', 'Skills & MCP'), icon: Plug, badge: ((supportsSkills ? skillsCnt : 0) + (supportsMCP ? mcpSelectedCnt + (f.mcpJSON.trim() ? 1 : 0) : 0)) || '' },
-          { id: 'collab', label: t('多智能体协作', 'Collaboration'), icon: Network, badge: !f.enableCollab ? '' : f.collabScope === 'selected' && f.collabAllowedAgents.length ? t('已开 · {n}', 'On · {n}', { n: f.collabAllowedAgents.length }) : t('已开', 'On') },
+          { id: 'collab', label: t('多智能体协作', 'Collaboration'), icon: Network, badge: f.enableCollab ? (f.collabScope === 'selected' && f.collabAllowedAgents.length ? f.collabAllowedAgents.length : t('开', 'On')) : '' },
           { id: 'env', label: t('环境变量', 'Env Vars'), icon: SlidersHorizontal, badge: (autoEnvs.length + f.selectedEnvProfileIDs.length + manualEnvCnt) || '' },
         ]} />
       }
@@ -676,32 +676,33 @@ export function CreateAgentModal({
                     });
                     const actions: ReadonlyArray<readonly [ToolPermissionAction | 'off', string, string]> = supportsApproval
                       ? [
-                        ['allow', t('放行', 'Allow'), 'bg-emerald-600 text-white shadow-2xs'],
-                        ['ask', t('审批', 'Ask'), 'bg-amber-500 text-white shadow-2xs'],
-                        ['deny', t('拒绝', 'Deny'), 'bg-red-600 text-white shadow-2xs'],
-                        ...(canDisable ? [['off', t('关闭', 'Off'), 'bg-slate-600 text-white shadow-2xs'] as const] : []),
+                        ['allow', t('放行', 'Allow'), 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
+                        ['ask', t('审批', 'Ask'), 'bg-amber-50 text-amber-700 ring-1 ring-amber-300/80 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/40'],
+                        ['deny', t('拒绝', 'Deny'), 'bg-red-50 text-red-700 ring-1 ring-red-300/80 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/40'],
+                        ...(canDisable ? [['off', t('关闭', 'Off'), 'bg-slate-200/90 text-slate-600 dark:bg-zinc-700 dark:text-zinc-200'] as const] : []),
                       ]
                       : [
-                        ['allow', t('开启', 'On'), 'bg-emerald-600 text-white shadow-2xs'],
-                        ['off', t('关闭', 'Off'), 'bg-slate-600 text-white shadow-2xs'],
+                        ['allow', t('开启', 'On'), 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
+                        ['off', t('关闭', 'Off'), 'bg-slate-200/90 text-slate-600 dark:bg-zinc-700 dark:text-zinc-200'],
                       ];
                     return (
                       <div key={row.id} data-perm-tool={row.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                        <div className={`min-w-0 flex-1 ${isOff ? 'opacity-55' : ''}`}>
+                        <div className={`min-w-0 flex-1 ${isOff ? 'opacity-50' : ''}`}>
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-medium text-slate-800 dark:text-zinc-100">{row.label}</span>
                             <code className="font-mono text-[10.5px] text-slate-400">{row.id}</code>
                           </div>
                           <p className="truncate text-[11px] text-slate-400 dark:text-zinc-500">{row.desc}</p>
                         </div>
-                        <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950">
+                        <div className={`inline-flex shrink-0 items-center rounded-lg border border-slate-200/90 bg-slate-100/80 p-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950 ${supportsTools && supportsApproval && !canDisable ? 'mr-[46px]' : ''}`}>
                           {actions.map(([act, btnLabel, activeCls]) => (
                             <button
                               key={act}
                               type="button"
                               data-perm-action={act}
+                              aria-pressed={cur === act}
                               onClick={() => setState(act)}
-                              className={`rounded-md px-2.5 py-0.5 font-medium transition ${cur === act ? activeCls : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                              className={`w-11 rounded-md py-0.5 text-center font-medium transition ${cur === act ? activeCls : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
                             >
                               {btnLabel}
                             </button>

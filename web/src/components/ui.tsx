@@ -193,17 +193,17 @@ export const SectionCard = ({ title, icon, extra, subtle = true, className = '',
 
 export interface TabItem<K extends string = string> { id: K; label: string; badge?: string | number; icon?: React.ComponentType<{ className?: string }> }
 
-export function Tabs<K extends string>({ items, value, onChange, variant = 'pill', nowrap = false, stretch = false, className = '' }: {
-  items: readonly TabItem<K>[]; value: K; onChange: (v: K) => void; variant?: 'pill' | 'underline' | 'bar'; nowrap?: boolean; stretch?: boolean; className?: string;
+export function Tabs<K extends string>({ items, value, onChange, variant = 'pill', nowrap = false, centered = false, className = '' }: {
+  items: readonly TabItem<K>[]; value: K; onChange: (v: K) => void; variant?: 'pill' | 'underline' | 'bar'; nowrap?: boolean; centered?: boolean; className?: string;
 }) {
   const underline = variant === 'underline', bar = variant === 'bar';
   return (
-    <nav className={underline ? `mt-3 -mb-px flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center ${stretch ? 'w-full gap-1' : 'gap-5'} ${className}` : `inline-flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center border border-slate-200 bg-slate-100/90 text-xs dark:border-zinc-800 dark:bg-zinc-950 ${bar ? 'flex w-full gap-1 rounded-xl p-1' : 'gap-0.5 rounded-lg p-0.5'} ${className}`}>
+    <nav className={underline ? `mt-3 -mb-px flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center ${centered ? 'w-full justify-center gap-7' : 'gap-5'} ${className}` : `inline-flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center border border-slate-200 bg-slate-100/90 text-xs dark:border-zinc-800 dark:bg-zinc-950 ${bar ? 'flex w-full gap-1 rounded-xl p-1' : 'gap-0.5 rounded-lg p-0.5'} ${className}`}>
       {items.map((t) => {
         const active = value === t.id, Icon = t.icon;
         const cls = underline
-          ? `inline-flex ${stretch ? 'min-w-fit flex-1 justify-center px-2' : 'shrink-0'} items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 text-[13px] font-medium transition ${active ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
-          : `inline-flex ${stretch ? 'min-w-fit flex-1 justify-center' : 'shrink-0'} items-center gap-1.5 whitespace-nowrap font-medium transition ${bar ? 'rounded-lg px-3 py-1.5' : 'rounded-md px-2.5 py-1'} ${active ? (bar ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400' : 'bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100') : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`;
+          ? `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 text-[13px] font-medium transition ${active ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
+          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition ${bar ? 'rounded-lg px-3 py-1.5' : 'rounded-md px-2.5 py-1'} ${active ? (bar ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400' : 'bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100') : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`;
         return (
           <button key={t.id} type="button" onClick={() => onChange(t.id)} className={cls}>
             {Icon && <Icon className="h-3.5 w-3.5" />}<span>{t.label}</span>
@@ -272,7 +272,7 @@ export function CodeBox({ code, title, lang, onCopy, headerExtra, className = ''
           {title && <span className="truncate font-sans font-semibold text-slate-800 dark:text-zinc-100">{title}</span>}
           {lang && <span className="text-slate-400">{lang}</span>}{headerExtra}
         </div>
-        {onCopy && <Btn variant="primary" size="xs" className="shrink-0" onClick={() => onCopy(code)}><Copy className="h-3 w-3" /> {t('复制代码', 'Copy')}</Btn>}
+        {onCopy && <Btn variant="secondary" size="xs" className="shrink-0" onClick={() => onCopy(code)}><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</Btn>}
       </div>
       <pre className="max-w-full overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-slate-900 dark:text-zinc-100"><code>{code}</code></pre>
     </div>

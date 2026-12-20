@@ -122,7 +122,11 @@ func collectStructFields(t reflect.Type, depth int, seen map[reflect.Type]bool, 
 	}
 }
 
-func (reg *rpcRegistry) buildOpenAPI(lang string) map[string]any {
+func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = "Apex"
+	}
 	isZH := strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "zh")
 	paths := map[string]any{}
 	tagSeen := map[string]bool{}
@@ -193,10 +197,10 @@ func (reg *rpcRegistry) buildOpenAPI(lang string) map[string]any {
 		}
 	}
 
-	title := "Apex Action JSON-RPC v1"
+	title := brand + " Action JSON-RPC v1"
 	description := "Action-oriented JSON-RPC over HTTP using POST /rpc/v1/{domain}.{action}. All request parameters live in a single JSON body; responses use {ok, data} or {ok: false, error: {code, message}}."
 	if isZH {
-		title = "Apex Action JSON-RPC v1 接口文档"
+		title = brand + " Action JSON-RPC v1 接口文档"
 		description = "动作式 JSON-RPC over HTTP，统一调用 POST /rpc/v1/{domain}.{action}。请求参数集中在 JSON 请求体中，响应统一返回 {ok, data} 或 {ok: false, error: {code, message}}；文件上传与产物下载走 /rpc/v1/files/*。"
 	}
 	const schemeName = "BearerAPIKey"

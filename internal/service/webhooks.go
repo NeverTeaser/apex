@@ -201,7 +201,7 @@ func (s *HubService) TestWebhook(ctx context.Context, id string) (domain.Webhook
 	if err != nil {
 		return domain.WebhookDelivery{}, err
 	}
-	return s.deliverWebhook(ctx, webhookTarget{TenantID: w.TenantID, WebhookID: w.ID, TaskName: w.TaskName, URL: w.URL, Secret: w.Secret, Headers: w.Headers}, domain.WebhookPayload{Event: domain.WebhookEventPing, Timestamp: time.Now().UTC().Format(time.RFC3339), Tenant: w.TenantID, Task: w.TaskName, Status: "ok", Content: "Apex Webhook connectivity test ping."}, 1), nil
+	return s.deliverWebhook(ctx, webhookTarget{TenantID: w.TenantID, WebhookID: w.ID, TaskName: w.TaskName, URL: w.URL, Secret: w.Secret, Headers: w.Headers}, domain.WebhookPayload{Event: domain.WebhookEventPing, Timestamp: time.Now().UTC().Format(time.RFC3339), Tenant: w.TenantID, Task: w.TaskName, Status: "ok", Content: s.BrandName() + " Webhook connectivity test ping."}, 1), nil
 }
 
 func (s *HubService) ReplayWebhookDelivery(ctx context.Context, deliveryID string) (domain.WebhookDelivery, error) {

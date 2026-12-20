@@ -163,3 +163,37 @@ func TestActionJSONRPCv1CatalogOpenAPIAndSecurity(t *testing.T) {
 		t.Fatalf("expected 302 redirect to /platform/?view=sdk&standalone=1, got %d loc=%q", rrRedir.Code, rrRedir.Header().Get("Location"))
 	}
 }
+
+func TestCustomBrandNameDocsAndSpec(t *testing.T) {
+	svc := service.NewHubService(
+		config.Config{DefaultAtespace: "default", BrandName: "NovaHub"},
+		testutil.NewMemAX(), nil, nil, service.NewSessionHub(), nil,
+		"# Apex Spec\n\nWelcome to Apex.",
+	)
+	h := NewServer(svc, nil, nil).Handler()
+
+	rrZh := httptest.NewRecorder()
+	h.ServeHTTP(rrZh, httptest.NewRequest(http.MethodGet, "/rpc/v1/openapi.json?lang=zh", nil))
+	if rrZh.Code != http.StatusOK || !strings.Contains(rrZh.Body.String(), "NovaHub Action JSON-RPC v1 接口文档") {
+		t.Fatalf("zh openapi missing custom brand: %d %s", rrZh.Code, rrZh.Body.String()[:min(200, rrZh.Body.Len())])
+	}
+
+	rrEn := httptest.NewRecorder()
+	h.ServeHTTP(rrEn, httptest.NewRequest(http.MethodGet, "/rpc/v1/openapi.json?lang=en", nil))
+	if rrEn.Code != http.StatusOK || !strings.Contains(rrEn.Body.String(), `"title":"NovaHub Action JSON-RPC v1"`) {
+		t.Fatalf("en openapi missing custom brand: %d", rrEn.Code)
+	}
+
+	rrDocs := httptest.NewRecorder()
+	h.ServeHTTP(rrDocs, httptest.NewRequest(http.MethodGet, "/rpc/v1/docs", nil))
+	if rrDocs.Code != http.StatusOK || !strings.Contains(rrDocs.Body.String(), "<title>NovaHub JSON-RPC v1 Docs</title>") || !strings.Contains(rrDocs.Body.String(), `var bn="NovaHub"`) {
+		t.Fatalf("rpc docs HTML missing custom brand: %d", rrDocs.Code)
+	}
+
+	rrSpec := httptest.NewRecorder()
+	reqSpec := httptest.NewRequest(http.MethodPost, "/rpc/v1/system.spec", bytes.NewReader([]byte(`{}`)))
+	h.ServeHTTP(rrSpec, reqSpec)
+	if rrSpec.Code != http.StatusOK || !strings.Contains(rrSpec.Body.String(), "# NovaHub Spec") || strings.Contains(rrSpec.Body.String(), "Apex") {
+		t.Fatalf("system.spec did not render custom brand: %d %s", rrSpec.Code, rrSpec.Body.String())
+	}
+}

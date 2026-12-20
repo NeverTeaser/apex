@@ -134,8 +134,14 @@ func (s *HubService) requireMeta(msg string) error {
 func (s *HubService) Config() config.Config { return s.cfg }
 func (s *HubService) Hub() *SessionHub      { return s.hub }
 func (s *HubService) Metrics() *Metrics     { return s.metrics }
-func (s *HubService) SpecMarkdown() string  { return s.specMD }
-func (s *HubService) BrandName() string     { return defaultStr(s.cfg.BrandName, "Apex") }
+func (s *HubService) SpecMarkdown() string {
+	brand := s.BrandName()
+	if brand == "Apex" {
+		return s.specMD
+	}
+	return strings.ReplaceAll(s.specMD, "Apex", brand)
+}
+func (s *HubService) BrandName() string { return defaultStr(s.cfg.BrandName, "Apex") }
 func (s *HubService) DefaultGatewayName() string {
 	return defaultStr(s.cfg.DefaultGatewayName, "platform-ai-gw")
 }
