@@ -229,7 +229,7 @@ export interface RunStats extends StatsCore {
   time_series: RunTimeBucket[]; by_source: SourceStatsBreakdown[]; by_agent: AgentStatsBreakdown[];
 }
 export interface TraceSpan {
-  id: string; kind: 'queue' | 'sandbox_boot' | 'llm_step' | 'thinking' | 'tool_call' | 'response' | 'status' | 'error' | 'artifact' | 'webhook' | string;
+  id: string; kind: 'queue' | 'sandbox_boot' | 'llm_step' | 'thinking' | 'tool_call' | 'response' | 'compaction' | 'status' | 'error' | 'artifact' | 'webhook' | string;
   step?: number; name: string; status: 'ok' | 'error' | 'running' | string; start_at: string; end_at: string;
   offset_ms: number; duration_ms: number; input?: string; output?: string; exit_code?: number; meta?: Record<string, unknown>;
 }
@@ -237,6 +237,13 @@ export interface TraceRunNode { run: AgentRunRecord; spans: TraceSpan[]; deliver
 export interface RunTraceDetail {
   trace_id: string; focus_run_id: string; root: TraceRunNode; total_runs: number;
   total_tokens: number; estimated_cost: number; cost_currency: string; total_duration_ms: number;
+}
+export interface SessionTrajectory {
+  atespace: string; task_name: string; session_id: string;
+  runs: TraceRunNode[];
+  total_runs: number; sub_call_count: number; tool_call_count: number;
+  total_duration_ms: number; total_tokens: number; estimated_cost: number; cost_currency: string;
+  compaction_summary?: string; compacted_before?: string; compaction_count?: number;
 }
 export interface StartTiming { source: string; started_at: string; duration_ms: number; pending: boolean; failure?: string }
 export interface GlobalSessionSummary {

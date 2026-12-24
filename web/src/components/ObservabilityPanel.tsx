@@ -196,7 +196,7 @@ export function ObservabilityPanel({
             <Tabs value={tab} onChange={setTab} items={[
               { id: 'overview', label: t('概览与费用', 'Overview & Cost'), icon: BarChart3 },
               { id: 'lifecycle', label: t('会话', 'Sessions'), icon: MessagesSquare, badge: agentSessions.length || undefined },
-              { id: 'traces', label: t('调用链路', 'Traces'), icon: GitBranch, badge: runsTotal || undefined },
+              { id: 'traces', label: t('调用轨迹', 'Trajectories'), icon: GitBranch, badge: runsTotal || undefined },
             ]} />
           )}
         </div>
@@ -460,7 +460,7 @@ export function ObservabilityPanel({
           <div className={`${CLS.card} overflow-hidden`}>
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
               <h4 className="text-sm font-semibold">{t('最近调用记录', 'Recent Runs')}</h4>
-              <button type="button" onClick={() => setTab('traces')} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">{t('查看全部链路 →', 'View all traces →')}</button>
+              <button type="button" onClick={() => setTab('traces')} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">{t('查看全部轨迹 →', 'View all trajectories →')}</button>
             </div>
             <RunsTable runs={runs.slice(0, 8)} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} />
           </div>
@@ -506,7 +506,14 @@ export function ObservabilityPanel({
         </div>
       )}
 
-      <TraceDrawer runID={activeTraceRunID} onClose={() => setActiveTraceRunID(null)} onCopy={onCopy} onOpenAgent={(n) => { setActiveTraceRunID(null); onOpenAgent?.(n); }} onAnalyzeTrace={onAnalyzeTrace ? (rid, tn, sid) => { setActiveTraceRunID(null); onAnalyzeTrace(rid, tn, sid); } : undefined} />
+      <TraceDrawer
+        runID={activeTraceRunID}
+        onClose={() => setActiveTraceRunID(null)}
+        onCopy={onCopy}
+        onOpenAgent={(n) => { setActiveTraceRunID(null); onOpenAgent?.(n); }}
+        onOpenSession={(tn, sid) => { setActiveTraceRunID(null); onOpenSessions(tn, sid); }}
+        onAnalyzeTrace={onAnalyzeTrace ? (rid, tn, sid) => { setActiveTraceRunID(null); onAnalyzeTrace(rid, tn, sid); } : undefined}
+      />
     </div>
   );
 }

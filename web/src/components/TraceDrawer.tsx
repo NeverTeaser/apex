@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, Bell, Box, Brain, CheckCircle2, ChevronDown, ChevronRight,
-  Clock, Coins, Copy, GitBranch, Loader2, MessageSquare, Sparkles, Wrench, XCircle,
+  Clock, Coins, Copy, GitBranch, Loader2, MessageSquare, Minimize2, Sparkles, Wrench, XCircle,
 } from 'lucide-react';
 import { APP_BASE, hubAPI } from '../lib/api';
 import { formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
 import { getLang, useI18n, type Lang } from '../lib/i18n';
 import type { RunTraceDetail, TraceRunNode, TraceSpan } from '../types/api';
-import { Badge, Btn, Drawer, Spinner } from './ui';
+import { TrajectoryView } from './TrajectoryView';
+import { Badge, Btn, Drawer, Spinner, Tabs } from './ui';
 
 export { formatCost, formatDuration, formatTokens };
 
@@ -44,6 +45,7 @@ const SPAN_VIS: Record<string, { bar: string; badge: string; icon: typeof Clock 
   thinking: { bar: 'bg-violet-500', badge: 'text-violet-600 dark:text-violet-400', icon: Brain },
   tool_call: { bar: 'bg-amber-500', badge: 'text-amber-600 dark:text-amber-400', icon: Wrench },
   response: { bar: 'bg-blue-500', badge: 'text-blue-600 dark:text-blue-400', icon: Sparkles },
+  compaction: { bar: 'bg-slate-400 dark:bg-zinc-500', badge: 'text-slate-600 dark:text-zinc-300', icon: Minimize2 },
   status: { bar: 'bg-slate-400 dark:bg-zinc-500', badge: 'text-slate-500 dark:text-zinc-400', icon: Clock },
   artifact: { bar: 'bg-emerald-500', badge: 'text-emerald-600 dark:text-emerald-400', icon: Box },
   webhook: { bar: 'bg-cyan-500', badge: 'text-cyan-600 dark:text-cyan-400', icon: Bell },
@@ -232,11 +234,13 @@ export function RunNodeCard({ node, depth, focusRunID, onCopy, onOpenAgent }: {
   );
 }
 
-export function TraceDrawer({ runID, onClose, onCopy, onOpenAgent, onAnalyzeTrace }: {
+export function TraceDrawer({ runID, onClose, onCopy, onOpenAgent, onOpenSession, onAnalyzeTrace }: {
   runID: string | null; onClose: () => void; onCopy?: (text: string) => void; onOpenAgent?: (taskName: string) => void;
+  onOpenSession?: (taskName: string, sessionID: string) => void;
   onAnalyzeTrace?: (runID: string, taskName?: string, sessionID?: string) => void;
 }) {
   const { t } = useI18n();
+  const [viewMode, setViewMode] = useState<'trajectory' | 'waterfall'>('trajectory');
   const [trace, setTrace] = useState<RunTraceDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -261,43 +265,104 @@ export function TraceDrawer({ runID, onClose, onCopy, onOpenAgent, onAnalyzeTrac
     return () => { alive = false; window.clearInterval(timer); };
   }, [runID, isLive]);
 
-  const errorText = error === '__load_trace_failed__' ? t('加载链路失败', 'Failed to load trace') : error;
+  const trajRuns = useMemo(() => (trace?.root ? [trace.root] : []), [trace?.root]);
+  const trajStatsOverride = useMemo(() => {
+    if (!trace) return undefined;
+    return {
+      totalDurationMs: trace.total_duration_ms,
+      turns: 1,
+      totalTokens: trace.total_tokens,
+      estimatedCost: trace.estimated_cost,
+      costCurrency: trace.cost_currency,
+    };
+  }, [trace]);
+  const modeTabs = useMemo(() => [
+    { id: 'trajectory' as const, label: t('轨迹', 'Trajectory') },
+    { id: 'waterfall' as const, label: t('瀑布流', 'Waterfall') },
+  ], [t]);
+
+  const errorText = error === '__load_trace_failed__' ? t('加载调用轨迹失败', 'Failed to load trajectory') : error;
+  const rootTask = trace?.root?.run?.task_name;
+  const rootSession = trace?.root?.run?.session_id;
+  const useFullHeightBody = viewMode === 'trajectory' && !loading && !errorText && Boolean(trace?.root);
 
   return (
-    <Drawer open={Boolean(runID)} width="max-w-3xl" onClose={onClose}
+    <Drawer open={Boolean(runID)} width="max-w-4xl" onClose={onClose}
+      bodyClassName={useFullHeightBody ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : undefined}
       title={
         <>
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400"><GitBranch className="h-3.5 w-3.5" /></span>
-          <span>{t('调用链路追踪', 'Call Trace')}</span>
+          <span>{t('调用轨迹', 'Call Trajectory')}</span>
           {isLive && <Badge tone="blue"><Loader2 className="h-2.5 w-2.5 animate-spin" /> {t('实时更新', 'Live')}</Badge>}
         </>
       }
-      subtitle={<span className="inline-flex items-center gap-2 font-mono text-[11px]"><span>Trace: {trace?.trace_id || runID}</span>{onCopy && runID && <button type="button" aria-label={t('复制 Trace ID', 'Copy Trace ID')} title={t('复制 Trace ID', 'Copy Trace ID')} onClick={() => onCopy(trace?.trace_id || runID)} className="rounded p-0.5 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-400 dark:hover:text-zinc-100"><Copy className="h-3 w-3" /></button>}</span>}
-      headerExtra={runID && onAnalyzeTrace ? (
-        <Btn size="xs" variant="soft" onClick={() => onAnalyzeTrace(runID, trace?.root?.run?.task_name, trace?.root?.run?.session_id)}>
-          <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> {t('AI 分析', 'AI Diagnose')}
-        </Btn>
-      ) : undefined}
+      subtitle={
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[11px]">
+          {rootTask && (
+            onOpenAgent ? (
+              <button type="button" onClick={() => onOpenAgent(rootTask)} className="font-semibold text-blue-600 hover:underline dark:text-blue-400">{rootTask}</button>
+            ) : <span className="font-semibold text-slate-700 dark:text-zinc-200">{rootTask}</span>
+          )}
+          {rootSession && (
+            rootTask && onOpenSession ? (
+              <button
+                type="button"
+                onClick={() => onOpenSession(rootTask, rootSession)}
+                title={t('查看完整会话轨迹', 'Open full session trajectory')}
+                className="text-slate-500 hover:text-blue-600 hover:underline dark:text-zinc-400 dark:hover:text-blue-400"
+              >
+                · {rootSession}
+              </button>
+            ) : <span className="text-slate-400 dark:text-zinc-500">· {rootSession}</span>
+          )}
+          <span>· Trace: {trace?.trace_id || runID}</span>
+          {onCopy && runID && <button type="button" aria-label={t('复制 Trace ID', 'Copy Trace ID')} title={t('复制 Trace ID', 'Copy Trace ID')} onClick={() => onCopy(trace?.trace_id || runID)} className="rounded p-0.5 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-400 dark:hover:text-zinc-100"><Copy className="h-3 w-3" /></button>}
+        </span>
+      }
+      headerExtra={
+        <div className="flex items-center gap-2">
+          <Tabs value={viewMode} onChange={setViewMode} items={modeTabs} />
+          {runID && onAnalyzeTrace && (
+            <Btn size="xs" variant="soft" onClick={() => onAnalyzeTrace(runID, trace?.root?.run?.task_name, trace?.root?.run?.session_id)}>
+              <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> {t('AI 分析', 'AI Diagnose')}
+            </Btn>
+          )}
+        </div>
+      }
     >
-      <div className="space-y-4">
-        {trace && (
-          <div className="grid grid-cols-4 gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-            {[
-              ['dur', t('链路总耗时', 'Total Duration'), formatDuration(trace.total_duration_ms), false],
-              ['nodes', t('涉及节点', 'Agents Involved'), trace.total_runs === 1 ? t('{n} 个 Agent', '{n} Agent', { n: trace.total_runs }) : t('{n} 个 Agent', '{n} Agents', { n: trace.total_runs }), false],
-              ['tokens', t('总 Token', 'Total Tokens'), formatTokens(trace.total_tokens), false],
-              ['cost', t('预估费用', 'Est. Cost'), formatCost(trace.estimated_cost, trace.cost_currency), true],
-            ].map(([key, label, val, amber]) => (
-              <div key={String(key)}>
-                <div className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-zinc-400">{amber && <Coins className="h-3 w-3 text-amber-500" />}{label}</div>
-                <div className={`mt-0.5 font-mono text-sm font-semibold ${amber ? 'text-amber-700 dark:text-amber-300' : ''}`}>{val}</div>
-              </div>
-            ))}
+      {loading ? (
+        <Spinner label={t('正在加载调用轨迹...', 'Loading trajectory...')} />
+      ) : errorText ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{errorText}</div>
+      ) : trace?.root ? (
+        viewMode === 'trajectory' ? (
+          <TrajectoryView
+            runs={trajRuns}
+            statsOverride={trajStatsOverride}
+            isLive={isLive}
+            focusRunID={trace.focus_run_id && trace.focus_run_id !== trace.root.run.id ? trace.focus_run_id : null}
+            onCopy={onCopy}
+            onOpenAgent={onOpenAgent}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-4 gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
+              {[
+                ['dur', t('链路总耗时', 'Total Duration'), formatDuration(trace.total_duration_ms), false],
+                ['nodes', t('涉及节点', 'Agents Involved'), trace.total_runs === 1 ? t('{n} 个 Agent', '{n} Agent', { n: trace.total_runs }) : t('{n} 个 Agent', '{n} Agents', { n: trace.total_runs }), false],
+                ['tokens', t('总 Token', 'Total Tokens'), formatTokens(trace.total_tokens), false],
+                ['cost', t('预估费用', 'Est. Cost'), formatCost(trace.estimated_cost, trace.cost_currency), true],
+              ].map(([key, label, val, amber]) => (
+                <div key={String(key)}>
+                  <div className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-zinc-400">{amber && <Coins className="h-3 w-3 text-amber-500" />}{label}</div>
+                  <div className={`mt-0.5 font-mono text-sm font-semibold ${amber ? 'text-amber-700 dark:text-amber-300' : ''}`}>{val}</div>
+                </div>
+              ))}
+            </div>
+            <RunNodeCard node={trace.root} depth={0} focusRunID={trace.focus_run_id} onCopy={onCopy} onOpenAgent={onOpenAgent} />
           </div>
-        )}
-        {loading ? <Spinner label={t('正在加载调用链路...', 'Loading trace...')} /> : errorText ? <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{errorText}</div>
-          : trace?.root ? <RunNodeCard node={trace.root} depth={0} focusRunID={trace.focus_run_id} onCopy={onCopy} onOpenAgent={onOpenAgent} /> : null}
-      </div>
+        )
+      ) : null}
     </Drawer>
   );
 }

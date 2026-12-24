@@ -290,8 +290,9 @@ func (e *Engine) compactTurnMessages(ctx context.Context, req TurnRequest, model
 	out = append(out, formatSummaryMessage(summary))
 	out = append(out, body[cut:]...)
 	emit(protocol.BridgeEvent{
-		ReqID: req.ReqID, Type: protocol.EventStatus, SessionID: req.SessionID, Runner: RunnerName,
+		ReqID: req.ReqID, Type: protocol.EventStatus, Phase: "compaction", SessionID: req.SessionID, Runner: RunnerName,
 		Content: "已自动压缩较早上下文",
+		Meta:    map[string]any{"persist": true, "summary": runtime.TruncateToolText(summary, 4000)},
 	})
 	return out, true
 }

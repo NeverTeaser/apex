@@ -163,6 +163,22 @@ type RunTraceDetail struct {
 	CostCurrency  string       `json:"cost_currency"`
 	TotalDuration int64        `json:"total_duration_ms"`
 }
+type SessionTrajectory struct {
+	Atespace          string         `json:"atespace"`
+	TaskName          string         `json:"task_name"`
+	SessionID         string         `json:"session_id"`
+	Runs              []TraceRunNode `json:"runs"`
+	TotalRuns         int            `json:"total_runs"`
+	SubCallCount      int            `json:"sub_call_count"`
+	ToolCallCount     int            `json:"tool_call_count"`
+	TotalDurationMs   int64          `json:"total_duration_ms"`
+	TotalTokens       int64          `json:"total_tokens"`
+	EstimatedCost     float64        `json:"estimated_cost"`
+	CostCurrency      string         `json:"cost_currency"`
+	CompactionSummary string         `json:"compaction_summary,omitempty"`
+	CompactedBefore   *time.Time     `json:"compacted_before,omitempty"`
+	CompactionCount   int            `json:"compaction_count,omitempty"`
+}
 type StartTiming struct {
 	Source     string    `json:"source"`
 	StartedAt  time.Time `json:"started_at"`

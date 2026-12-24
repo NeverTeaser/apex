@@ -289,4 +289,5 @@ var rpcFieldDocsB = map[string][2]string{
 	"mount_name":                       {"工作区数据卷挂载名称", "Workspace storage mount name"},
 	"objects":                          {"数据卷中的对象列表", "List of objects in the storage mount"},
 	"generated_secret":                 {"创建触发器时自动生成的验签密钥，仅返回一次", "Auto-generated webhook verification secret returned only once upon creation"},
+	"sub_call_count":                   {"会话内递归子 Agent 委派调用总数", "Total number of recursive sub-agent delegation calls in the session"},
 }

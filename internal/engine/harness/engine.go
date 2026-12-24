@@ -224,6 +224,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 	approvalSet := toLowerSet(req.ApprovalTools)
 	var usage runtime.TurnUsageAccumulator
 	var loopGuard stuckLoopGuard
+	emittedArtifacts := map[string]string{}
 
 	for step := 0; maxSteps == 0 || step < maxSteps; step++ {
 		if ctx.Err() != nil {
@@ -326,6 +327,14 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		for i, tc := range msg.ToolCalls {
 			for _, art := range arts[i] {
 				a := art
+				artKey := cmp.Or(a.Key, a.DownloadPath, a.Filename)
+				artSig := fmt.Sprintf("%d:%s", a.Size, a.SHA256)
+				if artKey != "" && emittedArtifacts[artKey] == artSig {
+					continue
+				}
+				if artKey != "" {
+					emittedArtifacts[artKey] = artSig
+				}
 				stepEmit(protocol.BridgeEvent{ReqID: req.ReqID, Type: protocol.EventArtifact, SessionID: sid, Runner: RunnerName, Artifact: &a})
 			}
 			stepEmit(protocol.BridgeEvent{

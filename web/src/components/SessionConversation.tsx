@@ -605,7 +605,7 @@ export function SessionConversation({
             value={activeTab}
             onChange={onTabChange}
             items={[
-              { id: 'traces', label: t('链路与事件', 'Traces & Events'), icon: GitBranch, badge: runs.length || session.run_count || undefined },
+              { id: 'traces', label: t('轨迹', 'Trajectory'), icon: GitBranch, badge: runs.length || session.run_count || undefined },
               { id: 'chat', label: t('对话', 'Chat'), icon: MessageSquare, badge: session.message_count || undefined },
               { id: 'agent', label: t('智能体', 'Agent'), icon: Bot },
               { id: 'artifacts', label: t('产物', 'Artifacts'), icon: Package, badge: taskArtifacts.length || undefined },

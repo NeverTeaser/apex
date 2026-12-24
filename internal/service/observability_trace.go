@@ -197,6 +197,7 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		addSpan("llm", "llm_step", defaultStr(ev.Summary, fmt.Sprintf("第 %d 步 · 模型推理", stepNum)), "ok", ev.Step, stStart, ts, dur, "", firstNonEmpty(respPreview, thinkPreview), pick(len(baseMeta) > 0, baseMeta, nil))
 	}
 	var openTools []openToolSpan
+	artSpanIdx := map[string]int{}
 	for _, rec := range events {
 		ev, ts := rec.Event, nonZeroTime(rec.CreatedAt, nonZeroTime(rec.Event.Timestamp, base))
 		switch ev.Type {
@@ -216,7 +217,8 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 				addSpan("boot", "sandbox_boot", defaultStr(ev.Summary, "准备执行环境"), "ok", ev.Step, stStart, ts, dur, "", "", pick(len(meta) > 0, meta, nil))
 			case "compaction":
 				flushAll()
-				addSpan("cmp", "status", defaultStr(ev.Summary, defaultStr(ev.Content, "上下文压缩")), "ok", ev.Step, ts, ts, max(int64(1), ev.DurationMs), "", "", nil)
+				outText := firstNonEmpty(strVal(ev.Meta["summary"]), ev.Content)
+				addSpan("cmp", "compaction", defaultStr(ev.Summary, defaultStr(ev.Content, "上下文压缩")), "ok", ev.Step, ts, ts, max(int64(1), ev.DurationMs), "", outText, nil)
 			}
 		case protocol.EventThinking:
 			flushBurst(&delta, "resp", "response", true)
@@ -243,7 +245,17 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		case protocol.EventArtifact:
 			flushAll()
 			if ev.Artifact != nil {
-				addSpan("art", "artifact", "产出文件: "+ev.Artifact.Filename, "ok", ev.Step, ts, ts, 1, "", ev.Artifact.Key, map[string]any{"size": ev.Artifact.Size, "download_path": ev.Artifact.DownloadPath})
+				dedupKey := cmp.Or(ev.Artifact.Key, ev.Artifact.DownloadPath, ev.Artifact.Filename)
+				meta := map[string]any{"size": ev.Artifact.Size, "download_path": ev.Artifact.DownloadPath}
+				if idx, exists := artSpanIdx[dedupKey]; exists && idx >= 0 && idx < len(spans) {
+					spans[idx].Name = "产出文件: " + ev.Artifact.Filename
+					spans[idx].EndAt = ts
+					spans[idx].Output = ev.Artifact.Key
+					spans[idx].Meta = meta
+				} else {
+					artSpanIdx[dedupKey] = len(spans)
+					addSpan("art", "artifact", "产出文件: "+ev.Artifact.Filename, "ok", ev.Step, ts, ts, 1, "", ev.Artifact.Key, meta)
+				}
 			}
 		case protocol.EventError:
 			flushAll()

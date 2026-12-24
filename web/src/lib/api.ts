@@ -209,6 +209,8 @@ export const hubAPI = {
   getRunStats: (p?: { task?: string; range?: '24h' | '7d' | '30d' | 'all' }) =>
     rpcCall<T.RunStats>('run.stats', (p ?? {}) as Record<string, unknown>),
   getRunTrace: (runID: string) => rpcCall<T.RunTraceDetail>('run.trace', { id: runID }),
+  getSessionTrajectory: (task: string, sessionID = 'default', limit = 50) =>
+    rpcCall<T.SessionTrajectory>('session.trajectory', { task, session_id: sessionID || 'default', limit }),
   lifecycle: (p: { task?: string; range: string; kind: string; limit: number; offset: number }) =>
     rpcCall<T.LifecycleReport>('run.lifecycle', p as Record<string, unknown>),
   listGlobalSessions: (p?: { task?: string; session_id?: string; q?: string; limit?: number; offset?: number }) =>

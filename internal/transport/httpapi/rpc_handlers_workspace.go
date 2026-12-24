@@ -64,6 +64,19 @@ func (s *Server) registerSessionWorkspaceRPCs(reg *rpcRegistry) {
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
+		Method: "session.trajectory", Group: "session", Scope: "invoke",
+		SummaryZH: "获取会话完整调用轨迹", SummaryEN: "Get full chronological session trajectory",
+		DescZH:  "单次请求聚合当前会话全部轮次的模型推理、工具调用、上下文压缩摘要与子 Agent 委派轨迹。",
+		DescEN:  "Aggregates all turns, model steps, tool invocations, compaction checkpoints, and nested sub-agent calls for a session in a single call.",
+		Example: map[string]any{"task": "my-agent", "session_id": "default", "limit": 50},
+	}, func(ctx context.Context, ns string, req rpcSessionTrajectoryReq) (domain.SessionTrajectory, error) {
+		if strings.TrimSpace(req.Task) == "" {
+			return domain.SessionTrajectory{}, domain.ErrInvalidArgument
+		}
+		return svc.GetSessionTrajectory(ctx, ns, req.Task, req.SessionID, req.Limit)
+	})
+
+	rpcRegister(reg, s, rpcMetaInput{
 		Method: "workspace.listMountObjects", Group: "workspace", Scope: "invoke",
 		SummaryZH: "按需列举工作区数据卷对象", SummaryEN: "List mounted object-store items on demand",
 		DescZH:  "由控制面按租户隔离前缀受控列举工作区挂载的数据卷对象，不向沙箱暴露存储密钥。",
@@ -79,6 +92,13 @@ func (s *Server) registerSessionWorkspaceRPCs(reg *rpcRegistry) {
 		}
 		return rpcWorkspaceMountListResp{Objects: items}, nil
 	})
+}
+
+type rpcSessionTrajectoryReq struct {
+	rpcScopeMeta
+	Task      string `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	Limit     int    `json:"limit,omitempty" doc:"最多返回的对话轮次数，默认 50，上限 100"`
 }
 
 type rpcWorkspaceMountListReq struct {
