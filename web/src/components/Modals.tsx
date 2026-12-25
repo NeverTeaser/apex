@@ -11,8 +11,9 @@ import type {
   AXGateway, AXTask, AXWorkspace, AgentTeam, AgentTemplate, EnvProfile,
   MCPBinding, MCPServerItem, ModelConfig, SkillItem, TemplateSkill, ToolPermissionAction,
 } from '../types/api';
+import { useConfirm } from './ConfirmDialog';
 import { MarkdownView } from './MarkdownView';
-import { Badge, Btn, CheckCard, Checkbox, CLS, CodeBox, Field, GatewaySelect, Modal, SectionCard, Select, Spinner, Tabs, ToggleChip, toggleItem } from './ui';
+import { AdvancedSection, Badge, Btn, CheckCard, Checkbox, CLS, CodeBox, Field, GatewaySelect, Modal, SectionCard, Select, Spinner, Tabs, ToggleChip, toggleItem } from './ui';
 
 const RESOURCE_TIERS = [
   { id: 'lite', cpu: '500m', memory: '1Gi', hint: '0.5C / 1Gi' },
@@ -57,7 +58,7 @@ interface CustomPermRule { pattern: string; action: ToolPermissionAction }
 interface AgentForm {
   runner: string; name: string; cliCmd: string; modelConfigID: string; gateway: string;
   workspace: string; workspacePath: string; cpuLimit: string; memoryLimit: string; resourceTier: string;
-  model: string; aiURL: string; webSearch: boolean; systemPrompt: string; toolPreset: ToolPreset; enabledTools: string[];
+  model: string; reasoningEffort: string; webSearch: boolean; systemPrompt: string; toolPreset: ToolPreset; enabledTools: string[];
   toolPermissions: Record<string, ToolPermissionAction>; customPermRules: CustomPermRule[];
   extraEnvText: string; showAdvancedEnv: boolean; selectedEnvProfileIDs: string[];
   selectedLibSkillIDs: string[]; skillSearch: string; showInlineSkill: boolean;
@@ -66,9 +67,9 @@ interface AgentForm {
   enableCollab: boolean; collabScope: 'all' | 'selected'; collabAllowedAgents: string[];
 }
 
-const makeDefaultForm = (gw: string, model: string, aiURL: string, cpuLimit: string, memoryLimit: string): AgentForm => ({
+const makeDefaultForm = (gw: string, model: string, cpuLimit: string, memoryLimit: string): AgentForm => ({
   runner: 'builtin-react', name: '', cliCmd: '', modelConfigID: '', gateway: gw, workspace: '', workspacePath: '/workspace',
-  cpuLimit, memoryLimit, resourceTier: matchTier(cpuLimit, memoryLimit), model, aiURL, webSearch: false, systemPrompt: '',
+  cpuLimit, memoryLimit, resourceTier: matchTier(cpuLimit, memoryLimit), model, reasoningEffort: '', webSearch: false, systemPrompt: '',
   toolPreset: 'full', enabledTools: ALL_TOOLS, toolPermissions: {}, customPermRules: [],
   extraEnvText: '', showAdvancedEnv: false, selectedEnvProfileIDs: [],
   selectedLibSkillIDs: [], skillSearch: '', showInlineSkill: false, selectedMCPBindings: {}, showCustomMCPJSON: false,
@@ -117,9 +118,9 @@ function buildEffectiveToolPermissions(f: Pick<AgentForm, 'toolPermissions' | 'c
   return out;
 }
 
-function hydrateTaskBase(task: AXTask, models: ModelConfig[], d: { gw: string; model: string; url: string; cpu: string; mem: string }): AgentForm {
+function hydrateTaskBase(task: AXTask, models: ModelConfig[], d: { gw: string; model: string; cpu: string; mem: string }): AgentForm {
   const tModel = envVal(task, 'AI_MODEL'), tURL = envVal(task, 'AI_BASE_URL'), tProto = envVal(task, 'AI_API_PROTOCOL'), tMCID = envVal(task, 'AI_MODEL_CONFIG_ID');
-  const mc = (tMCID && models.find((m) => m.id === tMCID)) || models.find((m) => m.model_id === tModel && m.base_url === tURL && (!tProto || m.api_protocol === tProto)) || models.find((m) => m.model_id === tModel);
+  const mc = (tMCID && models.find((m) => m.id === tMCID)) || models.find((m) => m.model_id === tModel && m.base_url === tURL && (!tProto || m.api_protocol === tProto)) || models.find((m) => m.model_id === tModel) || models.find((m) => m.is_default) || models[0];
   const rawWS = task.spec?.workspace?.name || '', cpu = envVal(task, 'AX_CPU_LIMIT') || d.cpu, mem = envVal(task, 'AX_MEMORY_LIMIT') || d.mem;
   const tp = envVal(task, 'AX_TOOL_PRESET'), tm = envVal(task, 'AX_TOOL_MODE'), et = envVal(task, 'AX_ENABLED_TOOLS');
   let toolPreset: ToolPreset = 'full', enabledTools = ALL_TOOLS;
@@ -130,13 +131,14 @@ function hydrateTaskBase(task: AXTask, models: ModelConfig[], d: { gw: string; m
   const customEnv = (task.spec?.env || []).filter((e) => e.name && !/^(AX_|AI_|AGENT_)/.test(e.name) && e.name !== 'OPENAI_API_KEY' && e.name !== 'ANTHROPIC_API_KEY' && !managed.has(e.name)).map((e) => `${e.name}=${e.value}`);
   const allowedCollab = (envVal(task, 'AX_COLLAB_ALLOWED_AGENTS') || envVal(task, 'AX_ALLOWED_COLLAB_AGENTS')).split(',').map((s) => s.trim()).filter((s) => s && s !== '*' && s !== task.metadata.name);
   return {
-    ...makeDefaultForm(d.gw, d.model, d.url, cpu, mem),
+    ...makeDefaultForm(d.gw, d.model, cpu, mem),
     runner: getTaskRunner(task) || 'builtin-react', name: task.metadata.name, cliCmd: envVal(task, 'AGENT_CLI_CMD'),
     workspace: isSystemWorkspace(rawWS) ? '' : rawWS, workspacePath: task.spec?.workspace?.path || '/workspace',
-    modelConfigID: mc?.id || '', model: tModel || mc?.model_id || d.model, aiURL: tURL || mc?.base_url || d.url,
+    modelConfigID: mc?.id || '', model: mc?.model_id || tModel || d.model,
+    reasoningEffort: envVal(task, 'AI_REASONING_EFFORT'),
     webSearch: envVal(task, 'AI_WEB_SEARCH') === 'true',
     gateway: task.spec?.gateway?.name || mc?.gateway_name || d.gw, systemPrompt: envVal(task, 'AGENT_SYSTEM_PROMPT'),
-    toolPreset, enabledTools, ...parsePermissionHydration(envVal(task, 'AX_TOOL_PERMISSIONS'), envVal(task, 'AX_APPROVAL_TOOLS')), extraEnvText: customEnv.join('\n'), showAdvancedEnv: customEnv.length > 0 || !mc,
+    toolPreset, enabledTools, ...parsePermissionHydration(envVal(task, 'AX_TOOL_PERMISSIONS'), envVal(task, 'AX_APPROVAL_TOOLS')), extraEnvText: customEnv.join('\n'), showAdvancedEnv: customEnv.length > 0,
     selectedEnvProfileIDs: envVal(task, 'AX_ENV_PROFILE_IDS').split(',').map((s) => s.trim()).filter(Boolean),
     enableCollab: envVal(task, 'AX_ENABLE_COLLAB') === '1' || task.metadata.labels?.collab === 'enabled',
     collabAllowedAgents: allowedCollab, collabScope: allowedCollab.length > 0 ? 'selected' : 'all',
@@ -201,27 +203,30 @@ const PickerActions = ({ hasItems, hasSelected, onAll, onClear, linkLabel, onLin
 
 /* --- 1. Deploy / Recreate Agent Modal --- */
 export function CreateAgentModal({
-  open, presetRunner, presetWorkspace, lockRunner = false, recreateTask, existingTasks = [],
+  open, presetRunner, presetWorkspace, lockRunner = false, recreateTask, isDeveloper = true, existingTasks = [],
   templates, models, gateways, workspaces, defaultGateway = 'platform-ai-gw',
-  defaultModel, defaultBaseURL, defaultTaskCPU = '2', defaultTaskMemory = '2Gi',
+  defaultModel, defaultTaskCPU = '2', defaultTaskMemory = '2Gi',
   onClose, onNavigate, onCreated, onNotify,
 }: {
   open: boolean; presetRunner?: string; presetWorkspace?: string; lockRunner?: boolean;
-  recreateTask?: AXTask | null; existingTasks?: AXTask[]; templates: AgentTemplate[];
+  recreateTask?: AXTask | null; isDeveloper?: boolean; existingTasks?: AXTask[]; templates: AgentTemplate[];
   models: ModelConfig[]; gateways: AXGateway[]; workspaces: AXWorkspace[];
-  defaultGateway?: string; defaultModel: string; defaultBaseURL: string;
+  defaultGateway?: string; defaultModel: string;
   defaultTaskCPU?: string; defaultTaskMemory?: string; onClose: () => void;
   onNavigate?: (target: 'skills' | 'mcps' | 'env-profiles') => void;
   onCreated: (name: string, recreated: boolean) => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { lang, t } = useI18n();
-  const [f, setF] = useState<AgentForm>(() => makeDefaultForm(defaultGateway, defaultModel, defaultBaseURL, defaultTaskCPU, defaultTaskMemory));
+  const confirm = useConfirm();
+  const [f, setF] = useState<AgentForm>(() => makeDefaultForm(defaultGateway, defaultModel, defaultTaskCPU, defaultTaskMemory));
   const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[]; envs: EnvProfile[] }>({ skills: [], mcps: [], envs: [] });
   const [tab, setTab] = useState<'basic' | 'tools' | 'capabilities' | 'collab' | 'env'>('basic');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [deploy, setDeploy] = useState({ active: false, pct: 0, sec: 0 });
   const [skillZipBusy, setSkillZipBusy] = useState(false);
   const skillZipInputRef = useRef<HTMLInputElement | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const initialSnapshotRef = useRef<string>('');
   const wasOpenRef = useRef(false), abortRef = useRef<AbortController | null>(null), timerRef = useRef<number | null>(null), seqRef = useRef(0);
   const isRecreate = Boolean(recreateTask);
   const patch = (p: Partial<AgentForm> | ((prev: AgentForm) => Partial<AgentForm>)) => setF((prev) => ({ ...prev, ...(typeof p === 'function' ? p(prev) : p) }));
@@ -235,37 +240,72 @@ export function CreateAgentModal({
     if (timerRef.current !== null) { window.clearInterval(timerRef.current); timerRef.current = null; }
     setDeploy({ active: false, pct: 0, sec: 0 });
   };
-  const handleClose = () => { cancelSubmit(); onClose(); };
+  const isFormDirty = Boolean(initialSnapshotRef.current) && JSON.stringify(f) !== initialSnapshotRef.current;
+  const handleClose = async () => {
+    if (isFormDirty && !deploy.active) {
+      const ok = await confirm({
+        title: t('放弃未保存的配置', 'Discard Unsaved Changes'),
+        description: t('关闭后当前填写的 Agent 配置将不会保存。', 'Your unsaved Agent configuration will be discarded.'),
+        confirmText: t('放弃并关闭', 'Discard & Close'),
+        cancelText: t('继续编辑', 'Keep Editing'),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    cancelSubmit();
+    onClose();
+  };
   useEffect(() => () => cancelSubmit(), []);
 
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
-    if (!open) { cancelSubmit(); return; }
+    if (!open) { cancelSubmit(); initialSnapshotRef.current = ''; return; }
     if (!justOpened) return;
     cancelSubmit(); setTab('basic');
     Promise.all([hubAPI.listSkills().catch(() => ({ skills: [] })), hubAPI.listMCPServers().catch(() => ({ mcp_servers: [] })), hubAPI.listEnvProfiles().catch(() => ({ env_profiles: [] }))])
       .then(([skRes, mcpRes, envRes]) => {
         const skills = skRes.skills || [], mcps = (mcpRes.mcp_servers || []).filter((m) => m.enabled);
         setLib({ skills, mcps, envs: (envRes.env_profiles || []).filter((p) => p.enabled) });
-        if (recreateTask) patch(hydrateTaskCaps(recreateTask, skills, mcps));
+        if (recreateTask) {
+          const capPatch = hydrateTaskCaps(recreateTask, skills, mcps);
+          setF((prev) => {
+            const merged = { ...prev, ...capPatch };
+            if (!initialSnapshotRef.current || JSON.stringify(prev) === initialSnapshotRef.current) {
+              initialSnapshotRef.current = JSON.stringify(merged);
+            }
+            return merged;
+          });
+        }
       });
-    if (recreateTask) { setF(hydrateTaskBase(recreateTask, models, { gw: defaultGateway, model: defaultModel, url: defaultBaseURL, cpu: defaultTaskCPU, mem: defaultTaskMemory })); return; }
+    if (recreateTask) {
+      const hydrated = hydrateTaskBase(recreateTask, models, { gw: defaultGateway, model: defaultModel, cpu: defaultTaskCPU, mem: defaultTaskMemory });
+      setF(hydrated);
+      initialSnapshotRef.current = JSON.stringify(hydrated);
+      setShowAdvanced(Boolean(hydrated.workspace) || hydrated.runner !== 'builtin-react');
+      return;
+    }
     const initRunner = presetRunner || 'builtin-react', defMC = models.find((m) => m.is_default) || models[0];
     const fallbackGW = gateways.some((g) => g.metadata.name === defaultGateway) ? defaultGateway : (gateways[0]?.metadata.name || defaultGateway);
     const initWS = presetWorkspace || '';
     const initWSObj = initWS ? workspaces.find((w) => w.metadata.name === initWS) : undefined;
     const initCPU = initWSObj?.spec?.profile?.resources?.limits?.cpu?.trim() || defaultTaskCPU;
     const initMem = initWSObj?.spec?.profile?.resources?.limits?.memory?.trim() || defaultTaskMemory;
-    setF({
-      ...makeDefaultForm(defMC?.gateway_name || fallbackGW, defMC?.model_id || defaultModel, defMC?.base_url || defaultBaseURL, initCPU, initMem),
+    setShowAdvanced(Boolean(initWS) || (!lockRunner && initRunner !== 'builtin-react'));
+    const nextForm: AgentForm = {
+      ...makeDefaultForm(defMC?.gateway_name || fallbackGW, defMC?.model_id || defaultModel, initCPU, initMem),
       runner: initRunner, modelConfigID: defMC?.id || '', workspace: initWS,
       name: `${initRunner === 'builtin-react' ? 'agent' : initRunner.slice(0, 12)}-${Math.floor((Date.now() / 1000) % 10000)}`,
-    });
+    };
+    setF(nextForm);
+    initialSnapshotRef.current = JSON.stringify(nextForm);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const localizedTemplates = templates.map((tpl) => localizeTemplate(tpl, lang));
+  const defaultTpls = localizedTemplates.filter((tpl) => !tpl.developer_only);
+  const devTpls = isDeveloper ? localizedTemplates.filter((tpl) => tpl.developer_only) : [];
+  const allRuntimes = [...defaultTpls, ...devTpls];
   const activeTpl = localizedTemplates.find((tpl) => tpl.id === f.runner), baseRunner = activeTpl?.base_runner || f.runner;
   const supportsTools = ['builtin-react', 'omp', 'pi'].includes(baseRunner), supportsApproval = ['builtin-react', 'acp', 'omp'].includes(baseRunner), supportsSkills = ['builtin-react', 'omp', 'pi', 'acp'].includes(baseRunner), supportsMCP = ['builtin-react', 'omp', 'acp'].includes(baseRunner);
   const effectiveToolPerms = supportsApproval ? buildEffectiveToolPermissions(f) : {};
@@ -281,14 +321,14 @@ export function CreateAgentModal({
     { id: 'custom', label: t('自定义', 'Custom'), cpu: f.cpuLimit, memory: f.memoryLimit, hint: t('手动填写', 'Manual') },
   ];
   const toolRows: ReadonlyArray<{ id: string; builtinID?: string; label: string; desc: string }> = [
-    { id: 'run_shell', builtinID: 'bash', label: t('沙箱终端', 'Sandbox Shell'), desc: t('执行 Shell 命令与脚本', 'Run shell commands and scripts') },
-    { id: 'write_file', builtinID: 'write', label: t('文件写入', 'Write File'), desc: t('新建或覆写工作区文件', 'Create or overwrite workspace files') },
+    { id: 'run_shell', builtinID: 'bash', label: t('终端执行', 'Shell Terminal'), desc: t('执行 Shell 命令与脚本', 'Run shell commands and scripts') },
+    { id: 'write_file', builtinID: 'write', label: t('文件写入', 'Write File'), desc: t('新建或覆写环境内文件', 'Create or overwrite environment files') },
     { id: 'edit_file', builtinID: 'edit', label: t('精准编辑', 'Edit File'), desc: t('按上下文局部修改现有文件', 'Make targeted edits to existing files') },
     { id: 'publish_artifact', builtinID: 'publish_artifact', label: t('产物发布', 'Publish Artifact'), desc: t('将文件持久化至对象存储供下载', 'Persist files to object storage') },
-    { id: 'read_file', builtinID: 'read', label: t('文件读取', 'Read File'), desc: t('读取工作区内的代码与文档', 'Read code and docs in workspace') },
+    { id: 'read_file', builtinID: 'read', label: t('文件读取', 'Read File'), desc: t('读取环境内的代码与文档', 'Read code and docs in environment') },
     { id: 'list_files', builtinID: 'glob', label: t('目录浏览', 'List Files'), desc: t('列出目录并按通配符检索文件', 'List directories and match files') },
-    { id: 'grep_search', builtinID: 'grep', label: t('内容搜索', 'Search Content'), desc: t('正则全文检索工作区文本', 'Regex search across workspace files') },
-    ...(supportsApproval ? [{ id: 'mcp_*', label: t('外部 MCP 工具', 'External MCP Tools'), desc: t('所有已挂载 MCP 工具的默认策略', 'Default policy for mounted MCP tools') }] : []),
+    { id: 'grep_search', builtinID: 'grep', label: t('内容搜索', 'Search Content'), desc: t('正则全文检索环境内文本', 'Regex search across environment files') },
+    ...(supportsApproval ? [{ id: 'mcp_*', label: t('外部连接器工具', 'External Connector Tools'), desc: t('所有已挂载连接器工具的默认策略', 'Default policy for mounted connector tools') }] : []),
   ];
   const offToolCount = supportsTools ? ALL_TOOLS.length - f.enabledTools.length : 0;
 
@@ -319,8 +359,8 @@ export function CreateAgentModal({
         const totalFiles = Object.values(res.file_counts || {}).reduce((a, b) => a + b, 0);
         onNotify(
           added.length === 1
-            ? t('已上传并挂载 Skill「{name}」（含 {files} 个文件）', 'Uploaded & mounted Skill "{name}" ({files} files)', { name: added[0].name, files: totalFiles })
-            : t('已上传并挂载 {count} 个 Skill（共 {files} 个文件）', 'Uploaded & mounted {count} Skills ({files} files)', { count: added.length, files: totalFiles }),
+            ? t('已上传并挂载 Skill「{name}」，共 {files} 个文件', 'Uploaded & mounted Skill "{name}", {files} files', { name: added[0].name, files: totalFiles })
+            : t('已上传并挂载 {count} 个 Skill，共 {files} 个文件', 'Uploaded & mounted {count} Skills, {files} files', { count: added.length, files: totalFiles }),
           'ok',
         );
       }
@@ -353,7 +393,7 @@ export function CreateAgentModal({
   };
 
   const handleSubmit = async () => {
-    if (!f.name.trim()) { setTab('basic'); onNotify(t('请输入实例名称', 'Please enter an instance name'), 'err'); return; }
+    if (!f.name.trim()) { setTab('basic'); onNotify(t('请输入 Agent 名称', 'Please enter an Agent name'), 'err'); return; }
     const cleanAllowed = f.collabAllowedAgents.filter((a) => a.trim() && a.trim() !== f.name.trim());
     if (f.enableCollab && f.collabScope === 'selected' && !cleanAllowed.length) { setTab('collab'); onNotify(t('请至少选择 1 个允许协作的 Agent，或切换为「允许全部」', 'Select at least 1 allowed Agent for collaboration, or switch to "Allow All"'), 'err'); return; }
     const inlineSkills = [...f.extraSkills, ...(f.skillName.trim() && f.skillContent.trim() ? [{ name: f.skillName, content: f.skillContent }] : [])]
@@ -374,7 +414,7 @@ export function CreateAgentModal({
         name: f.name.trim(), ...(isRecreate ? { overwrite: true } : {}), runner: f.runner, cli_command: f.cliCmd.trim(),
         model_config_id: f.modelConfigID, gateway_name: f.gateway, workspace_name: f.workspace.trim(),
         workspace_path: f.workspacePath.trim() || '/workspace', cpu_limit: f.cpuLimit.trim(), memory_limit: f.memoryLimit.trim(),
-        model: f.model.trim(), ai_base_url: f.aiURL.trim(), web_search: effectiveWebSearch, system_prompt: f.systemPrompt.trim(), enable_collab: f.enableCollab,
+        model: f.model.trim(), reasoning_effort: f.reasoningEffort, web_search: effectiveWebSearch, system_prompt: f.systemPrompt.trim(), enable_collab: f.enableCollab,
         ...(supportsTools && f.toolPreset !== 'full' ? { tool_preset: f.toolPreset, ...(f.toolPreset === 'custom' ? { enabled_tools: f.enabledTools } : {}) } : {}),
         ...(permRuleEntries.length ? { tool_permissions: effectiveToolPerms } : {}),
         ...(f.enableCollab && f.collabScope === 'selected' && cleanAllowed.length ? { collab_allowed_agents: cleanAllowed } : {}),
@@ -389,8 +429,8 @@ export function CreateAgentModal({
       setDeploy((d) => ({ ...d, pct: 100 }));
       onNotify(
         isRecreate
-          ? t('Agent 实例 {name} 配置已更新', 'Updated Agent instance {name}', { name: f.name.trim() })
-          : t('Agent 实例 {name} 部署成功', 'Deployed Agent instance {name}', { name: f.name.trim() }),
+          ? t('Agent {name} 配置已更新', 'Updated Agent {name}', { name: f.name.trim() })
+          : t('Agent {name} 创建成功', 'Created Agent {name}', { name: f.name.trim() }),
         'ok',
       );
       onCreated(f.name.trim(), isRecreate);
@@ -419,17 +459,17 @@ export function CreateAgentModal({
     <Modal open={open} wide onClose={handleClose} bodyRef={modalBodyRef} dialogClassName="h-[min(760px,88vh)]"
       title={
         isRecreate
-          ? t('编辑 Agent 实例 · {name}', 'Edit Agent Instance · {name}', { name: recreateTask?.metadata.name || '' })
+          ? t('编辑 Agent · {name}', 'Edit Agent · {name}', { name: recreateTask?.metadata.name || '' })
           : lockRunner && activeTpl
-            ? t('部署实例 · {name}', 'Deploy Instance · {name}', { name: activeTpl.name.split(' (')[0] })
-            : t('新建 Agent 实例', 'New Agent Instance')
+            ? t('新建 Agent · {name}', 'New Agent · {name}', { name: activeTpl.name.split(' (')[0] })
+            : t('新建 Agent', 'New Agent')
       }
       headerBottom={
         <Tabs variant="underline" nowrap centered value={tab} onChange={switchTab} items={[
           { id: 'basic', label: t('基础配置', 'Basic'), icon: Cpu },
           { id: 'tools', label: t('工具与权限', 'Tools & Policy'), icon: Wrench, badge: (askRuleCount + denyRuleCount + offToolCount) || '' },
-          { id: 'capabilities', label: t('技能与 MCP', 'Skills & MCP'), icon: Plug, badge: ((supportsSkills ? skillsCnt : 0) + (supportsMCP ? mcpSelectedCnt + (f.mcpJSON.trim() ? 1 : 0) : 0)) || '' },
-          { id: 'collab', label: t('多智能体协作', 'Collaboration'), icon: Network, badge: f.enableCollab ? (f.collabScope === 'selected' && f.collabAllowedAgents.length ? f.collabAllowedAgents.length : t('开', 'On')) : '' },
+          { id: 'capabilities', label: t('技能与连接器', 'Skills & Connectors'), icon: Plug, badge: ((supportsSkills ? skillsCnt : 0) + (supportsMCP ? mcpSelectedCnt + (f.mcpJSON.trim() ? 1 : 0) : 0)) || '' },
+          { id: 'collab', label: t('Agent 团队', 'Agent Team'), icon: Network, badge: f.enableCollab ? (f.collabScope === 'selected' && f.collabAllowedAgents.length ? f.collabAllowedAgents.length : t('开', 'On')) : '' },
           { id: 'env', label: t('环境变量', 'Env Vars'), icon: SlidersHorizontal, badge: (autoEnvs.length + f.selectedEnvProfileIDs.length + manualEnvCnt) || '' },
         ]} />
       }
@@ -443,13 +483,18 @@ export function CreateAgentModal({
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"><div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${deploy.pct}%` }} /></div>
               </div>
             </div>
-          ) : <span className="text-[11px] text-slate-400 dark:text-zinc-500">{activeTpl ? activeTpl.name.split(' (')[0] : f.runner} · {f.cpuLimit.trim() || defaultTaskCPU} CPU / {f.memoryLimit.trim() || defaultTaskMemory}</span>}
+          ) : (
+            <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+              {f.runner !== 'builtin-react' ? `${activeTpl ? activeTpl.name.split(' (')[0] : f.runner} · ` : ''}
+              {f.cpuLimit.trim() || defaultTaskCPU} CPU / {f.memoryLimit.trim() || defaultTaskMemory}
+            </span>
+          )}
           <div className="flex shrink-0 items-center gap-2">
             <Btn onClick={handleClose}>{t('取消', 'Cancel')}</Btn>
             <Btn variant="primary" disabled={deploy.active} onClick={() => void handleSubmit()}>
               {deploy.active
-                ? (isRecreate ? t('更新中 ({pct}%)...', 'Updating ({pct}%)...', { pct: deploy.pct }) : t('部署中 ({pct}%)...', 'Deploying ({pct}%)...', { pct: deploy.pct }))
-                : isRecreate ? t('保存并应用', 'Save & Apply') : t('部署实例', 'Deploy Instance')}
+                ? (isRecreate ? t('更新中 · {pct}%', 'Updating · {pct}%', { pct: deploy.pct }) : t('创建中 · {pct}%', 'Creating · {pct}%', { pct: deploy.pct }))
+                : isRecreate ? t('保存并应用', 'Save & Apply') : t('创建 Agent', 'Create Agent')}
             </Btn>
           </div>
         </div>
@@ -459,16 +504,14 @@ export function CreateAgentModal({
 
         {tab === 'basic' && (
           <div className="space-y-3.5">
-            <SectionCard title={t('实例与运行时', 'Instance & Runtime')} icon={<Cpu className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />} extra={activeTpl?.default_image && <code title={activeTpl.default_image} className="max-w-[300px] truncate rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">{activeTpl.default_image}</code>}>
-              {lockRunner && !isRecreate && activeTpl ? (
+            <SectionCard title={t('基本信息', 'Basic Info')} icon={<Cpu className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}>
+              {lockRunner && !isRecreate && activeTpl && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 dark:border-blue-500/30 dark:bg-blue-500/10">
                   <div className="flex items-center gap-2"><span className="text-xs font-semibold">{activeTpl.name.split(' (')[0]}</span><Badge tone="blue" mono>{activeTpl.id}</Badge></div>
                   <Badge mono>{activeTpl.base_runner || 'cli-json'}</Badge>
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{localizedTemplates.map((tpl) => <CheckCard key={tpl.id} radio checked={f.runner === tpl.id} onClick={() => patch({ runner: tpl.id })} title={tpl.name.split(' (')[0]} desc={tpl.badge || tpl.id} />)}</div>
               )}
-              <div className="grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-2 dark:border-zinc-800">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label={t('实例名称', 'Instance Name')} hint={isRecreate ? t('保存后保留历史会话、产物及 API 地址', 'Preserves existing sessions, artifacts, and API URL') : undefined}><input value={f.name} disabled={isRecreate} onChange={(e) => patch({ name: e.target.value })} placeholder="agent-1" className={`${CLS.input} font-mono`} /></Field>
                 {models.length > 0 ? (
                   <Field label={t('模型配置', 'Model Config')}>
@@ -476,19 +519,32 @@ export function CreateAgentModal({
                       value={f.modelConfigID}
                       onChange={(val) => {
                         const mc = models.find((m) => m.id === val);
-                        patch((prev) => ({ modelConfigID: val, ...(mc ? { model: mc.model_id, aiURL: mc.base_url, webSearch: mc.web_search ? prev.webSearch : false, ...(mc.gateway_name ? { gateway: mc.gateway_name } : {}) } : {}) }));
+                        patch((prev) => ({ modelConfigID: val, ...(mc ? { model: mc.model_id, webSearch: mc.web_search ? prev.webSearch : false, ...(mc.gateway_name ? { gateway: mc.gateway_name } : {}) } : {}) }));
                       }}
-                      options={[
-                        ...models.map((m) => ({
-                          value: m.id,
-                          label: `${m.name} · ${m.model_id}${m.web_search ? t(' · 支持联网', ' · Web Search') : ''}`,
-                          searchText: `${m.name} ${m.model_id}`,
-                        })),
-                        { value: '', label: t('自定义', 'Custom') },
-                      ]}
+                      options={models.map((m) => ({
+                        value: m.id,
+                        label: `${m.name} · ${m.model_id}${m.web_search ? t(' · 支持联网', ' · Web Search') : ''}`,
+                        searchText: `${m.name} ${m.model_id}`,
+                      }))}
                     />
                   </Field>
                 ) : <Field label={t('默认模型', 'Default Model')}><input value={f.model} onChange={(e) => patch({ model: e.target.value })} className={`${CLS.input} font-mono`} /></Field>}
+                <Field label={t('思考强度', 'Reasoning Effort')}>
+                  <Select
+                    value={f.reasoningEffort}
+                    searchable={false}
+                    onChange={(reasoningEffort) => patch({ reasoningEffort })}
+                    options={[
+                      { value: '', label: t('跟随模型', 'Inherit Model') },
+                      { value: 'none', label: t('关闭', 'None') },
+                      { value: 'minimal', label: t('极低', 'Minimal') },
+                      { value: 'low', label: t('低', 'Low') },
+                      { value: 'medium', label: t('中', 'Medium') },
+                      { value: 'high', label: t('高', 'High') },
+                      { value: 'xhigh', label: t('极高', 'XHigh') },
+                    ]}
+                  />
+                </Field>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white/80 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/70">
                 <Checkbox
@@ -504,28 +560,72 @@ export function CreateAgentModal({
                 />
                 <span className="text-[11px] text-slate-500 dark:text-zinc-400">
                   {!modelSupportsWebSearch
-                    ? t('当前模型未开启「支持联网搜索」能力，请先在模型配置中启用', 'Selected model does not support Web Search; enable it in Model Config first')
-                    : selectedMC
-                      ? t('由所选模型通过 AI 网关原生联网搜索，按 Agent 独立控制', 'Uses native web search via the model’s AI gateway, controlled per Agent')
-                      : t('开启后通过 AI 网关原生联网搜索（需自定义模型渠道支持）', 'Uses native web search via AI gateway (requires channel support)')}
+                    ? t('当前模型未开启联网搜索，请先在模型配置中启用', 'Selected model does not support Web Search; enable it in Model Config first')
+                    : t('由所选模型通过网关原生联网搜索，按 Agent 独立控制', 'Uses native web search via the model gateway, controlled per Agent')}
                 </span>
               </div>
-              {(f.runner === 'cli-json' || f.runner === 'acp') && (
+              {lockRunner && (f.runner === 'cli-json' || f.runner === 'acp') && (
                 <Field label={f.runner === 'acp' ? t('ACP 启动命令', 'ACP Command') : t('启动命令', 'Startup Command')}>
                   <input value={f.cliCmd} onChange={(e) => patch({ cliCmd: e.target.value })} placeholder={f.runner === 'acp' ? t('例如: opencode acp 或 gemini --experimental-acp', 'e.g. opencode acp or gemini --experimental-acp') : t('例如: claude -p "$AGENT_PROMPT" --output-format stream-json', 'e.g. claude -p "$AGENT_PROMPT" --output-format stream-json')} className={`${CLS.input} font-mono`} />
                 </Field>
               )}
             </SectionCard>
 
-            <SectionCard title={t('运行环境与算力', 'Environment & Compute')} icon={<HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />} extra={<Badge mono>{f.cpuLimit.trim() || defaultTaskCPU} CPU · {f.memoryLimit.trim() || defaultTaskMemory}</Badge>}>
+            <SectionCard title={t('系统提示词', 'System Prompt')} icon={<FileText className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />} extra={<span className="font-mono text-[10.5px] text-slate-400">{f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选', 'Optional')}</span>}>
+              <textarea rows={10} value={f.systemPrompt} onChange={(e) => patch({ systemPrompt: e.target.value })} placeholder={t('定义该 Agent 的角色定位、回答规范与任务约束...', 'Define this Agent’s role, response guidelines, and constraints...')} className={`${CLS.textarea} min-h-[220px] resize-y leading-relaxed`} />
+            </SectionCard>
+
+            {!showAdvanced ? (
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+                <button type="button" onClick={() => setShowAdvanced(true)} className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                    <HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>{t('高级设置', 'Advanced Settings')}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
+                    {f.runner !== 'builtin-react' ? `${activeTpl ? activeTpl.name.split(' (')[0] : f.runner} · ` : ''}
+                    {f.workspace || t('默认工作环境', 'Default Environment')} · {f.cpuLimit.trim() || defaultTaskCPU} CPU / {f.memoryLimit.trim() || defaultTaskMemory}
+                  </span>
+                </button>
+              </div>
+            ) : (
+            <SectionCard
+              title={t('高级设置', 'Advanced Settings')}
+              icon={<HardDrive className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
+              extra={
+                <div className="flex items-center gap-2">
+                  <Badge mono>{f.cpuLimit.trim() || defaultTaskCPU} CPU · {f.memoryLimit.trim() || defaultTaskMemory}</Badge>
+                  <button type="button" onClick={() => setShowAdvanced(false)} className="text-[11px] text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200">
+                    {t('收起', 'Collapse')}
+                  </button>
+                </div>
+              }
+            >
+              {(!lockRunner || isRecreate) && allRuntimes.length > 1 && (
+                <div className="space-y-2 border-b border-slate-200/80 pb-3 dark:border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">{t('运行时引擎', 'Runtime')}</span>
+                    {activeTpl?.default_image && <code title={activeTpl.default_image} className="max-w-[280px] truncate rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">{activeTpl.default_image}</code>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {allRuntimes.map((tpl) => <CheckCard key={tpl.id} radio checked={f.runner === tpl.id} onClick={() => patch({ runner: tpl.id })} title={tpl.name.split(' (')[0]} desc={tpl.badge || tpl.id} />)}
+                  </div>
+                  {(f.runner === 'cli-json' || f.runner === 'acp') && (
+                    <Field label={f.runner === 'acp' ? t('ACP 启动命令', 'ACP Command') : t('启动命令', 'Startup Command')}>
+                      <input value={f.cliCmd} onChange={(e) => patch({ cliCmd: e.target.value })} placeholder={f.runner === 'acp' ? t('例如: opencode acp 或 gemini --experimental-acp', 'e.g. opencode acp or gemini --experimental-acp') : t('例如: claude -p "$AGENT_PROMPT" --output-format stream-json', 'e.g. claude -p "$AGENT_PROMPT" --output-format stream-json')} className={`${CLS.input} font-mono`} />
+                    </Field>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                <Field label={t('出口网关', 'Egress Gateway')} className="sm:col-span-4"><GatewaySelect value={f.gateway} onChange={(gateway) => patch({ gateway })} gateways={gateways} fallback={defaultGateway} /></Field>
-                <Field label={t('工作区', 'Workspace')} className="sm:col-span-5">
+                <Field label={t('出网网关', 'Egress Gateway')} className="sm:col-span-4"><GatewaySelect value={f.gateway} onChange={(gateway) => patch({ gateway })} gateways={gateways} fallback={defaultGateway} /></Field>
+                <Field label={t('工作环境', 'Environment')} className="sm:col-span-5">
                   <Select
                     value={f.workspace}
                     onChange={handleSelectWorkspace}
                     options={[
-                      { value: '', label: t('默认工作区', 'Default Workspace') },
+                      { value: '', label: t('默认工作环境', 'Default Environment') },
                       ...workspaces.map((w) => {
                         const ph = (w.status?.phase || 'Ready').replace('WORKSPACE_PHASE_', ''), g = w.spec?.setup?.git?.length ?? 0, c = Math.max(0, (w.spec?.setup?.commands?.length ?? 0) - 1);
                         const wCpu = w.spec?.profile?.resources?.limits?.cpu, wMem = w.spec?.profile?.resources?.limits?.memory;
@@ -560,27 +660,24 @@ export function CreateAgentModal({
                 {wsQuotaKnown && (
                   wsQuotaMatches && !runnerImgMismatch ? (
                     <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <span>{t('已对齐工作区「{ws}」快照配额（{cpu} CPU / {mem}），部署将直接复用快照快速启动。', 'Aligned with workspace "{ws}" snapshot quota ({cpu} CPU / {mem}) for fast startup.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
+                      <span>{t('已对齐工作环境「{ws}」配额 {cpu} CPU / {mem}，部署将直接复用快照快速启动。', 'Aligned with environment "{ws}" quota {cpu} CPU / {mem} for fast startup.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
                     </div>
                   ) : runnerImgMismatch ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                      <span>{t('当前运行时「{runner}」需要专属镜像，与工作区「{ws}」基础镜像不同，部署时将自动切换至对应镜像并首次重建快照。', 'Runtime "{runner}" requires a different image than workspace "{ws}"; deploy will switch images and build a snapshot once.', { runner: activeTpl?.name.split(' (')[0] || f.runner, ws: f.workspace })}</span>
+                      <span>{t('当前运行时「{runner}」需要专属镜像，与工作环境「{ws}」基础镜像不同，部署时将自动切换至对应镜像并首次重建快照。', 'Runtime "{runner}" requires a different image than environment "{ws}"; deploy will switch images and build a snapshot once.', { runner: activeTpl?.name.split(' (')[0] || f.runner, ws: f.workspace })}</span>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                      <span>{t('当前配额与工作区「{ws}」快照（{cpu} CPU / {mem}）不一致，首次部署会触发重新拉取并构建新快照。', 'Quota differs from workspace "{ws}" snapshot ({cpu} CPU / {mem}); first deploy will rebuild the snapshot.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
+                      <span>{t('当前配额与工作环境「{ws}」快照 {cpu} CPU / {mem} 不一致，首次部署会触发重新拉取并构建新快照。', 'Quota differs from environment "{ws}" snapshot {cpu} CPU / {mem}; first deploy will rebuild the snapshot.', { ws: f.workspace, cpu: selectedWSCPU, mem: selectedWSMem })}</span>
                       <button type="button" onClick={() => patch({ cpuLimit: selectedWSCPU, memoryLimit: selectedWSMem, resourceTier: matchTier(selectedWSCPU, selectedWSMem) })} className="shrink-0 font-semibold text-amber-900 underline hover:opacity-80 dark:text-amber-200">
-                        {t('对齐工作区配额', 'Match Workspace')}
+                        {t('对齐环境配额', 'Match Environment')}
                       </button>
                     </div>
                   )
                 )}
               </div>
             </SectionCard>
-
-            <SectionCard title={t('系统提示词', 'System Prompt')} icon={<FileText className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />} extra={<span className="font-mono text-[10.5px] text-slate-400">{f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选', 'Optional')}</span>}>
-              <textarea rows={3} value={f.systemPrompt} onChange={(e) => patch({ systemPrompt: e.target.value })} placeholder={t('定义该 Agent 的角色定位、回答规范与任务约束...', 'Define this Agent’s role, response guidelines, and constraints...')} className={CLS.textarea} />
-            </SectionCard>
+            )}
           </div>
         )}
 
@@ -609,7 +706,7 @@ export function CreateAgentModal({
                     ? t('统一控制每个工具的开关与执行策略；审批将在对话流实时确认并推送 approval.requested Webhook，关闭则不对模型暴露该工具。', 'Configure each tool in one place: ask pauses for inline approval and webhooks, deny blocks calls, and off hides the tool from the model.')
                     : supportsApproval
                       ? t('为每个工具独立设置放行、需审批或直接拒绝；需审批调用会在对话流实时确认并推送 approval.requested Webhook。', 'Set allow, ask, or deny per tool; ask pauses for inline chat approval and sends approval.requested webhooks.')
-                      : t('控制该实例可调用的内置沙箱工具。', 'Choose which built-in sandbox tools are available to this instance.')}
+                      : t('控制该实例可调用的内置环境工具。', 'Choose which built-in environment tools are available to this instance.')}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <ToggleChip
@@ -736,17 +833,21 @@ export function CreateAgentModal({
                           placeholder="mcp_github_*, delete_file"
                           className={`${CLS.input} h-8 flex-1 font-mono text-xs`}
                         />
-                        <select
+                        <Select
+                          size="xs"
+                          searchable={false}
+                          menuMinWidth={112}
+                          className="w-28"
                           value={rule.action}
-                          onChange={(e) => patch((prev) => ({
-                            customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, action: e.target.value as ToolPermissionAction } : it)),
+                          onChange={(nextAction) => patch((prev) => ({
+                            customPermRules: prev.customPermRules.map((it, i) => (i === idx ? { ...it, action: nextAction as ToolPermissionAction } : it)),
                           }))}
-                          className={`${CLS.select} h-8 w-28 text-xs`}
-                        >
-                          <option value="allow">{t('放行', 'Allow')}</option>
-                          <option value="ask">{t('审批', 'Ask')}</option>
-                          <option value="deny">{t('拒绝', 'Deny')}</option>
-                        </select>
+                          options={[
+                            { value: 'allow', label: t('放行', 'Allow') },
+                            { value: 'ask', label: t('审批', 'Ask') },
+                            { value: 'deny', label: t('拒绝', 'Deny') },
+                          ]}
+                        />
                         <Btn
                           size="icon"
                           variant="ghost"
@@ -792,11 +893,11 @@ export function CreateAgentModal({
               )}
             </SectionCard>
 
-            <SectionCard title={<>{t('MCP 代理服务', 'MCP Proxy Services')} {supportsMCP && <span className="font-mono text-[11px] font-normal text-slate-500">{t('已选 {n} / {total}', '{n} / {total} selected', { n: mcpSelectedCnt, total: lib.mcps.length })}</span>}</>} icon={<Plug className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />}
-              extra={supportsMCP && <PickerActions hasItems={lib.mcps.length > 0} hasSelected={mcpSelectedCnt > 0} onAll={() => patch((p) => ({ selectedMCPBindings: Object.fromEntries(lib.mcps.map((m) => [m.id, p.selectedMCPBindings[m.id] ?? []])) }))} onClear={() => patch({ selectedMCPBindings: {} })} linkLabel={t('管理 MCP 库', 'Manage MCPs')} onLink={onNavigate ? () => onNavigate('mcps') : undefined} />}>
-              {!supportsMCP ? <p className="text-xs text-amber-700 dark:text-amber-300">{t('当前运行时 ', 'Runtime ')}<code className="font-mono">{f.runner}</code>{t(' 暂不支持控制面 MCP 代理挂载，默认 Go、OMP 与 ACP 运行时原生支持 MCP。', ' does not support control-plane MCP proxy mounting yet. Default Go, OMP, and ACP runtimes support MCP natively.')}</p> : (
+            <SectionCard title={<>{t('连接器', 'Connectors')} {supportsMCP && <span className="font-mono text-[11px] font-normal text-slate-500">{t('已选 {n} / {total}', '{n} / {total} selected', { n: mcpSelectedCnt, total: lib.mcps.length })}</span>}</>} icon={<Plug className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />}
+              extra={supportsMCP && <PickerActions hasItems={lib.mcps.length > 0} hasSelected={mcpSelectedCnt > 0} onAll={() => patch((p) => ({ selectedMCPBindings: Object.fromEntries(lib.mcps.map((m) => [m.id, p.selectedMCPBindings[m.id] ?? []])) }))} onClear={() => patch({ selectedMCPBindings: {} })} linkLabel={t('管理连接器', 'Manage Connectors')} onLink={onNavigate ? () => onNavigate('mcps') : undefined} />}>
+              {!supportsMCP ? <p className="text-xs text-amber-700 dark:text-amber-300">{t('当前运行时 ', 'Runtime ')}<code className="font-mono">{f.runner}</code>{t(' 暂不支持控制面连接器挂载，默认 Go、OMP 与 ACP 运行时原生支持连接器。', ' does not support control-plane connector mounting yet. Default Go, OMP, and ACP runtimes support connectors natively.')}</p> : (
                 <>
-                  {!lib.mcps.length ? <EmptyLibBanner text={t('尚未注册启用的 MCP 服务，请先在控制面 MCP 代理库接入后再勾选。', 'No enabled MCP servers registered yet. Add one in the MCP Library first.')} btnLabel={t('前往 MCP 库接入', 'Open MCP Library')} variant="violet" onAction={onNavigate ? () => onNavigate('mcps') : undefined} /> : (
+                  {!lib.mcps.length ? <EmptyLibBanner text={t('尚未注册启用的连接器，请先在连接器库接入后再勾选。', 'No enabled connectors registered yet. Add one in Connectors first.')} btnLabel={t('前往连接器接入', 'Open Connectors')} variant="violet" onAction={onNavigate ? () => onNavigate('mcps') : undefined} /> : (
                     <div className="space-y-2">
                       {lib.mcps.map((m) => {
                         const on = m.id in f.selectedMCPBindings, allowed = f.selectedMCPBindings[m.id] ?? [], tools = m.cached_tools || [];
@@ -823,7 +924,7 @@ export function CreateAgentModal({
                       })}
                     </div>
                   )}
-                  <CollapsibleToggle open={f.showCustomMCPJSON} onToggle={() => patch((p) => ({ showCustomMCPJSON: !p.showCustomMCPJSON }))} label={t('高级：自定义 MCP JSON', 'Advanced: Custom MCP JSON')} badge={f.mcpJSON.trim() && <Badge tone="violet" className="ml-1">{t('已配置', 'Configured')}</Badge>}>
+                  <CollapsibleToggle open={f.showCustomMCPJSON} onToggle={() => patch((p) => ({ showCustomMCPJSON: !p.showCustomMCPJSON }))} label={t('高级：自定义连接器 JSON', 'Advanced: Custom Connector JSON')} badge={f.mcpJSON.trim() && <Badge tone="violet" className="ml-1">{t('已配置', 'Configured')}</Badge>}>
                     <textarea rows={3} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono`} />
                   </CollapsibleToggle>
                 </>
@@ -837,10 +938,10 @@ export function CreateAgentModal({
             <label className="flex cursor-pointer items-start justify-between gap-4">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Network className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" /><span>{t('多智能体协作', 'Multi-Agent Collaboration')}</span>
+                  <Network className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" /><span>{t('Agent 团队', 'Agent Team')}</span>
                   {f.enableCollab && <Badge tone="indigo">{f.collabScope === 'selected' && f.collabAllowedAgents.length ? t('已选 {n}', '{n} selected', { n: f.collabAllowedAgents.length }) : t('允许全部', 'Allow All')}</Badge>}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t('开启后可跨实例发现、委派调用其他 Agent 并读写共享团队消息板。', 'Allows discovering and delegating to other Agents across instances and reading/writing shared team boards.')}</p>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t('开启后可发现并委派调用其他 Agent，读写共享团队消息板。', 'Allows discovering and delegating to other Agents and reading or writing shared team boards.')}</p>
               </div>
               <input type="checkbox" checked={f.enableCollab} onChange={(e) => patch({ enableCollab: e.target.checked })} className={`mt-0.5 ${CLS.checkbox}`} />
             </label>
@@ -851,15 +952,15 @@ export function CreateAgentModal({
                   <Tabs value={f.collabScope} onChange={(collabScope) => patch({ collabScope })} items={[{ id: 'all', label: t('允许全部', 'Allow All') }, { id: 'selected', label: t('指定 Agent', 'Selected Agents') }]} />
                 </div>
                 {f.collabScope === 'all' ? (
-                  <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-500 dark:border-zinc-800 dark:bg-zinc-900">{t('不限制协作目标，可发现并调用同租户下所有在线 Agent 实例及可用运行时。', 'No target restriction: can discover and invoke all online Agent instances and available runtimes in this tenant.')}</p>
+                  <p className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-500 dark:border-zinc-800 dark:bg-zinc-900">{t('不限制协作目标，可发现并调用同空间下全部 Agent 及可用运行时。', 'No target restriction. Can discover and invoke all Agents and runtimes in this tenant.')}</p>
                 ) : (
                   <div className="space-y-3">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500">{t('同租户 Agent 实例 · 已选 {n} / {total}', 'Tenant Agent Instances · {n} / {total} selected', { n: candTasks.filter((task) => f.collabAllowedAgents.includes(task.metadata.name)).length, total: candTasks.length })}</span>
+                        <span className="text-slate-500">{t('同空间 Agent · 已选 {n} / {total}', 'Tenant Agents · {n} / {total} selected', { n: candTasks.filter((task) => f.collabAllowedAgents.includes(task.metadata.name)).length, total: candTasks.length })}</span>
                         <PickerActions hasItems={candTasks.length > 0} hasSelected={f.collabAllowedAgents.length > 0} onAll={() => patch((p) => ({ collabAllowedAgents: [...new Set([...p.collabAllowedAgents, ...candTasks.map((task) => task.metadata.name)])] }))} onClear={() => patch({ collabAllowedAgents: [] })} />
                       </div>
-                      {!candTasks.length ? <p className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500 dark:border-zinc-700 dark:bg-zinc-900">{t('当前租户下暂无其他 Agent 实例，可在下方选择可按需派生的运行时。', 'No other Agent instances in this tenant. Select on-demand runtimes below.')}</p> : (
+                      {!candTasks.length ? <p className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500 dark:border-zinc-700 dark:bg-zinc-900">{t('当前空间暂无其他 Agent，可在下方选择可按需派生的运行时。', 'No other Agents in this tenant. Select on-demand runtimes below.')}</p> : (
                         <div className="grid max-h-44 grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
                           {candTasks.map((task) => { const tn = task.metadata.name, st = getTaskStatusInfo(task, lang); return <CheckCard key={tn} checked={f.collabAllowedAgents.includes(tn)} title={<span className="font-mono">{tn}</span>} desc={runnerDisplayName(getTaskRunner(task), lang)} meta={<Badge tone={st.tone === 'ok' ? 'emerald' : st.tone === 'warn' ? 'amber' : 'slate'}>{st.label}</Badge>} onClick={() => patch((p) => ({ collabAllowedAgents: toggleItem(p.collabAllowedAgents, tn) }))} />; })}
                         </div>
@@ -867,17 +968,17 @@ export function CreateAgentModal({
                     </div>
                     {candTpls.length > 0 && (
                       <div className="space-y-1.5 border-t border-slate-200/80 pt-2.5 dark:border-zinc-800">
-                        <div className="text-[11px] font-medium text-slate-500">{t('可按需派生的运行时，可选', 'On-demand spawnable runtimes (optional)')}</div>
+                        <div className="text-[11px] font-medium text-slate-500">{t('可按需派生的运行时', 'On-demand spawnable runtimes')}</div>
                         <div className="flex flex-wrap gap-1.5">{candTpls.map((tpl) => <ToggleChip key={tpl.id} active={f.collabAllowedAgents.includes(tpl.id)} label={tpl.name.split(' (')[0]} onClick={() => patch((p) => ({ collabAllowedAgents: toggleItem(p.collabAllowedAgents, tpl.id) }))} />)}</div>
                       </div>
                     )}
                     {orphanAllowed.length > 0 && (
                       <div className="space-y-1.5 border-t border-slate-200/80 pt-2.5 dark:border-zinc-800">
-                        <div className="text-[11px] font-medium text-amber-600 dark:text-amber-400">{t('已配置但当前不存在的目标，点击移除', 'Configured targets not currently found (click to remove)')}</div>
+                        <div className="text-[11px] font-medium text-amber-600 dark:text-amber-400">{t('已配置但当前不存在的目标，点击移除', 'Configured targets not found, click to remove')}</div>
                         <div className="flex flex-wrap gap-1.5">{orphanAllowed.map((id) => <button key={id} type="button" onClick={() => patch((p) => ({ collabAllowedAgents: toggleItem(p.collabAllowedAgents, id) }))} className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[11px] text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">{id}<X className="h-3 w-3" /></button>)}</div>
                       </div>
                     )}
-                    <p className="text-[11px] text-slate-400">{t('白名单由控制面在发现与调用环节双重校验；已授权但处于休眠态的实例被调用时会自动唤醒。', 'Allowlist is enforced by the control plane during both discovery and invocation; authorized suspended instances wake automatically when called.')}</p>
+                    <p className="text-[11px] text-slate-400">{t('白名单由控制面在发现与调用环节双重校验。', 'Allowlist is enforced by the control plane during discovery and invocation.')}</p>
                   </div>
                 )}
               </div>
@@ -897,16 +998,12 @@ export function CreateAgentModal({
             </SectionCard>
             <div className={CLS.card}>
               <button type="button" onClick={() => patch((p) => ({ showAdvancedEnv: !p.showAdvancedEnv }))} className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-400">
-                <span className="inline-flex items-center gap-1.5">{f.showAdvancedEnv ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}{t('高级：实例级变量与模型覆盖', 'Advanced: Instance Env & Model Override')}</span>
+                <span className="inline-flex items-center gap-1.5">{f.showAdvancedEnv ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}{t('高级：附加环境变量', 'Advanced: Additional Env Vars')}</span>
                 {manualEnvCnt > 0 && <Badge tone="blue" mono>{t('{n} 项', '{n} vars', { n: manualEnvCnt })}</Badge>}
               </button>
               {f.showAdvancedEnv && (
                 <div className="space-y-3 border-t border-slate-200 p-3.5 dark:border-zinc-800">
-                  <Field label={t('实例级附加环境变量，每行 KEY=VALUE', 'Additional Instance Env Vars (KEY=VALUE per line)')}><textarea rows={3} value={f.extraEnvText} onChange={(e) => patch({ extraEnvText: e.target.value })} placeholder={'ENV_NAME=prod\nLOG_LEVEL=debug'} className={`${CLS.textarea} font-mono`} /></Field>
-                  <div className="grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-2 dark:border-zinc-800">
-                    <Field label={t('模型 ID 覆盖', 'Model ID Override')}><input value={f.model} onChange={(e) => patch({ model: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                    <Field label="AI Gateway Base URL"><input value={f.aiURL} onChange={(e) => patch({ aiURL: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                  </div>
+                  <Field label={t('附加环境变量，每行 KEY=VALUE', 'Additional Env Vars, KEY=VALUE per line')}><textarea rows={3} value={f.extraEnvText} onChange={(e) => patch({ extraEnvText: e.target.value })} placeholder={'ENV_NAME=prod\nLOG_LEVEL=debug'} className={`${CLS.textarea} font-mono`} /></Field>
                 </div>
               )}
             </div>
@@ -935,7 +1032,7 @@ export function IntegrateModal({ taskName, onClose, onOpenDebug, onCopy }: { tas
   const n = taskName || 'my-agent-1', tenant = getActiveTenant() || 'default', base = `${window.location.origin}${APP_BASE}`;
   const endpoint = mode === 'invoke' || mode === 'async' ? `${FULL_RPC_BASE}/agent.invoke` : mode === 'chat' ? `${FULL_RPC_BASE}/agent.invokeStream` : mode === 'a2a' ? `${base}/a2a/${tenant}/${n}` : `${FULL_RPC_BASE}/agent.create`;
   return (
-    <Modal open={Boolean(taskName)} title={`API · ${n}`} wide onClose={onClose} footer={<><Btn onClick={() => { onClose(); onOpenDebug(n); }}>{t('去调试', 'Open Playground')}</Btn><Btn variant="primary" onClick={onClose}>{t('完成', 'Done')}</Btn></>}>
+    <Modal open={Boolean(taskName)} title={`API · ${n}`} wide onClose={onClose} footer={<><Btn onClick={() => { onClose(); onOpenDebug(n); }}>{t('发送消息', 'Send Message')}</Btn><Btn variant="primary" onClick={onClose}>{t('完成', 'Done')}</Btn></>}>
       <div className="space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs value={mode} onChange={setMode} items={[{ id: 'invoke', label: t('同步调用', 'Sync Invoke') }, { id: 'async', label: t('异步+回调', 'Async + Webhook') }, { id: 'chat', label: t('流式调用', 'Streaming') }, { id: 'a2a', label: 'A2A' }, { id: 'life', label: t('生命周期', 'Lifecycle') }]} />
@@ -995,7 +1092,7 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
   const [f, setF] = useState(() => ({
     mode: 'script' as 'script' | 'image' | 'acp' | 'omp-pi', baseRunner: 'builtin-react' as 'builtin-react' | 'omp' | 'pi',
     id: '', name: '', desc: '', image: '', cmd: 'python3 /workspace/agent.py', filePath: 'agent.py', fileContent: buildStarterPython(t),
-    selectedSkillIDs: [] as string[], selectedMCPIDs: [] as string[], showCustomMCP: false, showCustomSkills: false,
+    selectedSkillIDs: [] as string[], selectedMCPIDs: [] as string[], showCustomMCP: false, showCustomSkills: false, showAdv: false,
     mcpJSON: '', systemPrompt: '', skills: [{ name: '', content: '' }] as TemplateSkill[],
   }));
   const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[] }>({ skills: [], mcps: [] });
@@ -1004,20 +1101,22 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
 
   useEffect(() => {
     if (!open) return;
+    setF((prev) => ({ ...prev, showAdv: false }));
     Promise.all([hubAPI.listSkills().catch(() => ({ skills: [] })), hubAPI.listMCPServers().catch(() => ({ mcp_servers: [] }))])
       .then(([s, m]) => setLib({ skills: s.skills || [], mcps: (m.mcp_servers || []).filter((x) => x.enabled) }));
   }, [open]);
 
   const handleSubmit = async () => {
-    if (!f.id.trim()) return onNotify(t('请填写运行时 ID', 'Please enter a runtime ID'), 'err');
+    if (!f.name.trim() && !f.id.trim()) return onNotify(t('请填写运行时名称', 'Please enter a runtime name'), 'err');
     if (f.mode !== 'omp-pi' && !f.cmd.trim()) return onNotify(t('请填写启动命令', 'Please enter a startup command'), 'err');
     const cleanSkills = f.skills.map((s) => ({ name: s.name.trim(), content: s.content.trim() })).filter((s) => s.name || s.content);
     const hasCaps = f.mode === 'omp-pi' || f.mode === 'acp';
     const supportsMCP = f.mode === 'acp' || f.baseRunner === 'builtin-react' || f.baseRunner === 'omp';
     setSaving(true);
     try {
-      await hubAPI.registerTemplate({
-        id: f.id.trim(), name: f.name.trim(), description: f.desc.trim(),
+      const created = await hubAPI.registerTemplate({
+        ...(f.id.trim() ? { id: f.id.trim() } : {}),
+        name: f.name.trim() || f.id.trim(), description: f.desc.trim(),
         base_runner: f.mode === 'omp-pi' ? f.baseRunner : f.mode === 'acp' ? 'acp' : 'cli-json', command: f.mode === 'omp-pi' ? '' : f.cmd.trim(),
         image: f.mode !== 'script' ? f.image.trim() : '', files: f.mode === 'script' ? [{ path: f.filePath.trim() || 'agent.py', content: f.fileContent }] : [],
         ...(hasCaps && supportsMCP && f.selectedMCPIDs.length ? { mcp_bindings: f.selectedMCPIDs.map((mcp_id) => ({ mcp_id })) } : {}),
@@ -1026,7 +1125,7 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
         ...(hasCaps && cleanSkills.length ? { skills: cleanSkills } : {}),
         ...(hasCaps && f.systemPrompt.trim() ? { system_prompt: f.systemPrompt.trim() } : {}),
       });
-      onNotify(t('自定义运行时 {id} 已注册', 'Registered custom runtime {id}', { id: f.id.trim() }), 'ok'); onRegistered(); onClose();
+      onNotify(t('自定义运行时 {name} 已注册', 'Registered custom runtime {name}', { name: created?.name || created?.id || f.name.trim() }), 'ok'); onRegistered(); onClose();
     } catch (err) { onNotify(t('注册失败: {err}', 'Registration failed: {err}', { err: (err as Error).message }), 'err'); } finally { setSaving(false); }
   };
 
@@ -1037,19 +1136,18 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
           <Tabs value={f.mode} onChange={(m) => patch({ mode: m, ...(m === 'script' ? { cmd: 'python3 /workspace/agent.py' } : m === 'image' ? { cmd: '/usr/local/bin/my-agent' } : m === 'acp' ? { cmd: 'opencode acp' } : {}) })} items={[{ id: 'script', label: t('脚本', 'Script') }, { id: 'image', label: t('镜像', 'Image') }, { id: 'acp', label: t('ACP 协议', 'ACP Protocol') }, { id: 'omp-pi', label: t('基于内置引擎', 'Built-in Engine') }]} />
           {f.mode === 'script' && <Btn variant="soft" size="xs" onClick={() => patch({ fileContent: buildStarterPython(t) })}>{t('重置示例', 'Reset Example')}</Btn>}
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('运行时 ID', 'Runtime ID')}><input value={f.id} onChange={(e) => patch({ id: e.target.value })} placeholder={f.mode === 'acp' ? 'opencode' : 'report-helper'} className={CLS.input} /></Field>
-          <Field label={t('名称', 'Name')}><input value={f.name} onChange={(e) => patch({ name: e.target.value })} placeholder={f.mode === 'acp' ? 'OpenCode ACP' : t('显示名称', 'Display Name')} className={CLS.input} /></Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label={t('名称 *', 'Name *')}><input value={f.name} onChange={(e) => patch({ name: e.target.value })} placeholder={f.mode === 'acp' ? 'OpenCode ACP' : t('例如：周报助手', 'e.g. Report Helper')} className={CLS.input} /></Field>
+          <Field label={t('描述', 'Description')}><input value={f.desc} onChange={(e) => patch({ desc: e.target.value })} placeholder={t('可选', 'Optional')} className={CLS.input} /></Field>
         </div>
-        <Field label={t('描述，可选', 'Description (optional)')}><input value={f.desc} onChange={(e) => patch({ desc: e.target.value })} placeholder={t('可选', 'Optional')} className={CLS.input} /></Field>
-        {f.mode !== 'script' && <Field label={f.mode === 'omp-pi' ? t('镜像地址，留空使用引擎默认镜像', 'Image URL (leave blank for engine default)') : f.mode === 'acp' ? t('自定义镜像地址（含 opencode 等 ACP CLI，支持 :tag 或 @sha256:...）', 'Custom image URL (with ACP CLI like opencode, supports :tag or @sha256:...)') : t('镜像地址（支持 :tag 或 @sha256:...）', 'Image URL (supports :tag or @sha256:...)')}><input value={f.image} onChange={(e) => patch({ image: e.target.value })} placeholder="ghcr.io/example/opencode:v1" className={`${CLS.input} font-mono`} /></Field>}
+        {f.mode !== 'script' && <Field label={f.mode === 'omp-pi' ? t('镜像地址，留空使用引擎默认镜像', 'Image URL, leave blank for engine default') : t('镜像地址', 'Image URL')}><input value={f.image} onChange={(e) => patch({ image: e.target.value })} placeholder="ghcr.io/example/opencode:v1" className={`${CLS.input} font-mono`} /></Field>}
         {f.mode !== 'omp-pi' && <Field label={f.mode === 'acp' ? t('ACP 启动命令', 'ACP Command') : t('启动命令', 'Startup Command')}><input value={f.cmd} onChange={(e) => patch({ cmd: e.target.value })} placeholder={f.mode === 'acp' ? 'opencode acp' : ''} className={`${CLS.input} font-mono`} /></Field>}
         {(f.mode === 'omp-pi' || f.mode === 'acp') && (
           <div className="space-y-3">
             {f.mode === 'omp-pi' && <Field label={t('底层引擎', 'Base Engine')}><Tabs value={f.baseRunner} onChange={(baseRunner) => patch({ baseRunner })} items={[{ id: 'builtin-react', label: t('默认运行时', 'Default Runtime') }, { id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }]} /></Field>}
             {(f.mode === 'acp' || f.baseRunner === 'builtin-react' || f.baseRunner === 'omp') && (
-              <SectionCard title={t('绑定 MCP 代理服务 · 已选 {n}', 'Bind MCP Proxy Services · {n} selected', { n: f.selectedMCPIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理 MCP 库', 'Manage MCPs')} onClick={() => onNavigate('mcps')} />}<button type="button" onClick={() => patch((p) => ({ showCustomMCP: !p.showCustomMCP }))} className="text-slate-500 hover:underline">{f.showCustomMCP ? t('收起自定义 JSON', 'Hide Custom JSON') : t('自定义 JSON', 'Custom JSON')}</button></div>}>
-                {!lib.mcps.length ? <p className="text-xs text-slate-500">{t('暂无已启用的 MCP 服务，可前往 MCP 库接入后再勾选。', 'No enabled MCP servers. Add them in the MCP Library first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.mcps.map((m) => <ToggleChip key={m.id} accent="violet" active={f.selectedMCPIDs.includes(m.id)} label={m.name} onClick={() => patch((p) => ({ selectedMCPIDs: toggleItem(p.selectedMCPIDs, m.id) }))} />)}</div>}
+              <SectionCard title={t('绑定连接器 · 已选 {n}', 'Bind Connectors · {n} selected', { n: f.selectedMCPIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理连接器', 'Manage Connectors')} onClick={() => onNavigate('mcps')} />}<button type="button" onClick={() => patch((p) => ({ showCustomMCP: !p.showCustomMCP }))} className="text-slate-500 hover:underline">{f.showCustomMCP ? t('收起自定义 JSON', 'Hide Custom JSON') : t('自定义 JSON', 'Custom JSON')}</button></div>}>
+                {!lib.mcps.length ? <p className="text-xs text-slate-500">{t('暂无已启用的连接器，可前往连接器接入后再勾选。', 'No enabled connectors. Add them in Connectors first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.mcps.map((m) => <ToggleChip key={m.id} accent="violet" active={f.selectedMCPIDs.includes(m.id)} label={m.name} onClick={() => patch((p) => ({ selectedMCPIDs: toggleItem(p.selectedMCPIDs, m.id) }))} />)}</div>}
                 {f.showCustomMCP && <textarea rows={4} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono`} />}
               </SectionCard>
             )}
@@ -1070,15 +1168,20 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
                 </div>
               )}
             </SectionCard>
-            <Field label={t('系统提示词，可选', 'System Prompt (optional)')}><textarea rows={2} value={f.systemPrompt} onChange={(e) => patch({ systemPrompt: e.target.value })} placeholder={t('可选', 'Optional')} className={CLS.textarea} /></Field>
           </div>
         )}
         {f.mode === 'script' && (
-          <div className="space-y-2">
-            <Field label={t('脚本路径', 'Script Path')} className="max-w-xs"><input value={f.filePath} onChange={(e) => patch({ filePath: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-            <textarea rows={10} value={f.fileContent} onChange={(e) => patch({ fileContent: e.target.value })} className={`${CLS.textarea} bg-slate-50 font-mono`} />
-          </div>
+          <textarea rows={10} value={f.fileContent} onChange={(e) => patch({ fileContent: e.target.value })} className={`${CLS.textarea} bg-slate-50 font-mono`} />
         )}
+        <AdvancedSection open={f.showAdv} onToggle={() => patch((p) => ({ showAdv: !p.showAdv }))} label={t('高级设置', 'Advanced')}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t('运行时 ID', 'Runtime ID')}><input value={f.id} onChange={(e) => patch({ id: e.target.value })} placeholder={t('留空自动生成', 'Auto-generated if blank')} className={`${CLS.input} font-mono`} /></Field>
+            {f.mode === 'script' && <Field label={t('脚本路径', 'Script Path')}><input value={f.filePath} onChange={(e) => patch({ filePath: e.target.value })} className={`${CLS.input} font-mono`} /></Field>}
+          </div>
+          {(f.mode === 'omp-pi' || f.mode === 'acp') && (
+            <Field label={t('系统提示词', 'System Prompt')}><textarea rows={6} value={f.systemPrompt} onChange={(e) => patch({ systemPrompt: e.target.value })} placeholder={t('可选', 'Optional')} className={`${CLS.textarea} min-h-[140px] resize-y leading-relaxed`} /></Field>
+          )}
+        </AdvancedSection>
       </div>
     </Modal>
   );
@@ -1107,24 +1210,59 @@ export function SpecModal({ open, onClose, onOpenRegister, onCopy }: { open: boo
 export function ArtifactPreviewModal({ target, onClose, onCopy }: { target: { key: string; filename: string; downloadPath: string } | null; onClose: () => void; onCopy: (text: string) => void }) {
   const { t } = useI18n();
   const [content, setContent] = useState('');
+  const [blobURL, setBlobURL] = useState('');
   const [loadErr, setLoadErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'render' | 'raw'>('render');
   const isMd = Boolean(target && /\.md$/i.test(target.filename));
+  const isImage = Boolean(target && /\.(png|jpe?g|webp|gif)$/i.test(target.filename));
+  const isPDF = Boolean(target && /\.pdf$/i.test(target.filename));
   useEffect(() => {
     if (!target) return;
+    let alive = true;
+    let createdURL = '';
     setMode(/\.md$/i.test(target.filename) ? 'render' : 'raw');
     setLoading(true);
     setLoadErr('');
-    hubAPI.fetchArtifactText(target.key).then(setContent).catch((e) => setLoadErr((e as Error).message)).finally(() => setLoading(false));
+    setContent('');
+    setBlobURL('');
+    if (/\.(png|jpe?g|webp|gif|pdf)$/i.test(target.filename)) {
+      hubAPI.fetchArtifactBlob(target.key)
+        .then(({ blob }) => {
+          if (!alive) return;
+          createdURL = URL.createObjectURL(blob);
+          setBlobURL(createdURL);
+        })
+        .catch((e) => { if (alive) setLoadErr((e as Error).message); })
+        .finally(() => { if (alive) setLoading(false); });
+    } else {
+      hubAPI.fetchArtifactText(target.key)
+        .then((txt) => { if (alive) setContent(txt); })
+        .catch((e) => { if (alive) setLoadErr((e as Error).message); })
+        .finally(() => { if (alive) setLoading(false); });
+    }
+    return () => {
+      alive = false;
+      if (createdURL) URL.revokeObjectURL(createdURL);
+    };
   }, [target]);
   const displayContent = loadErr ? t('加载失败: {err}', 'Failed to load: {err}', { err: loadErr }) : content;
   return (
     <Modal open={Boolean(target)} title={target?.filename || t('产物预览', 'Artifact Preview')} wide onClose={onClose}
       headerExtra={isMd ? <Tabs value={mode} onChange={setMode} items={[{ id: 'render', label: t('渲染视图', 'Rendered') }, { id: 'raw', label: t('源码', 'Raw') }]} /> : undefined}
-      footer={target && (<><Btn onClick={() => onCopy(displayContent)}><Copy className="h-3.5 w-3.5" /> {t('复制内容', 'Copy Content')}</Btn><a href={artifactDownloadURL(target.downloadPath)} download className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"><Download className="h-3.5 w-3.5" /> {t('下载文件', 'Download')}</a></>)}>
+      footer={target && (<>{!isImage && !isPDF && <Btn onClick={() => onCopy(displayContent)}><Copy className="h-3.5 w-3.5" /> {t('复制内容', 'Copy Content')}</Btn>}<a href={artifactDownloadURL(target.downloadPath)} download className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"><Download className="h-3.5 w-3.5" /> {t('下载文件', 'Download')}</a></>)}>
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
-        {loading ? <Spinner /> : mode === 'render' && isMd ? <MarkdownView content={displayContent} onCopy={onCopy} /> : <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100">{displayContent}</pre>}
+        {loading ? <Spinner /> : loadErr ? (
+          <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-red-600 dark:text-red-400">{displayContent}</pre>
+        ) : isImage && blobURL ? (
+          <div className="flex justify-center"><img src={blobURL} alt={target?.filename || ''} className="max-h-[70vh] max-w-full rounded-lg object-contain" /></div>
+        ) : isPDF && blobURL ? (
+          <iframe src={blobURL} title={target?.filename || 'PDF'} className="h-[72vh] w-full rounded-lg border border-slate-200 bg-white dark:border-zinc-800" />
+        ) : mode === 'render' && isMd ? (
+          <MarkdownView content={displayContent} onCopy={onCopy} />
+        ) : (
+          <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100">{displayContent}</pre>
+        )}
       </div>
     </Modal>
   );

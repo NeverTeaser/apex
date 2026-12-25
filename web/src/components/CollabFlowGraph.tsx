@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlertCircle, ArrowRight, Bot, Box, CheckCircle2, Clock, Cpu, Download,
-  Eye, Flag, GitBranch, Layers, ListTree, Loader2, PlayCircle, Sparkles, Terminal,
+  Activity, AlertCircle, ArrowRight, Box, CheckCircle2, Clock, Cpu, Download,
+  Eye, Flag, GitBranch, Layers, ListTree, Loader2, MessageSquare, PlayCircle, Sparkles,
 } from 'lucide-react';
 import { artifactDownloadURL } from '../lib/api';
 import { formatBytes, formatDuration, formatTime, runnerDisplayName } from '../lib/format';
@@ -217,7 +217,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
     error: t('异常', 'Error'),
   };
   const runs = useMemo(
-    () => buildRuns(board, t('来自调试台 / 外部调用的协作', 'Collaboration triggered from Debug Console / External API')),
+    () => buildRuns(board, t('来自平台对话或外部调用的协作', 'Collaboration triggered from Platform Chat or External API')),
     [board, t],
   );
   const [selectedRunIdx, setSelectedRunIdx] = useState<number | null>(null);
@@ -237,7 +237,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
 
   const activeRun = runs.length ? runs[selectedRunIdx != null && selectedRunIdx < runs.length ? selectedRunIdx : runs.length - 1] : null;
   const runInProgress = running && (!activeRun || activeRun.index === runs.length);
-  const isSmart = team.mode === 'smart_agent' || Boolean(team.leader_agent_id);
+  const leaderReady = Boolean(team.leader_online || team.leader_runner === 'builtin-react');
   const invokedWorkers = useMemo(() => activeRun?.workers ?? [], [activeRun]);
 
   const candTpls = useMemo(() => {
@@ -245,29 +245,14 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
     return templates.filter((tpl) => tpl.id !== 'cli-json' && tpl.id !== 'acp' && (!allow || allow.includes(tpl.id))).slice(0, 4);
   }, [templates, team.allowed_templates]);
 
-  // Combine actively invoked workers with standby team members (smart_agent) or candidate templates (when idle)
   const displayWorkers = useMemo<WorkerNode[]>(() => {
     if (invokedWorkers.length > 0) {
-      if (!isSmart) return invokedWorkers;
-      const invokedSet = new Set(invokedWorkers.map((w) => w.taskName.toLowerCase()));
-      const standbyMembers: WorkerNode[] = (team.member_agents ?? [])
-        .filter((m) => !invokedSet.has(m.name.toLowerCase()) && !invokedSet.has(m.id.toLowerCase()))
-        .map((m) => ({
-          taskName: m.name, template: 'smart-agent', status: 'idle', calls: [], totalDurationMs: 0, artifacts: [],
-          standby: true, online: m.online, description: m.description,
-        }));
-      return [...invokedWorkers, ...standbyMembers];
-    }
-    if (isSmart && (team.member_agents ?? []).length > 0) {
-      return (team.member_agents ?? []).map((m) => ({
-        taskName: m.name, template: 'smart-agent', status: 'idle', calls: [], totalDurationMs: 0, artifacts: [],
-        standby: true, online: m.online, description: m.description,
-      }));
+      return invokedWorkers;
     }
     return candTpls.map((tpl) => ({
       taskName: localizeTemplate(tpl, lang).name.split(' (')[0], template: tpl.id, status: 'idle', calls: [], totalDurationMs: 0, artifacts: [], standby: true,
     }));
-  }, [invokedWorkers, isSmart, team.member_agents, candTpls, lang]);
+  }, [invokedWorkers, candTpls, lang]);
 
   const activeCall = useMemo(() => {
     if (!runInProgress || !activeRun) return null;
@@ -334,8 +319,8 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
     },
     {
       id: 2,
-      title: isSmart ? t('统筹拆分', 'Plan & Orchestrate') : t('Leader 规划', 'Leader Planning'),
-      sub: team.leader_agent_name || team.leader_task,
+      title: t('Leader 规划', 'Leader Planning'),
+      sub: team.leader_task,
       state: activeRun?.summaryMsg ? 'done' : activeRun?.errorMsg ? 'error' : runInProgress && invokedWorkers.length === 0 ? 'running' : invokedWorkers.length > 0 ? 'done' : 'idle',
     },
     {
@@ -409,7 +394,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
             </div>
           )}
           {runInProgress ? (
-            <Badge tone="amber"><Loader2 className="h-3 w-3 animate-spin" /> {t('协作执行中 ({sec}s)', 'Running ({sec}s)', { sec: elapsedSec })}</Badge>
+            <Badge tone="amber"><Loader2 className="h-3 w-3 animate-spin" /> {t('协作执行中 · {sec}s', 'Running · {sec}s', { sec: elapsedSec })}</Badge>
           ) : activeRun?.errorMsg ? (
             <Badge tone="red"><AlertCircle className="h-3 w-3" /> {t('执行异常', 'Error')}</Badge>
           ) : activeRun?.summaryMsg ? (
@@ -456,11 +441,11 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
               </span>
             ) : isSummarizing ? (
               <span>
-                {t('成员已回传，', 'Members reported back; ')}<span className="font-semibold">{team.leader_agent_name || team.leader_task}</span>{t(' 正在汇总最终结果…', ' is summarizing the final result…')}
+                {t('成员已回传，', 'Members reported back; ')}<span className="font-semibold">{team.leader_task}</span>{t(' 正在汇总最终结果…', ' is summarizing the final result…')}
               </span>
             ) : (
               <span>
-                <span className="font-semibold">{team.leader_agent_name || team.leader_task}</span>{t(' 正在分析目标并规划协作拆分…', ' is analyzing the goal and planning tasks…')}
+                <span className="font-semibold">{team.leader_task}</span>{t(' 正在分析目标并规划协作拆分…', ' is analyzing the goal and planning tasks…')}
               </span>
             )}
           </div>
@@ -490,13 +475,13 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
             <button type="button" onClick={() => setSelectedNode(selectedNode?.kind === 'leader' ? null : { kind: 'leader' })}
               className={`group relative flex w-[212px] shrink-0 flex-col rounded-xl border bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-sm dark:bg-zinc-900 ${selectedNode?.kind === 'leader' ? 'border-blue-600 ring-2 ring-blue-500/25' : leaderState === 'running' ? 'border-amber-400 ring-2 ring-amber-400/25' : leaderState === 'done' ? 'border-emerald-300 dark:border-emerald-500/40' : leaderState === 'error' ? 'border-red-300' : 'border-slate-200 dark:border-zinc-700'}`}>
               <div className="flex items-center justify-between gap-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400"><Cpu className="h-3.5 w-3.5" /> {isSmart ? t('统筹智能体', 'Coordinator') : t('Leader 节点', 'Leader')}</span>
-                <StatusDot state={leaderState} online={team.leader_online} />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400"><Cpu className="h-3.5 w-3.5" /> {t('Leader 节点', 'Leader')}</span>
+                <StatusDot state={leaderState} online={leaderReady} />
               </div>
-              <div className="mt-2 truncate font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">{team.leader_agent_name || team.leader_task}</div>
+              <div className="mt-2 truncate font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">{team.leader_task}</div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <Badge tone="violet">{runnerDisplayName(team.leader_runner, lang)}</Badge>
-                <Badge tone={STATE_TONE[leaderState]}>{leaderState === 'idle' ? (team.leader_online ? t('在线', 'Online') : t('休眠', 'Suspended')) : stateLabel[leaderState]}</Badge>
+                <Badge tone={leaderState === 'idle' && leaderReady ? 'emerald' : STATE_TONE[leaderState]}>{leaderState === 'idle' ? (team.leader_online ? t('在线', 'Online') : leaderReady ? t('就绪', 'Ready') : t('休眠', 'Suspended')) : stateLabel[leaderState]}</Badge>
               </div>
               {team.workspace_name && <div className="mt-2 truncate font-mono text-[10px] text-blue-600 dark:text-blue-400">WS: {team.workspace_name}</div>}
               {totalCalls > 0 && <div className="mt-1.5 font-mono text-[10px] text-slate-500">{t('已派发 {count} 次协作任务', 'Dispatched {count} tasks', { count: totalCalls })}</div>}
@@ -529,7 +514,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        {isSmart ? <Bot className="h-3.5 w-3.5 shrink-0 text-indigo-500" /> : <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-500" />}
+                        <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-500" />
                         <span className="truncate font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">{w.taskName}</span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -544,7 +529,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                       {w.template && w.template !== w.taskName ? (
                         <Badge tone={w.standby ? 'slate' : 'blue'}>{runnerDisplayName(w.template, lang)}</Badge>
                       ) : (
-                        <Badge tone="slate">{isSmart ? t('成员应用', 'Member App') : t('子实例', 'Sub-Agent')}</Badge>
+                        <Badge tone="slate">{t('子实例', 'Sub-Agent')}</Badge>
                       )}
                       <Badge tone={STATE_TONE[w.status]}>{w.standby ? (w.online ? t('在线待命', 'Standby (Online)') : t('待命', 'Standby')) : stateLabel[w.status]}</Badge>
                       {w.calls.length > 1 && <Badge tone="violet">{t('{count} 次任务', '{count} tasks', { count: w.calls.length })}</Badge>}
@@ -586,7 +571,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                     <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1.5 font-mono text-[10px] text-slate-500 dark:border-zinc-800">
                       <span>
                         {t('最终产物: {count}', 'Deliverables: {count}', { count: activeRun.finalArtifacts.length })}
-                        {activeRun.intermediateArtifacts.length > 0 ? t(' (+{n} 中间)', ' (+{n} intermediate)', { n: activeRun.intermediateArtifacts.length }) : ''}
+                        {activeRun.intermediateArtifacts.length > 0 ? t(' · +{n} 中间产物', ' · +{n} intermediate', { n: activeRun.intermediateArtifacts.length }) : ''}
                       </span>
                       {activeRun.summaryMsg.duration_ms ? <span>{formatDuration(activeRun.summaryMsg.duration_ms)}</span> : null}
                     </div>
@@ -617,7 +602,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-blue-700 dark:text-blue-400">
                     <Flag className="h-3.5 w-3.5" /> {t('下发目标', 'Dispatch Goal')}
-                    <span className="font-mono text-[11px] font-normal text-slate-500">{t('用户', 'User')} → {team.leader_agent_name || team.leader_task}</span>
+                    <span className="font-mono text-[11px] font-normal text-slate-500">{t('用户', 'User')} → {team.leader_task}</span>
                   </div>
                   <span className="font-mono text-[10.5px] text-slate-400">{formatTime(activeRun.goalMsg.timestamp, lang)}</span>
                 </div>
@@ -650,7 +635,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
 
                     {!open ? (
                       <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
-                        <div className="truncate rounded-md bg-slate-50 px-2 py-1 text-slate-600 dark:bg-zinc-950 dark:text-zinc-400"><span className="mr-1 font-semibold text-violet-600 dark:text-violet-400">{t('指令:', 'Prompt:')}</span>{step.prompt || t('(无)', '(none)')}</div>
+                        <div className="truncate rounded-md bg-slate-50 px-2 py-1 text-slate-600 dark:bg-zinc-950 dark:text-zinc-400"><span className="mr-1 font-semibold text-violet-600 dark:text-violet-400">{t('指令:', 'Prompt:')}</span>{step.prompt || t('无', 'None')}</div>
                         <div className="truncate rounded-md bg-slate-50 px-2 py-1 text-slate-600 dark:bg-zinc-950 dark:text-zinc-400"><span className={`mr-1 font-semibold ${step.error ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>{step.error ? t('异常:', 'Error:') : t('回传:', 'Result:')}</span>{step.error || step.response || t('执行中…', 'Running…')}</div>
                       </div>
                     ) : (
@@ -658,7 +643,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                           <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-950">
                             <div className="mb-1 text-[10.5px] font-semibold text-violet-600 dark:text-violet-400">{t('派单指令', 'Delegated Prompt')}</div>
-                            <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[11.5px] leading-relaxed text-slate-700 dark:text-zinc-300">{step.prompt || t('(无)', '(none)')}</div>
+                            <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[11.5px] leading-relaxed text-slate-700 dark:text-zinc-300">{step.prompt || t('无', 'None')}</div>
                           </div>
                           <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-950">
                             <div className="mb-1 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">{t('回传结果', 'Returned Result')}</div>
@@ -712,11 +697,11 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
           {selectedNode.kind === 'leader' && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-semibold">{t('{role}：{name}（{runner}）', '{role}: {name} ({runner})', { role: isSmart ? t('统筹智能体', 'Coordinator') : 'Leader', name: team.leader_agent_name || team.leader_task, runner: runnerDisplayName(team.leader_runner, lang) })}</div>
-                <div className="mt-0.5 text-[11.5px] text-slate-500">{t('状态：{status} · 网关：{gw}{ws} · 上限：{sub} 子实例 / {calls} 次委派', 'Status: {status} · Gateway: {gw}{ws} · Limits: {sub} sub-agents / {calls} calls', { status: team.leader_online ? t('在线', 'Online') : t('休眠', 'Suspended'), gw: team.gateway_name, ws: team.workspace_name ? t(' · 工作区：{ws}', ' · Workspace: {ws}', { ws: team.workspace_name }) : '', sub: team.max_subagents, calls: team.max_calls })}</div>
+                <div className="font-semibold">{t('Leader：{name} · {runner}', 'Leader: {name} · {runner}', { name: team.leader_task, runner: runnerDisplayName(team.leader_runner, lang) })}</div>
+                <div className="mt-0.5 text-[11.5px] text-slate-500">{t('状态：{status} · 网关：{gw}{ws} · 上限：{sub} 子 Agent / {calls} 次委派', 'Status: {status} · Gateway: {gw}{ws} · Limits: {sub} sub-agents / {calls} calls', { status: team.leader_online ? t('在线', 'Online') : leaderReady ? t('就绪', 'Ready') : t('休眠', 'Suspended'), gw: team.gateway_name, ws: team.workspace_name ? t(' · 工作环境：{ws}', ' · Environment: {ws}', { ws: team.workspace_name }) : '', sub: team.max_subagents, calls: team.max_calls })}</div>
               </div>
               <div className="flex items-center gap-2">
-                <Btn size="xs" onClick={() => onOpenDebug(team.leader_task)}><Terminal className="h-3.5 w-3.5" /> {t('打开调试台', 'Open Debug Console')}</Btn>
+                <Btn size="xs" onClick={() => onOpenDebug(team.leader_task)}><MessageSquare className="h-3.5 w-3.5" /> {t('发送消息', 'Send Message')}</Btn>
                 <button type="button" onClick={() => setSelectedNode(null)} className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200">{t('收起', 'Close')}</button>
               </div>
             </div>
@@ -725,7 +710,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-violet-700 dark:text-violet-300">{t('{role}：{name}', '{role}: {name}', { role: isSmart ? t('成员应用', 'Member App') : t('子实例', 'Sub-Agent'), name: inspectedWorker.taskName })}</span>
+                  <span className="font-semibold text-violet-700 dark:text-violet-300">{t('子 Agent：{name}', 'Sub-Agent: {name}', { name: inspectedWorker.taskName })}</span>
                   {inspectedWorker.template && inspectedWorker.template !== inspectedWorker.taskName && (
                     <Badge tone="blue">{runnerDisplayName(inspectedWorker.template, lang)}</Badge>
                   )}
@@ -733,7 +718,7 @@ export function CollabFlowGraph({ team, sessionKey, board, templates, running, e
                   {inspectedWorker.totalDurationMs > 0 && <span className="font-mono text-[11px] text-slate-500">{t('累计耗时 {dur}', 'Total {dur}', { dur: formatDuration(inspectedWorker.totalDurationMs) })}</span>}
                 </div>
                 <div className="flex items-center gap-2">
-                  {!isSmart && !inspectedWorker.standby && <Btn size="xs" onClick={() => onOpenDebug(inspectedWorker.taskName)}><Terminal className="h-3.5 w-3.5" /> {t('调试', 'Debug')}</Btn>}
+                  {!inspectedWorker.standby && <Btn size="xs" onClick={() => onOpenDebug(inspectedWorker.taskName)}><MessageSquare className="h-3.5 w-3.5" /> {t('对话', 'Chat')}</Btn>}
                   <button type="button" onClick={() => setSelectedNode(null)} className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200">{t('收起', 'Close')}</button>
                 </div>
               </div>

@@ -18,7 +18,7 @@ func (s *Server) handleCollabListAgents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	q := r.URL.Query()
-	writeJSON(w, http.StatusOK, map[string]any{"agents": s.svc.ListCollabAgents(r.Context(), strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("team")), strings.TrimSpace(q.Get("caller")), strings.TrimSpace(q.Get("caller_agent")))})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": s.svc.ListCollabAgentsForSession(r.Context(), strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("team")), strings.TrimSpace(q.Get("caller")), strings.TrimSpace(q.Get("caller_agent")), strings.TrimSpace(q.Get("session_id")), strings.TrimSpace(q.Get("parent_run_id")))})
 }
 func (s *Server) handleCollabCallAgent(w http.ResponseWriter, r *http.Request) {
 	if s.requireBridgeAuth(w, r) {
@@ -32,27 +32,36 @@ func (s *Server) handleCollabProbeRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	ctx := r.Context()
+	if ns := strings.TrimSpace(q.Get("atespace")); ns != "" {
+		ctx = domain.WithActiveTenant(ctx, ns)
+	}
 	if q.Get("wait") == "1" || strings.EqualFold(q.Get("wait"), "true") {
 		sec, _ := strconv.Atoi(q.Get("timeout"))
 		if sec <= 0 || sec > 30 {
 			sec = 25
 		}
-		res, err := s.svc.WaitProbeCollabRun(r.Context(), r.PathValue("id"), time.Duration(sec)*time.Second)
+		res, err := s.svc.WaitProbeCollabRun(ctx, r.PathValue("id"), time.Duration(sec)*time.Second)
 		respond(w, res, err)
 		return
 	}
-	res, err := s.svc.ProbeCollabRun(r.Context(), r.PathValue("id"))
+	res, err := s.svc.ProbeCollabRun(ctx, r.PathValue("id"))
 	respond(w, res, err)
 }
 func (s *Server) handleCollabBoardRead(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBridgeAuth(w, r) {
 		return
 	}
-	teamID := strings.TrimSpace(r.URL.Query().Get("team"))
+	q := r.URL.Query()
+	ctx := r.Context()
+	if ns := strings.TrimSpace(q.Get("atespace")); ns != "" {
+		ctx = domain.WithActiveTenant(ctx, ns)
+	}
+	teamID := strings.TrimSpace(q.Get("team"))
 	if teamID == "" {
 		teamID = "global"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"team_id": teamID, "messages": s.svc.GetTeamBoard(r.Context(), teamID, queryInt(r, "limit", 20))})
+	writeJSON(w, http.StatusOK, map[string]any{"team_id": teamID, "messages": s.svc.GetTeamBoard(ctx, teamID, queryInt(r, "limit", 20))})
 }
 func (s *Server) handleCollabBoardPost(w http.ResponseWriter, r *http.Request) {
 	if s.requireBridgeAuth(w, r) {

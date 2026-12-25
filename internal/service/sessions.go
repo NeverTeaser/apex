@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 )
 
 func (s *HubService) ListTaskSessions(ctx context.Context, atespace, task string) ([]domain.TaskSessionSummary, error) {
@@ -54,25 +55,45 @@ func (s *HubService) CreateTaskSessionWithConfig(ctx context.Context, atespace, 
 		if err != nil {
 			return domain.TaskSessionSummary{}, err
 		}
-		cfg, err := s.validateAndNormalizeSessionConfig(ctx, ns, domain.SessionConfig{
-			Title:         req.Title,
-			MemoryIDs:     req.MemoryIDs,
-			EnvProfileIDs: req.EnvProfileIDs,
-			ExtraEnv:      req.ExtraEnv,
-			MaxSteps:      req.MaxSteps,
+		cfg, err := s.validateAndNormalizeSessionConfig(ctx, ns, task, domain.SessionConfig{
+			Title:               req.Title,
+			WorkspaceName:       req.WorkspaceName,
+			SandboxIsolation:    req.SandboxIsolation,
+			MemoryIDs:           req.MemoryIDs,
+			EnvProfileIDs:       req.EnvProfileIDs,
+			ExtraEnv:            req.ExtraEnv,
+			SkillIDs:            req.SkillIDs,
+			MCPBindings:         req.MCPBindings,
+			SystemPrompt:        req.SystemPrompt,
+			SystemPromptMode:    req.SystemPromptMode,
+			CollabEnabled:       req.CollabEnabled,
+			CollabAllowedAgents: req.CollabAllowedAgents,
+			ModelConfigID:       req.ModelConfigID,
+			ReasoningEffort:     req.ReasoningEffort,
+			MaxSteps:            req.MaxSteps,
 		}, nil)
 		if err != nil {
 			return domain.TaskSessionSummary{}, err
 		}
 		out := domain.TaskSessionSummary{
-			SessionID:     cleanSID,
-			Title:         cfg.Title,
-			EndUserID:     domain.EndUserIDFrom(ctx),
-			MemoryIDs:     cfg.MemoryIDs,
-			EnvProfileIDs: cfg.EnvProfileIDs,
-			ExtraEnv:      maskSessionExtraEnv(cfg.ExtraEnv),
-			MaxSteps:      cfg.MaxSteps,
-			LastUpdatedAt: time.Now().UTC(),
+			SessionID:           cleanSID,
+			Title:               cfg.Title,
+			EndUserID:           domain.EndUserIDFrom(ctx),
+			WorkspaceName:       cfg.WorkspaceName,
+			SandboxIsolation:    cfg.SandboxIsolation,
+			MemoryIDs:           cfg.MemoryIDs,
+			EnvProfileIDs:       cfg.EnvProfileIDs,
+			ExtraEnv:            maskSessionExtraEnv(cfg.ExtraEnv),
+			SkillIDs:            cfg.SkillIDs,
+			MCPBindings:         cfg.MCPBindings,
+			SystemPrompt:        cfg.SystemPrompt,
+			SystemPromptMode:    cfg.SystemPromptMode,
+			CollabEnabled:       cfg.CollabEnabled,
+			CollabAllowedAgents: cfg.CollabAllowedAgents,
+			ModelConfigID:       cfg.ModelConfigID,
+			ReasoningEffort:     cfg.ReasoningEffort,
+			MaxSteps:            cfg.MaxSteps,
+			LastUpdatedAt:       time.Now().UTC(),
 		}
 		if scStore, ok := s.meta.(sessionConfigStore); ok {
 			err = errUp(scStore.UpsertSessionConfig(ctx, ns, task, mappedSID, cfg))
@@ -116,7 +137,7 @@ func (s *HubService) UpdateTaskSessionConfig(ctx context.Context, atespace, task
 			return domain.SessionConfig{}, errUnavail("会话配置需要 PostgreSQL 存储支持")
 		}
 		prev, _ := scStore.GetSessionConfig(ctx, ns, task, mappedSID)
-		cfg, err := s.validateAndNormalizeSessionConfig(ctx, ns, req, prev)
+		cfg, err := s.validateAndNormalizeSessionConfig(ctx, ns, task, req, prev)
 		if err != nil {
 			return domain.SessionConfig{}, err
 		}
@@ -136,6 +157,12 @@ func (s *HubService) DeleteTaskSession(ctx context.Context, atespace, task, sess
 	} else if cleanSID == "default" {
 		return s.ClearTranscript(ctx, ns, task, "default")
 	} else {
+		if ls, ok := s.lazySandboxStore(); ok && s.ax != nil {
+			if sbTask, gerr := ls.GetSessionSandbox(ctx, ns, task, mappedSID); gerr == nil && sbTask != "" {
+				s.hub.DisconnectBridge(ns, sbTask)
+				_ = s.ax.DeleteTask(ctx, ns, sbTask)
+			}
+		}
 		if s.meta != nil {
 			if err := s.meta.DeleteTaskSession(ctx, ns, task, mappedSID); err != nil {
 				return errUp(err)
@@ -143,6 +170,7 @@ func (s *HubService) DeleteTaskSession(ctx context.Context, atespace, task, sess
 		}
 		if s.store != nil {
 			_ = s.store.DeleteObject(ctx, transcriptKey(ns, task, mappedSID))
+			s.deleteSessionSnapshotObject(ctx, ns, task, mappedSID)
 		}
 		return nil
 	}
@@ -188,9 +216,77 @@ func (s *HubService) ClearTranscript(ctx context.Context, atespace, task, sessio
 	_, sid, err := MapEndUserSessionID(ctx, sessionID)
 	if err == nil && s.meta != nil {
 		err = s.meta.ClearTranscript(ctx, ns, task, sid)
+		if err == nil {
+			if cs, ok := s.meta.(sessionCompactionStore); ok {
+				_ = cs.ClearSessionCompaction(ctx, ns, task, sid)
+			}
+		}
 	}
 	if err == nil && s.store != nil {
 		err = s.store.DeleteObject(ctx, transcriptKey(ns, task, sid))
 	}
 	return err
+}
+
+// CompactTaskSession explicitly summarizes earlier conversation messages for a built-in Harness
+// session and persists the rolling compaction cursor in PostgreSQL.
+func (s *HubService) CompactTaskSession(ctx context.Context, atespace, task, sessionID string, keepRecentTurns int) (domain.SessionCompactionResult, error) {
+	return withTask(ctx, s, atespace, task, false, func(ns string) (domain.SessionCompactionResult, error) {
+		if s.harness == nil || s.meta == nil {
+			return domain.SessionCompactionResult{}, errUnavail("会话上下文压缩需要启用内置 Harness 与 PostgreSQL")
+		}
+		ha, err := s.getHarnessAgent(ctx, ns, task)
+		if err != nil {
+			return domain.SessionCompactionResult{}, errUp(err)
+		}
+		if ha == nil {
+			return domain.SessionCompactionResult{}, errInvalid("当前仅内置默认运行时（Harness）支持控制面上下文压缩")
+		}
+		_, mappedSID, err := MapEndUserSessionID(ctx, defaultStr(sessionID, "default"))
+		if err != nil {
+			return domain.SessionCompactionResult{}, err
+		}
+		var sessModelCfgID, priorSummary string
+		var compactedBefore *time.Time
+		var compactCount int
+		if scStore, ok := s.meta.(sessionConfigStore); ok {
+			if sc, gerr := scStore.GetSessionConfig(ctx, ns, ha.Name, mappedSID); gerr == nil && sc != nil {
+				sessModelCfgID, priorSummary, compactedBefore, compactCount = sc.ModelConfigID, sc.CompactionSummary, sc.CompactedBefore, sc.CompactionCount
+			}
+		}
+		history, err := s.meta.ListTranscript(ctx, ns, ha.Name, mappedSID, 200)
+		if err != nil {
+			return domain.SessionCompactionResult{}, errUp(err)
+		}
+		modelCfg, modelName, hdrName, hdrPrefix := s.resolveDirectModelConfig(ctx, *ha, sessModelCfgID, "", "")
+		keepMsgs := 4
+		if keepRecentTurns > 0 {
+			keepMsgs = min(keepRecentTurns*2, 20)
+		}
+		res, err := s.harness.CompactHistory(ctx, harness.CompactHistoryRequest{
+			Atespace:               ns,
+			TaskName:               ha.Name,
+			SessionID:              mappedSID,
+			ModelCfg:               modelCfg,
+			Model:                  modelName,
+			AuthHeaderName:         hdrName,
+			AuthHeaderPrefix:       hdrPrefix,
+			History:                history,
+			PriorSummary:           priorSummary,
+			CompactedBefore:        compactedBefore,
+			KeepRecentMessages:     keepMsgs,
+			CurrentCompactionCount: compactCount,
+		})
+		if err != nil {
+			return domain.SessionCompactionResult{}, errUp(err)
+		}
+		if res.Compacted && res.CompactedBefore != nil {
+			if cs, ok := s.meta.(sessionCompactionStore); ok {
+				if serr := cs.SaveSessionCompaction(ctx, ns, ha.Name, mappedSID, res.Summary, *res.CompactedBefore); serr != nil {
+					return domain.SessionCompactionResult{}, errUp(serr)
+				}
+			}
+		}
+		return res, nil
+	})
 }

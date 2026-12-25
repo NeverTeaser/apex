@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -365,6 +366,60 @@ func (c *Client) ListApprovals(ctx context.Context, q ListApprovalsQuery, opts .
 }
 func (c *Client) DecideApproval(ctx context.Context, id string, approved bool, reason string, opts ...CallOption) (ToolApproval, error) {
 	return rpc[ToolApproval](ctx, c, "approval.decide", map[string]any{"id": id, "approved": approved, "reason": reason}, opts...)
+}
+
+func (c *Client) UploadFile(ctx context.Context, filename string, data []byte, task string, opts ...CallOption) (ArtifactInfo, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if t := trim(task); t != "" {
+		if err := mw.WriteField("task", t); err != nil {
+			return ArtifactInfo{}, err
+		}
+	}
+	fw, err := mw.CreateFormFile("file", cmp.Or(trim(filename), "file"))
+	if err != nil {
+		return ArtifactInfo{}, err
+	}
+	if _, err := fw.Write(data); err != nil {
+		return ArtifactInfo{}, err
+	}
+	if err := mw.Close(); err != nil {
+		return ArtifactInfo{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/rpc/v1/files/upload", &buf)
+	if err != nil {
+		return ArtifactInfo{}, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	cc := callConfig{c.tenant, c.endUser, c.traceID}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cc)
+		}
+	}
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	setHdr(req.Header, "X-Tenant-Id", cc.tenant)
+	setHdr(req.Header, "X-End-User-Id", cc.endUser)
+	setHdr(req.Header, "X-Trace-Id", cc.traceID)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return ArtifactInfo{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return ArtifactInfo{}, err
+	}
+	if resp.StatusCode >= 400 {
+		return ArtifactInfo{}, parseAPIError(resp, raw)
+	}
+	var out ArtifactInfo
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ArtifactInfo{}, fmt.Errorf("apex: decode upload response: %w", err)
+	}
+	return out, nil
 }
 
 func (c *Client) DownloadArtifact(ctx context.Context, key string, opts ...CallOption) (io.ReadCloser, string, string, error) {

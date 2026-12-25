@@ -1,18 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Cpu, GitBranch, Globe, KeyRound, Pencil, Plus, Puzzle, Server, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CheckCircle2, Cpu, GitBranch, Globe, KeyRound, Loader2, Pencil, Plus, Server, Trash2, XCircle, Zap } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
-import { Badge, Btn, Checkbox, CLS, Field, GatewaySelect, Modal, SearchInput, Select, Tabs } from '../components/ui';
+import { AdvancedSection, Badge, Btn, Checkbox, CLS, EmptyState, Field, GatewaySelect, Modal, PageHeader, SearchInput, Select, Tabs } from '../components/ui';
 import { hubAPI } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import type { AXGateway, AgentTemplate, ModelConfig, SystemInfo, User } from '../types/api';
-import { EnvProfilesPage } from './EnvProfilesPage';
-import { RuntimesPage } from './RuntimesPage';
+import type { AXGateway, ModelConfig, ModelTestResult, SystemInfo, User } from '../types/api';
 
-export type PlatformTab = 'models' | 'gw' | 'runtimes' | 'env-profiles';
+export type PlatformTab = 'models' | 'gw';
 
 type ModelProto = 'openai-completions' | 'anthropic-messages' | 'openai-responses';
+type ReasoningEffort = '' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 type GitMode = 'basic' | 'bearer' | 'private-token';
 type HostSource = 'custom' | 'platform' | 'dev';
 
@@ -45,12 +44,12 @@ interface GWFormState {
   rawEgress: NonNullable<AXGateway['spec']>['egress'];
 }
 
-const DEV_HTTPS = ['pypi.org', 'files.pythonhosted.org', 'pypi.tuna.tsinghua.edu.cn', 'mirrors.aliyun.com', 'registry.npmjs.org', 'registry.npmmirror.com', 'github.com', 'api.github.com', '*.githubusercontent.com', 'deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com'];
-const DEV_HTTP = ['deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com', 'mirrors.aliyun.com', 'pypi.tuna.tsinghua.edu.cn'];
+const DEV_HTTPS = ['pypi.org', 'files.pythonhosted.org', 'pypi.tuna.tsinghua.edu.cn', 'mirrors.aliyun.com', 'mirrors.cloud.aliyuncs.com', 'registry.npmjs.org', 'registry.npmmirror.com', 'cdn.npmmirror.com', 'npmmirror.com', 'github.com', 'api.github.com', '*.githubusercontent.com', 'deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com'];
+const DEV_HTTP = ['deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com', 'mirrors.aliyun.com', 'mirrors.cloud.aliyuncs.com', 'pypi.tuna.tsinghua.edu.cn', 'registry.npmmirror.com', 'cdn.npmmirror.com'];
 const MODEL_PRESETS = [
-  { label: 'Anthropic', cls: 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300', patch: { id: 'claude-messages', name: 'Claude Sonnet (Messages)', protocol: 'anthropic-messages' as ModelProto, modelID: 'claude-sonnet-4-5', authMode: 'x-api-key' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
-  { label: 'OpenAI Responses', cls: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300', patch: { id: 'openai-responses', name: 'OpenAI Responses', protocol: 'openai-responses' as ModelProto, modelID: 'gpt-5', authMode: 'bearer' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
-  { label: 'OpenAI Completions', cls: 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200', patch: { id: 'openai-custom', name: 'OpenAI', protocol: 'openai-completions' as ModelProto, modelID: 'gpt-4o-mini', authMode: 'bearer' as const, ctxWin: '131072', maxTok: '16384', reasoning: true } },
+  { label: 'Anthropic', cls: 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300', patch: { name: 'Claude Sonnet', protocol: 'anthropic-messages' as ModelProto, modelID: 'claude-sonnet-4-5', authMode: 'x-api-key' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
+  { label: 'OpenAI Responses', cls: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300', patch: { name: 'OpenAI Responses', protocol: 'openai-responses' as ModelProto, modelID: 'gpt-5', authMode: 'bearer' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
+  { label: 'OpenAI Chat', cls: 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200', patch: { name: 'OpenAI', protocol: 'openai-completions' as ModelProto, modelID: 'gpt-4o-mini', authMode: 'bearer' as const, ctxWin: '131072', maxTok: '16384', reasoning: true } },
 ] as const;
 
 function decodeIPAlias(host: string, aliasDomain: string): string | undefined {
@@ -198,14 +197,13 @@ function parseExtraPreviewTarget(raw: string, aliasDomain: string): Array<{ prot
 }
 
 export function PlatformConfigPage({
-  models, gateways, templates = [], sysInfo, currentUser, tenantRole = 'developer',
-  tab: controlledTab, onTabChange, onOpenRegister, onDeployTemplate, onCopy,
+  models, gateways, sysInfo, currentUser, tenantRole = 'developer',
+  tab: controlledTab, onTabChange,
   onRefresh, onNotify,
 }: {
-  models: ModelConfig[]; gateways: AXGateway[]; templates?: AgentTemplate[];
+  models: ModelConfig[]; gateways: AXGateway[];
   sysInfo: SystemInfo | null; currentUser: User | null; tenantRole?: string;
   tab?: PlatformTab; onTabChange?: (next: PlatformTab) => void;
-  onOpenRegister?: () => void; onDeployTemplate?: (tplID: string) => void; onCopy?: (text: string) => void;
   onRefresh: () => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
@@ -220,7 +218,7 @@ export function PlatformConfigPage({
 
   const [innerTab, setInnerTab] = useState<PlatformTab>(() => {
     const s = localStorage.getItem('apex_platform_tab');
-    return s === 'models' || s === 'gw' || s === 'runtimes' || s === 'env-profiles' ? s : 'models';
+    return s === 'models' || s === 'gw' ? s : 'models';
   });
   const tab = controlledTab ?? innerTab;
   const setTab = (next: PlatformTab) => {
@@ -228,16 +226,25 @@ export function PlatformConfigPage({
     onTabChange?.(next);
   };
   const [modelSearch, setModelSearch] = useState(''), [gwSearch, setGwSearch] = useState('');
-  const [modelModal, setModelModal] = useState(false), [gwModal, setGwModal] = useState(false), [mSaving, setMSaving] = useState(false);
+  const [modelModal, setModelModal] = useState(false), [gwModal, setGwModal] = useState(false), [gwModalTab, setGwModalTab] = useState<'config' | 'rules'>('config'), [mSaving, setMSaving] = useState(false);
+  const [mEditingID, setMEditingID] = useState<string | null>(null), [mShowAdv, setMShowAdv] = useState(false);
+  const [mTesting, setMTesting] = useState(false), [mTestRes, setMTestRes] = useState<ModelTestResult | null>(null);
+  const [testingID, setTestingID] = useState<string | null>(null);
+  const [rowTestResults, setRowTestResults] = useState<Record<string, ModelTestResult>>({});
 
-  const initModel = () => ({ id: '', name: '', protocol: 'anthropic-messages' as ModelProto, baseURL: defBaseURL, modelID: '', authMode: 'x-api-key' as 'bearer' | 'x-api-key', apiKey: '', gateway: gateways[0]?.metadata.name || defGW, ctxWin: '200000', maxTok: '16384', reasoning: true, webSearch: false, inputPrice: '', outputPrice: '', currency: 'CNY' as 'CNY' | 'USD', isDefault: false, isShared: isAdmin });
+  const initModel = () => ({ id: '', name: '', protocol: 'anthropic-messages' as ModelProto, baseURL: defBaseURL, modelID: '', authMode: 'x-api-key' as 'bearer' | 'x-api-key', apiKey: '', gateway: gateways[0]?.metadata.name || defGW, ctxWin: '200000', maxTok: '16384', reasoning: true, reasoningEffort: '' as ReasoningEffort, webSearch: false, inputPrice: '', outputPrice: '', currency: 'CNY' as 'CNY' | 'USD', isDefault: false, isShared: isAdmin });
   const initGW = (): GWFormState => ({
     editing: null, name: '', host: defAIHost, secret: defSecret, key: '', extra: '',
     gitHost: '', gitUser: 'oauth2', gitToken: '', gitSecret: '', gitMode: 'basic',
     allowPlatform: true, hadPlatformRule: false, platformRuleURL: platformEp.url, allowDevNet: true, preservedAuth: [], rawEgress: undefined,
   });
   const [mf, setMF] = useState(initModel), [gf, setGF] = useState<GWFormState>(initGW);
-  const patchM = (p: Partial<typeof mf>) => setMF((prev) => ({ ...prev, ...p }));
+  const patchM = (p: Partial<typeof mf>) => {
+    if ('id' in p || 'protocol' in p || 'baseURL' in p || 'modelID' in p || 'authMode' in p || 'apiKey' in p || 'reasoningEffort' in p) {
+      setMTestRes(null);
+    }
+    setMF((prev) => ({ ...prev, ...p }));
+  };
   const patchG = (p: Partial<GWFormState>) => setGF((prev) => ({ ...prev, ...p }));
 
   useEffect(() => { localStorage.setItem('apex_platform_tab', tab); }, [tab]);
@@ -258,18 +265,79 @@ export function PlatformConfigPage({
   };
 
   const handleSaveModel = async () => {
-    if (!mf.id.trim() || !mf.baseURL.trim() || !mf.modelID.trim()) return onNotify(t('请填写配置 ID、Base URL 和模型 ID', 'Please fill in Config ID, Base URL, and Model ID'), 'err');
+    if (!mf.baseURL.trim() || !mf.modelID.trim()) return onNotify(t('请填写 Base URL 和 Model ID', 'Please fill in Base URL and Model ID'), 'err');
     setMSaving(true);
     try {
-      await hubAPI.upsertModel({
-        id: mf.id.trim(), name: mf.name.trim() || mf.modelID.trim(), api_protocol: mf.protocol, base_url: mf.baseURL.trim(),
+      const explicitID = (mEditingID || mf.id).trim();
+      const saved = await hubAPI.upsertModel({
+        ...(explicitID ? { id: explicitID } : {}),
+        name: mf.name.trim() || mf.modelID.trim(), api_protocol: mf.protocol, base_url: mf.baseURL.trim(),
         model_id: mf.modelID.trim(), gateway_name: mf.gateway.trim() || defGW, auth_header_mode: mf.authMode, api_key: mf.apiKey.trim(),
-        context_window: Math.max(1024, Number.parseInt(mf.ctxWin, 10) || 131072), max_tokens: Math.max(256, Number.parseInt(mf.maxTok, 10) || 16384), reasoning: mf.reasoning, web_search: mf.webSearch,
+        context_window: Math.max(1024, Number.parseInt(mf.ctxWin, 10) || 131072), max_tokens: Math.max(256, Number.parseInt(mf.maxTok, 10) || 16384), reasoning: mf.reasoning, reasoning_effort: mf.reasoningEffort, web_search: mf.webSearch,
         input_price_per_1m: Number(mf.inputPrice) || 0, output_price_per_1m: Number(mf.outputPrice) || 0,
         price_currency: mf.currency, is_default: mf.isDefault, is_shared: isAdmin ? mf.isShared : false,
       });
-      setModelModal(false); onNotify(t('模型配置 {id} 已保存', 'Model config {id} saved', { id: mf.id.trim() }), 'ok'); onRefresh();
+      const savedID = saved?.id || explicitID;
+      if (mTestRes && savedID) {
+        setRowTestResults((prev) => ({ ...prev, [savedID]: mTestRes }));
+      }
+      setModelModal(false); onNotify(t('模型 {name} 已保存', 'Model {name} saved', { name: saved?.name || mf.name.trim() || mf.modelID.trim() }), 'ok'); onRefresh();
     } catch (err) { onNotify(t('保存模型配置失败: {err}', 'Failed to save model config: {err}', { err: (err as Error).message }), 'err'); } finally { setMSaving(false); }
+  };
+
+  const handleTestSavedModel = useCallback(async (m: ModelConfig) => {
+    setTestingID(m.id);
+    try {
+      const res = await hubAPI.testModel({ id: m.id });
+      setRowTestResults((prev) => ({ ...prev, [m.id]: res }));
+      if (res.ok) {
+        onNotify(t('模型 {name} 测试通过，耗时 {ms}ms', 'Model {name} passed in {ms}ms', { name: m.name || m.id, ms: res.latency_ms }), 'ok');
+      } else {
+        onNotify(t('模型 {name} 测试失败: {err}', 'Model {name} test failed: {err}', { name: m.name || m.id, err: res.error || t('未知错误', 'Unknown error') }), 'err');
+      }
+    } catch (err) {
+      const msg = (err as Error).message;
+      setRowTestResults((prev) => ({ ...prev, [m.id]: { ok: false, model_id: m.model_id, api_protocol: m.api_protocol, base_url: m.base_url, latency_ms: 0, error: msg } }));
+      onNotify(t('模型 {name} 测试失败: {err}', 'Model {name} test failed: {err}', { name: m.name || m.id, err: msg }), 'err');
+    } finally {
+      setTestingID(null);
+    }
+  }, [onNotify, t]);
+
+  const handleTestDraftModel = async () => {
+    if (!mf.baseURL.trim() || !mf.modelID.trim()) {
+      return onNotify(t('请填写 Base URL 和 Model ID 后再测试', 'Please enter Base URL and Model ID before testing'), 'err');
+    }
+    setMTesting(true);
+    setMTestRes(null);
+    try {
+      const payload: Record<string, unknown> = {
+        api_protocol: mf.protocol,
+        base_url: mf.baseURL.trim(),
+        model_id: mf.modelID.trim(),
+        auth_header_mode: mf.authMode,
+      };
+      if (mf.id.trim()) payload.id = mf.id.trim();
+      if (mf.apiKey.trim()) payload.api_key = mf.apiKey.trim();
+      if (mf.reasoningEffort) payload.reasoning_effort = mf.reasoningEffort;
+      const res = await hubAPI.testModel(payload);
+      setMTestRes(res);
+      if (mf.id.trim()) {
+        const currentID = mf.id.trim();
+        setRowTestResults((prev) => ({ ...prev, [currentID]: res }));
+      }
+      if (res.ok) {
+        onNotify(t('模型测试通过，耗时 {ms}ms', 'Model test passed in {ms}ms', { ms: res.latency_ms }), 'ok');
+      } else {
+        onNotify(t('模型测试失败: {err}', 'Model test failed: {err}', { err: res.error || t('未知错误', 'Unknown error') }), 'err');
+      }
+    } catch (err) {
+      const msg = (err as Error).message;
+      setMTestRes({ ok: false, model_id: mf.modelID.trim(), api_protocol: mf.protocol, base_url: mf.baseURL.trim(), latency_ms: 0, error: msg });
+      onNotify(t('模型测试失败: {err}', 'Model test failed: {err}', { err: msg }), 'err');
+    } finally {
+      setMTesting(false);
+    }
   };
 
   const confirmDel = async (title: string, target: string, description: string, fn: () => Promise<unknown>, okMsg: string, confirmText?: string) => {
@@ -281,13 +349,16 @@ export function PlatformConfigPage({
     const protoLabel = (p: string) =>
       p === 'anthropic-messages' ? 'Anthropic' : p === 'openai-responses' ? 'OpenAI Responses' : 'OpenAI Chat';
     const openModel = (m: ModelConfig) => {
+      setMEditingID(m.id);
+      setMShowAdv(false);
+      setMTestRes(rowTestResults[m.id] ?? null);
       setMF({
         id: m.id, name: m.name, protocol: (m.api_protocol as ModelProto) || 'openai-completions',
         baseURL: m.base_url, modelID: m.model_id,
         authMode: m.header_name?.toLowerCase() === 'x-api-key' ? 'x-api-key' : 'bearer',
         apiKey: '', gateway: m.gateway_name || defGW,
         ctxWin: String(m.context_window || 131072), maxTok: String(m.max_tokens || 16384),
-        reasoning: m.reasoning, webSearch: Boolean(m.web_search),
+        reasoning: m.reasoning, reasoningEffort: ((m.reasoning_effort || '') as ReasoningEffort), webSearch: Boolean(m.web_search),
         inputPrice: m.input_price_per_1m ? String(m.input_price_per_1m) : '',
         outputPrice: m.output_price_per_1m ? String(m.output_price_per_1m) : '',
         currency: m.price_currency === 'USD' ? 'USD' : 'CNY',
@@ -297,40 +368,57 @@ export function PlatformConfigPage({
     };
     return [
       {
-        id: 'name', header: t('模型', 'Model'), accessorFn: (r) => `${r.name} ${r.id} ${r.model_id}`,
+        id: 'name', header: t('名称', 'Name'), accessorFn: (r) => `${r.name} ${r.id} ${r.model_id}`,
         cell: ({ row: { original: m } }) => {
           const canEdit = isAdmin || (Boolean(currentUser?.id) && m.owner_id === currentUser?.id);
+          const testRes = rowTestResults[m.id];
           return (
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
               {canEdit ? (
-                <button type="button" onClick={() => openModel(m)} className="truncate font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+                <button type="button" title={m.name} onClick={() => openModel(m)} className="min-w-0 truncate text-left font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
                   {m.name}
                 </button>
               ) : (
-                <span className="truncate font-medium text-slate-900 dark:text-zinc-100">{m.name}</span>
+                <span title={m.name} className="min-w-0 truncate font-medium text-slate-900 dark:text-zinc-100">{m.name}</span>
               )}
-              {m.id !== m.name && <span className="shrink-0 font-mono text-xs text-slate-400">{m.id}</span>}
               {m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}
+              {testRes && (
+                testRes.ok ? (
+                  <Badge tone="emerald" mono title={testRes.reply || undefined}>
+                    <CheckCircle2 className="h-3 w-3" /> {testRes.latency_ms}ms
+                  </Badge>
+                ) : (
+                  <Badge tone="red" title={testRes.error || undefined}>
+                    <XCircle className="h-3 w-3" /> {t('失败', 'Failed')}
+                  </Badge>
+                )
+              )}
             </div>
           );
         },
       },
       {
-        id: 'protocol', header: t('协议', 'Protocol'), accessorFn: (r) => r.api_protocol,
+        id: 'model_id', header: t('模型 ID', 'Model ID'), meta: { className: 'w-[24%]' }, accessorFn: (r) => r.model_id,
         cell: ({ row: { original: m } }) => (
-          <span title={m.api_protocol} className="whitespace-nowrap text-xs text-slate-600 dark:text-zinc-300">
+          <span title={m.model_id || undefined} className="block w-full truncate font-mono text-xs text-slate-600 dark:text-zinc-300">{m.model_id || '—'}</span>
+        ),
+      },
+      {
+        id: 'protocol', header: t('协议', 'Protocol'), meta: { className: 'w-[144px]', align: 'center' }, accessorFn: (r) => r.api_protocol,
+        cell: ({ row: { original: m } }) => (
+          <span title={m.api_protocol} className="block w-full truncate text-xs text-slate-600 dark:text-zinc-300">
             {protoLabel(m.api_protocol)}
           </span>
         ),
       },
       {
-        id: 'gateway', header: t('网关', 'Gateway'), accessorFn: (r) => r.gateway_name,
+        id: 'gateway', header: t('网关', 'Gateway'), meta: { className: 'w-[144px] 2xl:w-[184px]', align: 'center' }, accessorFn: (r) => r.gateway_name,
         cell: ({ row: { original: m } }) => (
-          <span className="whitespace-nowrap font-mono text-xs text-slate-600 dark:text-zinc-300">{m.gateway_name || '—'}</span>
+          <span title={m.gateway_name || undefined} className="block w-full truncate font-mono text-xs text-slate-600 dark:text-zinc-300">{m.gateway_name || '—'}</span>
         ),
       },
       {
-        id: 'scope', header: t('范围', 'Scope'), accessorFn: (r) => (r.is_shared ? 'shared' : r.tenant_id || r.owner_username || 'space'),
+        id: 'scope', header: t('范围', 'Scope'), meta: { className: 'w-[86px]', align: 'center' }, accessorFn: (r) => (r.is_shared ? 'shared' : r.tenant_id || r.owner_username || 'space'),
         cell: ({ row: { original: m } }) => (
           <span className="whitespace-nowrap text-xs text-slate-500 dark:text-zinc-400">
             {m.is_shared
@@ -344,16 +432,30 @@ export function PlatformConfigPage({
         ),
       },
       {
-        id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
-        cell: ({ row: { original: m } }) => !isAdmin && (!currentUser?.id || m.owner_id !== currentUser.id) ? <span className="text-xs text-slate-400">{t('只读', 'Read-only')}</span> : (
-          <div className="flex flex-nowrap items-center gap-1.5">
-            <Btn size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-            <Btn variant="danger" size="icon" title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
-          </div>
-        ),
+        id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[196px]' }, enableSorting: false,
+        cell: ({ row: { original: m } }) => {
+          const canEdit = isAdmin || (Boolean(currentUser?.id) && m.owner_id === currentUser?.id);
+          const isTesting = testingID === m.id;
+          return (
+            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
+              <Btn size="xs" variant="soft" disabled={testingID !== null} onClick={() => void handleTestSavedModel(m)}>
+                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+                {isTesting ? t('测试中', 'Testing') : t('测试', 'Test')}
+              </Btn>
+              {canEdit ? (
+                <>
+                  <Btn size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
+                  <Btn variant="danger" size="icon" aria-label={t('删除模型 {name}', 'Delete model {name}', { name: m.name })} title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                </>
+              ) : (
+                <span className="text-xs text-slate-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>
+              )}
+            </div>
+          );
+        },
       },
     ];
-  }, [currentUser?.id, isAdmin, defGW, t]);
+  }, [currentUser?.id, isAdmin, defGW, testingID, rowTestResults, handleTestSavedModel, t]);
 
   const gwCols = useMemo<ColumnDef<AXGateway, unknown>[]>(() => {
     const countRules = (g: AXGateway) => {
@@ -386,27 +488,28 @@ export function PlatformConfigPage({
     };
     const openGW = (g: AXGateway) => {
       setGF(parseGWForm(g, extraDefaults, defAIHost, defSecret, platformEp.host, platformEp.url));
+      setGwModalTab('config');
       setGwModal(true);
     };
     return [
       {
         id: 'name', header: t('网关名称', 'Gateway'), accessorFn: (r) => r.metadata.name,
         cell: ({ row: { original: g } }) => canManageGW ? (
-          <button type="button" onClick={() => openGW(g)} className="whitespace-nowrap font-mono font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+          <button type="button" title={g.metadata.name} onClick={() => openGW(g)} className="block w-full truncate text-left font-mono font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
             {g.metadata.name}
           </button>
         ) : (
-          <span className="whitespace-nowrap font-mono font-medium text-slate-900 dark:text-zinc-100">{g.metadata.name}</span>
+          <span title={g.metadata.name} className="block w-full truncate font-mono font-medium text-slate-900 dark:text-zinc-100">{g.metadata.name}</span>
         ),
       },
       {
-        id: 'atespace', header: t('空间', 'Space'), accessorFn: (r) => r.metadata.atespace || 'default',
+        id: 'atespace', header: t('空间', 'Space'), meta: { className: 'w-[128px]', align: 'center' }, accessorFn: (r) => r.metadata.atespace || 'default',
         cell: ({ row: { original: g } }) => (
-          <span className="whitespace-nowrap font-mono text-xs text-slate-500 dark:text-zinc-400">{g.metadata.atespace || 'default'}</span>
+          <span title={g.metadata.atespace || 'default'} className="block w-full truncate font-mono text-xs text-slate-500 dark:text-zinc-400">{g.metadata.atespace || 'default'}</span>
         ),
       },
       {
-        id: 'rules', header: t('放行规则', 'Rules'), accessorFn: (r) => countRules(r).total,
+        id: 'rules', header: t('放行规则', 'Rules'), meta: { className: 'w-[220px]', align: 'center' }, accessorFn: (r) => countRules(r).total,
         cell: ({ row: { original: g } }) => {
           const { total, hasPlatform } = countRules(g);
           return (
@@ -422,11 +525,11 @@ export function PlatformConfigPage({
         },
       },
       ...(canManageGW ? [{
-        id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
+        id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[128px]' }, enableSorting: false,
         cell: ({ row: { original: g } }) => (
           <div className="flex flex-nowrap items-center gap-1.5">
             <Btn size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-            <Btn variant="danger" size="icon" title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建实例将无法出网。', 'New instances relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            <Btn variant="danger" size="icon" aria-label={t('删除网关 {name}', 'Delete gateway {name}', { name: g.metadata.name })} title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建 Agent 将无法出网。', 'New agents relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
           </div>
         ),
       } as ColumnDef<AXGateway, unknown>] : []),
@@ -451,7 +554,7 @@ export function PlatformConfigPage({
     for (const p of gf.preservedAuth) {
       authHostSet.add(p.host.toLowerCase());
       const hp = p.proto === 'http' ? `http://${p.host}${p.port ? `:${p.port}` : ''}` : `${p.host}${p.port ? `:${p.port}` : ''}`;
-      authRules.push({ tag: 'Model/MCP', target: hp, detail: `${p.header}${p.prefix.trim() ? ` (${p.prefix.trim()})` : ''}${p.secret ? ` · ${p.secret}` : ''}` });
+      authRules.push({ tag: t('模型/连接器', 'Model/Connector'), target: hp, detail: `${p.header}${p.prefix.trim() ? ` (${p.prefix.trim()})` : ''}${p.secret ? ` · ${p.secret}` : ''}` });
     }
 
     const customEps: Array<{ url: string; ip?: string }> = [];
@@ -497,32 +600,56 @@ export function PlatformConfigPage({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
-        <h1 className="text-[17px] font-semibold tracking-tight">{t('运行配置', 'Runtime Config')}</h1>
-        <Tabs variant="underline" value={tab} onChange={setTab} items={[
-          { id: 'models', label: t('模型', 'Models'), badge: models.length, icon: Cpu },
-          { id: 'gw', label: t('出网网关', 'Egress Gateways'), badge: gateways.length, icon: Globe },
-          { id: 'runtimes', label: t('运行时', 'Runtimes'), badge: templates.length, icon: Puzzle },
-          { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal },
-        ]} />
-      </header>
+      <PageHeader
+        title={t('模型与网关', 'Models & Gateways')}
+        icon={<Cpu className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        tabs={(
+          <Tabs
+            variant="underline"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'models', label: t('模型', 'Models'), badge: models.length, icon: Cpu },
+              { id: 'gw', label: t('出网网关', 'Egress Gateways'), badge: gateways.length, icon: Globe },
+            ]}
+          />
+        )}
+      />
 
       <div className="flex-1 overflow-y-auto px-7 py-6">
+        <div className="w-full">
 
         {tab === 'models' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={modelSearch} onChange={setModelSearch} placeholder={t('搜索模型', 'Search models')} className="w-full max-w-xs" />
-              <Btn variant="primary" onClick={() => { setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
+              <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
             </div>
-            <DataTable data={models} columns={modelCols} globalFilter={modelSearch} emptyText={t('暂无模型配置', 'No model configs yet')} />
-            <Modal open={modelModal} wide title={mf.id ? t('编辑模型配置 · {id}', 'Edit Model Config · {id}', { id: mf.id }) : t('新增模型配置', 'Add Model Config')} onClose={() => setModelModal(false)} footer={<><Btn onClick={() => setModelModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={mSaving} onClick={() => void handleSaveModel()}>{mSaving ? t('保存中...', 'Saving...') : t('保存模型配置', 'Save Model')}</Btn></>}>
+            <DataTable
+              data={models}
+              columns={modelCols}
+              globalFilter={modelSearch}
+              tableClassName="table-fixed min-w-[860px]"
+              emptyNode={(
+                <EmptyState
+                  compact
+                  icon={<Cpu className="h-5 w-5" />}
+                  title={modelSearch ? t('未找到匹配的模型配置', 'No matching model configs') : t('暂无模型配置', 'No model configs yet')}
+                  desc={t('配置 OpenAI 或 Anthropic 兼容模型端点与计价参数，供智能体统一调用。', 'Configure OpenAI or Anthropic compatible endpoints and token pricing for agents.')}
+                  action={!modelSearch ? (
+                    <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
+                  ) : undefined}
+                />
+              )}
+            />
+            <Modal open={modelModal} wide title={mEditingID ? t('编辑模型 · {name}', 'Edit Model · {name}', { name: mf.name || mEditingID }) : t('新增模型', 'Add Model')} onClose={() => setModelModal(false)} footer={<><Btn onClick={() => setModelModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="soft" disabled={mTesting || mSaving} onClick={() => void handleTestDraftModel()}>{mTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}{mTesting ? t('测试中...', 'Testing...') : t('测试连接', 'Test Connection')}</Btn><Btn variant="primary" disabled={mSaving || mTesting} onClick={() => void handleSaveModel()}>{mSaving ? t('保存中...', 'Saving...') : t('保存模型', 'Save Model')}</Btn></>}>
               <div className="space-y-4">
-                <div className="flex flex-wrap justify-end gap-2">{MODEL_PRESETS.map((p) => <button key={p.label} type="button" onClick={() => patchM({ ...p.patch, baseURL: defBaseURL })} className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${p.cls}`}>{p.label}</button>)}</div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  <Field label={t('配置 ID', 'Config ID')}><input value={mf.id} onChange={(e) => patchM({ id: e.target.value })} placeholder="claude-sonnet" className={`${CLS.input} font-mono`} /></Field>
-                  <Field label={t('名称', 'Name')}><input value={mf.name} onChange={(e) => patchM({ name: e.target.value })} placeholder="Claude Sonnet 4.5" className={CLS.input} /></Field>
-                  <Field label={t('协议', 'Protocol')}>
+                {!mEditingID && (
+                  <div className="flex flex-wrap justify-end gap-2">{MODEL_PRESETS.map((p) => <button key={p.label} type="button" onClick={() => patchM({ ...p.patch, baseURL: defBaseURL })} className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${p.cls}`}>{p.label}</button>)}</div>
+                )}
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <Field label={t('显示名称', 'Display Name')}><input value={mf.name} onChange={(e) => patchM({ name: e.target.value })} placeholder={t('留空默认使用 Model ID', 'Defaults to Model ID')} className={CLS.input} /></Field>
+                  <Field label={t('接口协议', 'Protocol')}>
                     <Select
                       value={mf.protocol}
                       searchable={false}
@@ -539,46 +666,88 @@ export function PlatformConfigPage({
                   <Field label="Base URL"><input value={mf.baseURL} onChange={(e) => patchM({ baseURL: e.target.value })} placeholder={defBaseURL} className={`${CLS.input} font-mono`} /></Field>
                   <Field label="Model ID"><input value={mf.modelID} onChange={(e) => patchM({ modelID: e.target.value })} placeholder={mf.protocol === 'anthropic-messages' ? 'claude-sonnet-4-5' : 'gpt-4o-mini'} className={`${CLS.input} font-mono`} /></Field>
                 </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  <Field label={t('认证方式', 'Auth Mode')}>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <Field label="API Key"><input type="password" value={mf.apiKey} onChange={(e) => patchM({ apiKey: e.target.value })} placeholder={mEditingID ? t('留空沿用已有密钥', 'Leave blank to keep existing key') : t('留空使用平台默认密钥', 'Leave blank to use default key')} className={CLS.input} /></Field>
+                  <Field label={t('思考强度', 'Reasoning Effort')}>
                     <Select
-                      value={mf.authMode}
+                      value={mf.reasoningEffort}
                       searchable={false}
-                      onChange={(authMode) => patchM({ authMode })}
+                      onChange={(reasoningEffort) => patchM({ reasoningEffort })}
                       options={[
-                        { value: 'x-api-key' as const, label: 'x-api-key' },
-                        { value: 'bearer' as const, label: 'Bearer Token' },
+                        { value: '' as ReasoningEffort, label: t('默认', 'Default') },
+                        { value: 'none' as ReasoningEffort, label: t('关闭', 'None') },
+                        { value: 'minimal' as ReasoningEffort, label: t('极低', 'Minimal') },
+                        { value: 'low' as ReasoningEffort, label: t('低', 'Low') },
+                        { value: 'medium' as ReasoningEffort, label: t('中', 'Medium') },
+                        { value: 'high' as ReasoningEffort, label: t('高', 'High') },
+                        { value: 'xhigh' as ReasoningEffort, label: t('极高', 'XHigh') },
                       ]}
                     />
                   </Field>
-                  <Field label="API Key"><input type="password" value={mf.apiKey} onChange={(e) => patchM({ apiKey: e.target.value })} placeholder={t('留空沿用已有密钥', 'Leave blank to keep existing key')} className={CLS.input} /></Field>
-                  <Field label={t('关联网关', 'Gateway')}><GatewaySelect value={mf.gateway} onChange={(gateway) => patchM({ gateway })} gateways={gateways} fallback={defGW} /></Field>
                 </div>
-                <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-100 pt-3 dark:border-zinc-800">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <Field label="Context Window" className="w-28"><input type="number" min={1024} value={mf.ctxWin} placeholder="131072" onChange={(e) => patchM({ ctxWin: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                    <Field label="Max Tokens" className="w-28"><input type="number" min={256} value={mf.maxTok} placeholder="16384" onChange={(e) => patchM({ maxTok: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                    <Checkbox checked={mf.reasoning} onChange={(reasoning) => patchM({ reasoning })} label="Reasoning" className="pt-4" />
-                    <Checkbox checked={mf.webSearch} onChange={(webSearch) => patchM({ webSearch })} label={t('支持联网搜索', 'Supports Web Search')} title={t('标识该模型 / AI 网关渠道支持原生联网搜索；具体是否开启由各 Agent 实例单独控制', 'Marks this model / AI gateway as supporting native web search; individual Agent instances control whether to enable it')} className="pt-4" />
-                    <Checkbox checked={mf.isDefault} onChange={(isDefault) => patchM({ isDefault })} label={t('设为默认', 'Set as Default')} className="pt-4" />
-                    {isAdmin && <Checkbox checked={mf.isShared} onChange={(isShared) => patchM({ isShared })} label={t('平台共享', 'Platform Shared')} className="pt-4" />}
+                <div className="flex flex-wrap items-center gap-5">
+                  <Checkbox checked={mf.isDefault} onChange={(isDefault) => patchM({ isDefault })} label={t('设为默认', 'Set as Default')} />
+                  {isAdmin && <Checkbox checked={mf.isShared} onChange={(isShared) => patchM({ isShared })} label={t('平台共享', 'Platform Shared')} />}
+                </div>
+                <AdvancedSection open={mShowAdv} onToggle={() => setMShowAdv((v) => !v)} label={t('高级设置', 'Advanced')}>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <Field label={t('认证方式', 'Auth Mode')}>
+                      <Select
+                        value={mf.authMode}
+                        searchable={false}
+                        onChange={(authMode) => patchM({ authMode })}
+                        options={[
+                          { value: 'x-api-key' as const, label: 'x-api-key' },
+                          { value: 'bearer' as const, label: 'Bearer Token' },
+                        ]}
+                      />
+                    </Field>
+                    <Field label={t('关联网关', 'Gateway')}><GatewaySelect value={mf.gateway} onChange={(gateway) => patchM({ gateway })} gateways={gateways} fallback={defGW} /></Field>
+                    <Field label={t('配置 ID', 'Config ID')}><input value={mf.id} disabled={Boolean(mEditingID)} onChange={(e) => patchM({ id: e.target.value })} placeholder={t('留空自动生成', 'Auto-generated if blank')} className={`${CLS.input} font-mono`} /></Field>
                   </div>
-                  <div className="grid grid-cols-3 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-                    <Field label={t('输入单价（每 1M Tokens）', 'Input Price (per 1M Tokens)')}><input type="number" min="0" step="0.01" value={mf.inputPrice} onChange={(e) => patchM({ inputPrice: e.target.value })} placeholder={t('例如 2.0', 'e.g. 2.0')} className={`${CLS.input} font-mono`} /></Field>
-                    <Field label={t('输出单价（每 1M Tokens）', 'Output Price (per 1M Tokens)')}><input type="number" min="0" step="0.01" value={mf.outputPrice} onChange={(e) => patchM({ outputPrice: e.target.value })} placeholder={t('例如 8.0', 'e.g. 8.0')} className={`${CLS.input} font-mono`} /></Field>
+                  <div className="flex flex-wrap items-end gap-4">
+                    <Field label="Context Window" className="w-32"><input type="number" min={1024} value={mf.ctxWin} placeholder="131072" onChange={(e) => patchM({ ctxWin: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
+                    <Field label="Max Tokens" className="w-32"><input type="number" min={256} value={mf.maxTok} placeholder="16384" onChange={(e) => patchM({ maxTok: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
+                    <Checkbox checked={mf.reasoning} onChange={(reasoning) => patchM({ reasoning })} label="Reasoning" className="pb-1.5" />
+                    <Checkbox checked={mf.webSearch} onChange={(webSearch) => patchM({ webSearch })} label={t('支持联网搜索', 'Supports Web Search')} className="pb-1.5" />
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                    <Field label={t('输入单价 · 每 1M Tokens', 'Input Price / 1M Tokens')}><input type="number" min="0" step="0.01" value={mf.inputPrice} onChange={(e) => patchM({ inputPrice: e.target.value })} placeholder={t('例如 2.0', 'e.g. 2.0')} className={`${CLS.input} font-mono`} /></Field>
+                    <Field label={t('输出单价 · 每 1M Tokens', 'Output Price / 1M Tokens')}><input type="number" min="0" step="0.01" value={mf.outputPrice} onChange={(e) => patchM({ outputPrice: e.target.value })} placeholder={t('例如 8.0', 'e.g. 8.0')} className={`${CLS.input} font-mono`} /></Field>
                     <Field label={t('计价币种', 'Currency')}>
                       <Select
                         value={mf.currency}
                         searchable={false}
                         onChange={(currency) => patchM({ currency })}
                         options={[
-                          { value: 'CNY' as const, label: t('CNY (¥ 人民币)', 'CNY (¥)') },
-                          { value: 'USD' as const, label: t('USD ($ 美元)', 'USD ($)') },
+                          { value: 'CNY' as const, label: 'CNY ¥' },
+                          { value: 'USD' as const, label: 'USD $' },
                         ]}
                       />
                     </Field>
                   </div>
-                </div>
+                </AdvancedSection>
+                {mTestRes && (
+                  <div className={`rounded-lg border px-3.5 py-2.5 text-xs ${mTestRes.ok ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200' : 'border-red-200 bg-red-50/80 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        {mTestRes.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <XCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
+                        {mTestRes.ok ? t('连接测试通过', 'Connection Passed') : t('连接测试失败', 'Connection Failed')}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] opacity-85">
+                        {mTestRes.latency_ms > 0 && <span>{mTestRes.latency_ms}ms</span>}
+                        {Boolean(mTestRes.first_token_ms) && <span>{t('首字', 'TTFT')} {mTestRes.first_token_ms}ms</span>}
+                        {Boolean(mTestRes.input_tokens || mTestRes.output_tokens) && <span>{mTestRes.input_tokens || 0}/{mTestRes.output_tokens || 0} tokens</span>}
+                      </div>
+                    </div>
+                    {mTestRes.ok && mTestRes.reply && (
+                      <p className="mt-1.5 break-all font-mono text-[11px] opacity-90">{t('模型回复', 'Reply')}: {mTestRes.reply}</p>
+                    )}
+                    {!mTestRes.ok && mTestRes.error && (
+                      <p className="mt-1.5 break-all font-mono text-[11px] opacity-90">{mTestRes.error}</p>
+                    )}
+                  </div>
+                )}
               </div>
             </Modal>
           </div>
@@ -588,79 +757,114 @@ export function PlatformConfigPage({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={gwSearch} onChange={setGwSearch} placeholder={t('搜索网关', 'Search gateways')} className="w-full max-w-xs" />
-              {canManageGW ? <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn> : <span className="text-xs text-slate-400">{t('只读', 'Read-only')}</span>}
+              {canManageGW ? <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModalTab('config'); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn> : <span className="text-xs text-slate-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>}
             </div>
-            <DataTable data={gateways} columns={gwCols} globalFilter={gwSearch} emptyText={t('暂无网关', 'No gateways yet')} />
-            <Modal open={canManageGW && gwModal} wide title={gf.editing ? t('编辑出网网关 · {name}', 'Edit Egress Gateway · {name}', { name: gf.editing }) : t('新增出网网关', 'Add Egress Gateway')} onClose={() => setGwModal(false)} footer={<><Btn onClick={() => setGwModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" onClick={() => void handleSaveGW()}>{t('保存配置', 'Save Config')}</Btn></>}>
-              <div className="space-y-5">
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                  <div className="space-y-3">
-                    <h3 className="text-sm font-semibold">{t('AI 出网', 'AI Egress')}</h3>
-                    <div className="grid grid-cols-2 gap-3">
-                      <Field label={t('网关名称', 'Gateway Name')}><input value={gf.name} disabled={Boolean(gf.editing)} onChange={(e) => patchG({ name: e.target.value })} placeholder={t('例如: {gw}', 'e.g. {gw}', { gw: defGW })} className={CLS.input} /></Field>
-                      <Field label={t('AI 目标域名', 'AI Target Host')}><input value={gf.host} onChange={(e) => patchG({ host: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                      <Field label="AI K8s Secret"><input value={gf.secret} onChange={(e) => patchG({ secret: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
-                      <Field label={t('更新 API Key（可选）', 'Update API Key (optional)')}><input type="password" value={gf.key} onChange={(e) => patchG({ key: e.target.value })} placeholder={t('留空沿用当前密钥', 'Leave blank to keep current key')} className={CLS.input} /></Field>
+            <DataTable
+              data={gateways}
+              columns={gwCols}
+              globalFilter={gwSearch}
+              tableClassName="table-fixed min-w-[640px]"
+              emptyNode={(
+                <EmptyState
+                  compact
+                  icon={<Globe className="h-5 w-5" />}
+                  title={gwSearch ? t('未找到匹配的出网网关', 'No matching egress gateways') : t('暂无出网网关', 'No egress gateways yet')}
+                  desc={t('通过出网网关统一托管 AI、Git 凭证和域名白名单，隔离沙箱出网流量。', 'Manage AI/Git credentials and outbound domain allowlists through egress gateways.')}
+                  action={canManageGW && !gwSearch ? (
+                    <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModalTab('config'); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn>
+                  ) : undefined}
+                />
+              )}
+            />
+            <Modal
+              open={canManageGW && gwModal}
+              wide
+              title={gf.editing ? t('编辑出网网关 · {name}', 'Edit Egress Gateway · {name}', { name: gf.editing }) : t('新增出网网关', 'Add Egress Gateway')}
+              headerBottom={
+                <Tabs
+                  variant="underline"
+                  value={gwModalTab}
+                  onChange={setGwModalTab}
+                  items={[
+                    { id: 'config', label: t('网关配置', 'Configuration') },
+                    { id: 'rules', label: t('生效规则', 'Effective Rules'), badge: effectiveGWRules.totalCount },
+                  ]}
+                />
+              }
+              onClose={() => setGwModal(false)}
+              footer={<><Btn onClick={() => setGwModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" onClick={() => void handleSaveGW()}>{t('保存配置', 'Save Config')}</Btn></>}
+            >
+              {gwModalTab === 'config' ? (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                    <div className="space-y-3">
+                      <h3 className="text-sm font-semibold">{t('AI 出网', 'AI Egress')}</h3>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Field label={t('网关名称', 'Gateway Name')}><input value={gf.name} disabled={Boolean(gf.editing)} onChange={(e) => patchG({ name: e.target.value })} placeholder={t('例如: {gw}', 'e.g. {gw}', { gw: defGW })} className={CLS.input} /></Field>
+                        <Field label={t('AI 目标域名', 'AI Target Host')}><input value={gf.host} onChange={(e) => patchG({ host: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
+                        <Field label="AI K8s Secret"><input value={gf.secret} onChange={(e) => patchG({ secret: e.target.value })} className={`${CLS.input} font-mono`} /></Field>
+                        <Field label={t('更新 API Key', 'Update API Key')}><input type="password" value={gf.key} onChange={(e) => patchG({ key: e.target.value })} placeholder={t('留空沿用当前密钥', 'Leave blank to keep current key')} className={CLS.input} /></Field>
+                      </div>
+                    </div>
+                    <div className="space-y-3 border-t border-slate-100 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6 dark:border-zinc-800">
+                      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><GitBranch className="h-4 w-4 text-blue-600" /> {t('Git 凭证', 'Git Credentials')}</h3>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Field label={t('Git 域名', 'Git Host')}><input value={gf.gitHost} onChange={(e) => patchG({ gitHost: e.target.value })} placeholder="gitlab.company.com" className={`${CLS.input} font-mono`} /></Field>
+                        <Field label={t('认证方式', 'Auth Mode')}>
+                          <Select
+                            value={gf.gitMode}
+                            searchable={false}
+                            onChange={(gitMode) => patchG({ gitMode })}
+                            options={[
+                              { value: 'basic' as GitMode, label: 'HTTP Basic' },
+                              { value: 'bearer' as GitMode, label: 'Bearer Token' },
+                              { value: 'private-token' as GitMode, label: 'PRIVATE-TOKEN' },
+                            ]}
+                          />
+                        </Field>
+                        <Field label={t('用户名', 'Username')}><input value={gf.gitUser} onChange={(e) => patchG({ gitUser: e.target.value })} placeholder="oauth2" className={`${CLS.input} font-mono`} /></Field>
+                        <Field label="Access Token"><input type="password" value={gf.gitToken} onChange={(e) => patchG({ gitToken: e.target.value })} placeholder={t('留空沿用已有 Secret', 'Leave blank to keep existing Secret')} className={CLS.input} /></Field>
+                      </div>
+                      <Field label="Git Secret"><input value={gf.gitSecret} onChange={(e) => patchG({ gitSecret: e.target.value })} placeholder={`${gf.name || defGW}-git-creds`} className={`${CLS.input} font-mono`} /></Field>
                     </div>
                   </div>
-                  <div className="space-y-3 border-t border-slate-100 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6 dark:border-zinc-800">
-                    <h3 className="flex items-center gap-1.5 text-sm font-semibold"><GitBranch className="h-4 w-4 text-blue-600" /> {t('Git 凭证（可选）', 'Git Credentials (optional)')}</h3>
-                    <div className="grid grid-cols-2 gap-3">
-                      <Field label={t('Git 域名', 'Git Host')}><input value={gf.gitHost} onChange={(e) => patchG({ gitHost: e.target.value })} placeholder="gitlab.company.com" className={`${CLS.input} font-mono`} /></Field>
-                      <Field label={t('认证方式', 'Auth Mode')}>
-                        <Select
-                          value={gf.gitMode}
-                          searchable={false}
-                          onChange={(gitMode) => patchG({ gitMode })}
-                          options={[
-                            { value: 'basic' as GitMode, label: 'HTTP Basic' },
-                            { value: 'bearer' as GitMode, label: 'Bearer Token' },
-                            { value: 'private-token' as GitMode, label: 'PRIVATE-TOKEN' },
-                          ]}
-                        />
-                      </Field>
-                      <Field label={t('用户名', 'Username')}><input value={gf.gitUser} onChange={(e) => patchG({ gitUser: e.target.value })} placeholder="oauth2" className={`${CLS.input} font-mono`} /></Field>
-                      <Field label="Access Token"><input type="password" value={gf.gitToken} onChange={(e) => patchG({ gitToken: e.target.value })} placeholder={t('留空沿用已有 Secret', 'Leave blank to keep existing Secret')} className={CLS.input} /></Field>
+
+                  <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-zinc-800">
+                    <Field
+                      label={t('自定义额外放行地址', 'Custom Extra Allowed Hosts')}
+                      hint={t('每行或逗号分隔，支持域名、http://域名、host:port、IPv4 或 alias=IPv4', 'One per line or comma-separated: domain, http://domain, host:port, IPv4, or alias=IPv4')}
+                    >
+                      <textarea rows={3} value={gf.extra} onChange={(e) => patchG({ extra: e.target.value })} placeholder={t('例如:\ninternal.example.com\nhttp://10.0.0.10:8080', 'e.g.\ninternal.example.com\nhttp://10.0.0.10:8080')} className={`${CLS.textarea} font-mono`} />
+                    </Field>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <Checkbox
+                        checked={gf.allowPlatform}
+                        onChange={(allowPlatform) => patchG({ allowPlatform })}
+                        label={
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span>{t('放行平台控制面', 'Allow Control Plane')}</span>
+                            <span className="font-mono text-[11px] text-slate-600 dark:text-zinc-400">{gf.platformRuleURL}</span>
+                            {gf.editing && !gf.hadPlatformRule && gf.allowPlatform && <Badge tone="amber">{t('保存时自动补全', 'Auto-add on save')}</Badge>}
+                          </span>
+                        }
+                      />
+                      <Checkbox
+                        checked={gf.allowDevNet}
+                        onChange={(allowDevNet) => patchG({ allowDevNet })}
+                        label={t('放行默认开发源与平台域名', 'Allow default dev registries and platform hosts')}
+                      />
                     </div>
-                    <Field label={t('Git Secret（可选）', 'Git Secret (optional)')}><input value={gf.gitSecret} onChange={(e) => patchG({ gitSecret: e.target.value })} placeholder={`${gf.name || defGW}-git-creds`} className={`${CLS.input} font-mono`} /></Field>
                   </div>
                 </div>
-
-                <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-zinc-800">
-                  <Field
-                    label={t('自定义额外放行地址', 'Custom Extra Allowed Hosts')}
-                    hint={t('每行一个（也支持逗号分隔）：支持域名、http://域名、host:port、IPv4 或 alias=IPv4', 'One per line (or comma-separated): domain, http://domain, host:port, IPv4, or alias=IPv4')}
-                  >
-                    <textarea rows={3} value={gf.extra} onChange={(e) => patchG({ extra: e.target.value })} placeholder={t('例如:\ninternal.example.com\nhttp://10.0.0.10:8080', 'e.g.\ninternal.example.com\nhttp://10.0.0.10:8080')} className={`${CLS.textarea} font-mono`} />
-                  </Field>
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <Checkbox
-                      checked={gf.allowPlatform}
-                      onChange={(allowPlatform) => patchG({ allowPlatform })}
-                      label={
-                        <span className="inline-flex flex-wrap items-center gap-1.5">
-                          <span>{t('放行平台控制面', 'Allow Control Plane')}</span>
-                          <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">({gf.platformRuleURL})</span>
-                          {gf.editing && !gf.hadPlatformRule && gf.allowPlatform && <Badge tone="amber">{t('保存时自动补全', 'Auto-add on save')}</Badge>}
-                        </span>
-                      }
-                    />
-                    <Checkbox
-                      checked={gf.allowDevNet}
-                      onChange={(allowDevNet) => patchG({ allowDevNet })}
-                      label={t('默认开发网络放行（PyPI / npm / GitHub / Debian / 平台默认域名）', 'Default Dev Network (PyPI / npm / GitHub / Debian / Platform defaults)')}
-                    />
-                  </div>
-                </div>
-
-                <div className={`${CLS.subcard} space-y-3`}>
+              ) : (
+                <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100">
                       <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                       <span>{t('全部生效放行规则', 'All Effective Egress Rules')}</span>
                       <Badge tone="blue" mono>{effectiveGWRules.totalCount}</Badge>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-400">
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-500" />{t('自定义', 'Custom')}</span>
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-500" />{t('平台默认', 'Platform')}</span>
                       <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-400" />{t('开发默认', 'Dev Default')}</span>
@@ -669,16 +873,16 @@ export function PlatformConfigPage({
 
                   {effectiveGWRules.authRules.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                        {t('凭证注入规则（{count}）', 'Auth Header Injection ({count})', { count: effectiveGWRules.authRules.length })}
-                        {gf.preservedAuth.length > 0 && <span className="ml-1.5 text-[10.5px] text-slate-400 dark:text-zinc-500">{t('· 模型 / MCP 规则保存时自动保留', '· Model / MCP rules auto-preserved on save')}</span>}
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        {t('凭证注入规则 · {count}', 'Auth Rules · {count}', { count: effectiveGWRules.authRules.length })}
+                        {gf.preservedAuth.length > 0 && <span className="ml-1.5 text-[11px] text-slate-500 dark:text-zinc-400">{t('· 模型 / 连接器规则保存时自动保留', '· Model / Connector rules auto-preserved on save')}</span>}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {effectiveGWRules.authRules.map((a, i) => (
                           <Badge key={`ar-${i}`} tone="emerald" mono title={a.detail}>
                             <KeyRound className="h-3 w-3" />
                             <span>{a.tag}: {a.target}</span>
-                            {a.detail && <span className="opacity-70">({a.detail})</span>}
+                            {a.detail && <span>· {a.detail}</span>}
                           </Badge>
                         ))}
                       </div>
@@ -686,30 +890,30 @@ export function PlatformConfigPage({
                   )}
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('平台控制面通信', 'Control Plane Bridge')}</div>
+                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">{t('平台控制面通信', 'Control Plane Bridge')}</div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {gf.allowPlatform ? (
                         <Badge tone="indigo" mono><Server className="h-3 w-3" /> {gf.platformRuleURL}</Badge>
                       ) : (
-                        <Badge tone="amber">{t('已关闭（沙箱将无法回连控制面）', 'Disabled (sandboxes cannot connect back to control plane)')}</Badge>
+                        <Badge tone="amber">{t('已关闭，工作环境将无法回连控制面', 'Disabled, environments cannot connect back to control plane')}</Badge>
                       )}
                     </div>
                   </div>
 
                   {effectiveGWRules.customEps.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                        {t('自定义端口 / IP 映射（{count}）', 'Custom Ports & IP Aliases ({count})', { count: effectiveGWRules.customEps.length })}
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        {t('自定义端口与 IP 映射 · {count}', 'Custom Ports & IP Aliases · {count}', { count: effectiveGWRules.customEps.length })}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {effectiveGWRules.customEps.map((ep, i) => (
                           <button
                             key={`ep-${i}`}
                             type="button"
-                            onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制沙箱访问地址 {url}', 'Copied sandbox URL {url}', { url: ep.url }), 'ok'); }}
-                            className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300"
+                            onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制环境访问地址 {url}', 'Copied environment URL {url}', { url: ep.url }), 'ok'); }}
+                            className="inline-flex min-h-6 items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300"
                           >
-                            {ep.url}{ep.ip && <span className="text-[10px] opacity-75">({ep.ip})</span>}
+                            {ep.url}{ep.ip && <span className="text-[11px]">· {ep.ip}</span>}
                           </button>
                         ))}
                       </div>
@@ -717,8 +921,8 @@ export function PlatformConfigPage({
                   )}
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                      {t('HTTPS 放行域名（{count}）', 'Allowed HTTPS Hosts ({count})', { count: effectiveGWRules.httpsHosts.length })}
+                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      {t('HTTPS 放行域名 · {count}', 'Allowed HTTPS Hosts · {count}', { count: effectiveGWRules.httpsHosts.length })}
                     </div>
                     {effectiveGWRules.httpsHosts.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -730,7 +934,7 @@ export function PlatformConfigPage({
                                 ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300'
                                 : item.source === 'platform'
                                   ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
-                                  : 'border-slate-200 bg-white text-slate-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                                  : 'border-slate-200 bg-white text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
                             }`}
                           >
                             {item.host}
@@ -738,13 +942,13 @@ export function PlatformConfigPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-400 dark:text-zinc-500">{t('无额外 HTTPS 域名', 'No plain HTTPS hosts')}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('无额外 HTTPS 域名', 'No plain HTTPS hosts')}</div>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                      {t('HTTP 放行域名（{count}）', 'Allowed HTTP Hosts ({count})', { count: effectiveGWRules.httpHosts.length })}
+                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      {t('HTTP 放行域名 · {count}', 'Allowed HTTP Hosts · {count}', { count: effectiveGWRules.httpHosts.length })}
                     </div>
                     {effectiveGWRules.httpHosts.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -756,7 +960,7 @@ export function PlatformConfigPage({
                                 ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300'
                                 : item.source === 'platform'
                                   ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
-                                  : 'border-slate-200 bg-white text-slate-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                                  : 'border-slate-200 bg-white text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
                             }`}
                           >
                             {item.host}
@@ -764,14 +968,14 @@ export function PlatformConfigPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-400 dark:text-zinc-500">{t('无额外 HTTP 域名', 'No plain HTTP hosts')}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('无额外 HTTP 域名', 'No plain HTTP hosts')}</div>
                     )}
                   </div>
 
                   {gf.editing && gf.rawEgress && gf.rawEgress.length > 0 && (
                     <details className="border-t border-slate-200/80 pt-2 dark:border-zinc-800">
-                      <summary className="cursor-pointer select-none text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200">
-                        {t('查看网关当前原始 Egress JSON（{count} 条规则）', 'View Current Raw Egress JSON ({count} rules)', { count: gf.rawEgress.length })}
+                      <summary className="cursor-pointer select-none text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200">
+                        {t('查看当前出网规则 JSON · {count} 条', 'View Raw Egress Rules JSON · {count}', { count: gf.rawEgress.length })}
                       </summary>
                       <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
                         {JSON.stringify(gf.rawEgress, null, 2)}
@@ -779,32 +983,11 @@ export function PlatformConfigPage({
                     </details>
                   )}
                 </div>
-              </div>
+              )}
             </Modal>
           </div>
         )}
-
-        {tab === 'runtimes' && (
-          <RuntimesPage
-            embedded
-            templates={templates}
-            onRefresh={onRefresh}
-            onOpenRegister={onOpenRegister ?? (() => {})}
-            onDeployTemplate={onDeployTemplate ?? (() => {})}
-            onCopy={onCopy}
-            onNotify={onNotify}
-          />
-        )}
-
-        {tab === 'env-profiles' && (
-          <EnvProfilesPage
-            embedded
-            templates={templates}
-            isAdmin={isAdmin}
-            canManage={canManageGW}
-            onNotify={onNotify}
-          />
-        )}
+        </div>
       </div>
     </div>
   );

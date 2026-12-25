@@ -141,8 +141,8 @@ class CreateTaskRequest:
     name: str
     atespace: Optional[str] = None
     runner: Optional[str] = None
-    workspace: Optional[str] = None
-    gateway: Optional[str] = None
+    workspace_name: Optional[str] = None
+    gateway_name: Optional[str] = None
     model_config_id: Optional[str] = None
     model: Optional[str] = None
     system_prompt: Optional[str] = None
@@ -157,7 +157,7 @@ class CreateTaskRequest:
     enable_collab: Optional[bool] = None
     collab_allowed_agents: Optional[list[str]] = None
     env_profile_ids: Optional[list[str]] = None
-    env: Optional[dict[str, str]] = None
+    extra_env: Optional[dict[str, str]] = None
 
     def to_dict(self) -> dict[str, Any]:
         bindings: Optional[list[dict[str, Any]]] = None
@@ -171,8 +171,8 @@ class CreateTaskRequest:
                 "name": self.name,
                 "atespace": self.atespace,
                 "runner": self.runner,
-                "workspace": self.workspace,
-                "gateway": self.gateway,
+                "workspace_name": self.workspace_name,
+                "gateway_name": self.gateway_name,
                 "model_config_id": self.model_config_id,
                 "model": self.model,
                 "system_prompt": self.system_prompt,
@@ -187,9 +187,42 @@ class CreateTaskRequest:
                 "enable_collab": self.enable_collab,
                 "collab_allowed_agents": self.collab_allowed_agents,
                 "env_profile_ids": self.env_profile_ids,
-                "env": self.env,
+                "extra_env": self.extra_env,
             }
         )
+
+
+@dataclass
+class Attachment:
+    """Multimodal input attachment (image or PDF)."""
+
+    artifact_key: Optional[str] = None
+    data_base64: Optional[str] = None
+    url: Optional[str] = None
+    mime_type: Optional[str] = None
+    filename: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return _omit_none(
+            {
+                "artifact_key": self.artifact_key,
+                "data_base64": self.data_base64,
+                "url": self.url,
+                "mime_type": self.mime_type,
+                "filename": self.filename,
+            }
+        )
+
+
+@dataclass
+class ResponseFormat:
+    """Structured output constraint (text, json_object, or json_schema)."""
+
+    type: str = "text"
+    json_schema: Optional[dict[str, Any]] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return _omit_none({"type": self.type, "json_schema": self.json_schema})
 
 
 @dataclass
@@ -200,26 +233,46 @@ class InvokeRequest:
     ``async`` is a reserved keyword in Python.
     """
 
-    message: str
+    message: str = ""
     session_id: Optional[str] = None
     model: Optional[str] = None
+    reasoning_effort: Optional[str] = None
+    workspace_name: Optional[str] = None
+    env_profile_ids: Optional[list[str]] = None
     auto_resume: Optional[bool] = None
     timeout_seconds: Optional[int] = None
     input_artifacts: Optional[list[str]] = None
+    attachments: Optional[list[Union[Attachment, Mapping[str, Any]]]] = None
+    response_format: Optional[Union[ResponseFormat, Mapping[str, Any]]] = None
     async_mode: Optional[bool] = None
     callback_url: Optional[str] = None
     callback_secret: Optional[str] = None
     callback_headers: Optional[dict[str, str]] = None
 
     def to_dict(self) -> dict[str, Any]:
+        atts = (
+            [a.to_dict() if isinstance(a, Attachment) else dict(a) for a in self.attachments]
+            if self.attachments is not None
+            else None
+        )
+        rf = (
+            self.response_format.to_dict()
+            if isinstance(self.response_format, ResponseFormat)
+            else (dict(self.response_format) if self.response_format is not None else None)
+        )
         return _omit_none(
             {
-                "message": self.message,
+                "message": self.message or None,
                 "session_id": self.session_id,
                 "model": self.model,
+                "reasoning_effort": self.reasoning_effort,
+                "workspace_name": self.workspace_name,
+                "env_profile_ids": self.env_profile_ids,
                 "auto_resume": self.auto_resume,
                 "timeout_seconds": self.timeout_seconds,
                 "input_artifacts": self.input_artifacts,
+                "attachments": atts,
+                "response_format": rf,
                 "async": self.async_mode,
                 "callback_url": self.callback_url,
                 "callback_secret": self.callback_secret,
@@ -232,18 +285,38 @@ class InvokeRequest:
 class ChatRequest:
     """Request payload for POST /rpc/v1/agent.invokeStream."""
 
-    message: str
+    message: str = ""
     session_id: Optional[str] = None
     model: Optional[str] = None
+    reasoning_effort: Optional[str] = None
+    workspace_name: Optional[str] = None
+    env_profile_ids: Optional[list[str]] = None
     auto_resume: Optional[bool] = None
+    attachments: Optional[list[Union[Attachment, Mapping[str, Any]]]] = None
+    response_format: Optional[Union[ResponseFormat, Mapping[str, Any]]] = None
 
     def to_dict(self) -> dict[str, Any]:
+        atts = (
+            [a.to_dict() if isinstance(a, Attachment) else dict(a) for a in self.attachments]
+            if self.attachments is not None
+            else None
+        )
+        rf = (
+            self.response_format.to_dict()
+            if isinstance(self.response_format, ResponseFormat)
+            else (dict(self.response_format) if self.response_format is not None else None)
+        )
         return _omit_none(
             {
-                "message": self.message,
+                "message": self.message or None,
                 "session_id": self.session_id,
                 "model": self.model,
+                "reasoning_effort": self.reasoning_effort,
+                "workspace_name": self.workspace_name,
+                "env_profile_ids": self.env_profile_ids,
                 "auto_resume": self.auto_resume,
+                "attachments": atts,
+                "response_format": rf,
             }
         )
 
@@ -366,6 +439,8 @@ class InvokeResult:
     model: Optional[str] = None
     session_id: str = ""
     end_user_id: Optional[str] = None
+    current_step: Optional[str] = None
+    step_summary: Optional[str] = None
     content: str = ""
     steps: list[TranscriptStep] = field(default_factory=list)
     artifacts: list[ArtifactInfo] = field(default_factory=list)
@@ -391,6 +466,8 @@ class InvokeResult:
             model=_opt_str(data.get("model")),
             session_id=_str(data.get("session_id")),
             end_user_id=_opt_str(data.get("end_user_id")),
+            current_step=_opt_str(data.get("current_step")),
+            step_summary=_opt_str(data.get("step_summary")),
             content=_str(data.get("content")),
             steps=_list_of(data.get("steps"), TranscriptStep.from_dict),
             artifacts=_list_of(data.get("artifacts"), ArtifactInfo.from_dict),
@@ -472,16 +549,28 @@ class TaskSessionSummary:
     """Summary of a session belonging to a single task instance."""
 
     session_id: str = ""
+    title: Optional[str] = None
     end_user_id: Optional[str] = None
+    system_prompt: Optional[str] = None
+    system_prompt_mode: Optional[str] = None
+    collab_enabled: Optional[bool] = None
+    collab_allowed_agents: Optional[list[str]] = None
     message_count: int = 0
     last_message: Optional[str] = None
     last_updated_at: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TaskSessionSummary:
+        raw_collab = data.get("collab_enabled")
+        raw_allowed = data.get("collab_allowed_agents")
         return cls(
             session_id=_str(data.get("session_id")),
+            title=_opt_str(data.get("title")),
             end_user_id=_opt_str(data.get("end_user_id")),
+            system_prompt=_opt_str(data.get("system_prompt")),
+            system_prompt_mode=_opt_str(data.get("system_prompt_mode")),
+            collab_enabled=bool(raw_collab) if isinstance(raw_collab, bool) else None,
+            collab_allowed_agents=_str_list(raw_allowed) if isinstance(raw_allowed, list) else None,
             message_count=_int(data.get("message_count")),
             last_message=_opt_str(data.get("last_message")),
             last_updated_at=_opt_str(data.get("last_updated_at")),
@@ -994,7 +1083,6 @@ class ToolApproval:
     run_id: str = ""
     atespace: str = ""
     task_name: str = ""
-    smart_agent_id: Optional[str] = None
     tool_name: str = ""
     tool_input: Optional[str] = None
     status: str = ""
@@ -1011,7 +1099,6 @@ class ToolApproval:
             run_id=_str(data.get("run_id")),
             atespace=_str(data.get("atespace")),
             task_name=_str(data.get("task_name")),
-            smart_agent_id=_opt_str(data.get("smart_agent_id")),
             tool_name=_str(data.get("tool_name")),
             tool_input=_opt_str(data.get("tool_input")),
             status=_str(data.get("status")),

@@ -165,11 +165,14 @@ func TestRunGracefulShutdownDrainsEventWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var runErr error
 	go func() {
-		runErr = Run(ctx, bridgecfg.Config{PlatformURL: srv.URL, BridgeToken: "tok", Atespace: "default", TaskName: "t-shutdown", WorkspaceDir: t.TempDir(), Runner: "builtin-react"})
+		runErr = Run(ctx, bridgecfg.Config{PlatformURL: srv.URL, BridgeToken: "tok", Atespace: "default", TaskName: "t-shutdown", WorkspaceDir: t.TempDir(), Runner: "tool-exec"})
 		close(done)
 	}()
 	if !waitCh(conn, 3*time.Second) || func() bool { cancel(); return !waitCh(done, 3*time.Second) }() || runErr != nil {
 		t.Fatalf("graceful shutdown failed: err=%v", runErr)
+	}
+	if err := Run(context.Background(), bridgecfg.Config{Runner: "builtin-react"}); err == nil || !strings.Contains(err.Error(), "unsupported sandbox bridge runner") {
+		t.Fatalf("expected unsupported sandbox bridge runner error for legacy builtin-react, got %v", err)
 	}
 }
 func TestINV15TurnPanicRecoveryAndEventCoalescingBatch(t *testing.T) {

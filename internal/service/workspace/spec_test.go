@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/NeverTeaser/apex/internal/domain"
@@ -23,5 +24,13 @@ func TestWorkspaceSpecHelpers(t *testing.T) {
 	}
 	if _, err := CleanPresetFiles([]domain.TemplateFile{{Path: ".ax/secret", Content: "x"}}, false); err == nil {
 		t.Fatal("expected .ax/ preset path rejection")
+	}
+	withSHA := BridgeBootCmd("/workspace", "http://hub/downloads/agent-bridge", "deadbeef")
+	if !strings.Contains(withSHA, "sha256sum /usr/local/bin/agent-bridge") || !strings.Contains(withSHA, "deadbeef") || strings.Contains(withSHA, "/workspace/.ax/bin") {
+		t.Fatalf("expected BridgeBootCmd to include sha256 short-circuit outside /workspace/.ax/bin, got %q", withSHA)
+	}
+	noSHA := BridgeBootCmd("/workspace", "http://hub/downloads/agent-bridge", "")
+	if strings.Contains(noSHA, "sha256sum") || !strings.Contains(noSHA, "exec /usr/local/bin/agent-bridge") || !strings.Contains(noSHA, "/tmp/.ax-bridge") {
+		t.Fatalf("unexpected BridgeBootCmd without sha: %q", noSHA)
 	}
 }

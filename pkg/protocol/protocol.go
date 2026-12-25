@@ -3,31 +3,45 @@ package protocol
 import "time"
 
 const (
-	DownlinkUserMsg, DownlinkCancel, DownlinkPing, DownlinkApprovalResp = "user_msg", "cancel", "ping", "approval_resp"
-	EventReady, EventDelta, EventThinking                               = "ready", "delta", "thinking"
-	EventToolCall, EventToolResult, EventArtifact, EventApprovalRequest = "tool_call", "tool_result", "artifact", "approval_req"
-	EventDone, EventError                                               = "done", "error"
+	DownlinkUserMsg, DownlinkCancel, DownlinkPing, DownlinkApprovalResp, DownlinkExecTool = "user_msg", "cancel", "ping", "approval_resp", "exec_tool"
+	EventReady, EventStatus, EventDelta, EventThinking                                    = "ready", "status", "delta", "thinking"
+	EventToolCall, EventToolResult, EventToolOutput, EventArtifact, EventApprovalRequest  = "tool_call", "tool_result", "tool_output", "artifact", "approval_req"
+	EventDone, EventError, EventToolExecDone                                              = "done", "error", "tool_exec_done"
 )
 
 type (
 	DownlinkMessage struct {
-		Type           string                `json:"type"`
-		ReqID          string                `json:"req_id,omitempty"`
-		TraceID        string                `json:"trace_id,omitempty"`
-		ProfileID      string                `json:"profile_id,omitempty"`
-		ConfigVersion  int64                 `json:"config_version,omitempty"`
-		TeamID         string                `json:"team_id,omitempty"`
-		CallDepth      int                   `json:"call_depth,omitempty"`
-		SessionID      string                `json:"session_id,omitempty"`
-		Content        string                `json:"content,omitempty"`
-		Model          string                `json:"model,omitempty"`
-		InputArtifacts []string              `json:"input_artifacts,omitempty"`
-		Memories       []BridgeRuntimeMemory `json:"memories,omitempty"`
-		SessionEnv     map[string]string     `json:"session_env,omitempty"`
-		MaxSteps       int                   `json:"max_steps,omitempty"`
-		ApprovalID     string                `json:"approval_id,omitempty"`
-		Approved       *bool                 `json:"approved,omitempty"`
-		Reason         string                `json:"reason,omitempty"`
+		Type                       string                   `json:"type"`
+		ReqID                      string                   `json:"req_id,omitempty"`
+		TraceID                    string                   `json:"trace_id,omitempty"`
+		ProfileID                  string                   `json:"profile_id,omitempty"`
+		ConfigVersion              int64                    `json:"config_version,omitempty"`
+		TeamID                     string                   `json:"team_id,omitempty"`
+		CallDepth                  int                      `json:"call_depth,omitempty"`
+		SessionID                  string                   `json:"session_id,omitempty"`
+		Content                    string                   `json:"content,omitempty"`
+		Model                      string                   `json:"model,omitempty"`
+		ReasoningEffort            string                   `json:"reasoning_effort,omitempty"`
+		Attachments                []Attachment             `json:"attachments,omitempty"`
+		ResponseFormat             *ResponseFormat          `json:"response_format,omitempty"`
+		InputArtifacts             []string                 `json:"input_artifacts,omitempty"`
+		Memories                   []BridgeRuntimeMemory    `json:"memories,omitempty"`
+		SessionEnv                 map[string]string        `json:"session_env,omitempty"`
+		SessionSkills              []BridgeRuntimeSkill     `json:"session_skills,omitempty"`
+		SessionMCPServers          []BridgeRuntimeMCPServer `json:"session_mcp_servers,omitempty"`
+		SessionSystemPrompt        string                   `json:"session_system_prompt,omitempty"`
+		SessionSystemPromptMode    string                   `json:"session_system_prompt_mode,omitempty"`
+		SessionCollabEnabled       *bool                    `json:"session_collab_enabled,omitempty"`
+		SessionCollabAllowedAgents []string                 `json:"session_collab_allowed_agents,omitempty"`
+		MaxSteps                   int                      `json:"max_steps,omitempty"`
+		ApprovalID                 string                   `json:"approval_id,omitempty"`
+		Approved                   *bool                    `json:"approved,omitempty"`
+		Reason                     string                   `json:"reason,omitempty"`
+		ExecID                     string                   `json:"exec_id,omitempty"`
+		LogicalTask                string                   `json:"logical_task,omitempty"`
+		ToolName                   string                   `json:"tool_name,omitempty"`
+		ToolArgs                   string                   `json:"tool_args,omitempty"`
+		TimeoutSeconds             int                      `json:"timeout_seconds,omitempty"`
 	}
 	BridgeRuntimeMemory struct {
 		ReadKey     string `json:"read_key,omitempty"`
@@ -77,6 +91,23 @@ type (
 		Model           string                       `json:"model,omitempty"`
 		WebSearch       *bool                        `json:"web_search,omitempty"`
 	}
+	Attachment struct {
+		ArtifactKey string `json:"artifact_key,omitempty"`
+		URL         string `json:"url,omitempty"`
+		DataBase64  string `json:"data_base64,omitempty"`
+		MimeType    string `json:"mime_type,omitempty"`
+		Filename    string `json:"filename,omitempty"`
+	}
+	ResponseFormatJSONSchema struct {
+		Name        string         `json:"name"`
+		Description string         `json:"description,omitempty"`
+		Schema      map[string]any `json:"schema"`
+		Strict      *bool          `json:"strict,omitempty"`
+	}
+	ResponseFormat struct {
+		Type       string                    `json:"type"`
+		JSONSchema *ResponseFormatJSONSchema `json:"json_schema,omitempty"`
+	}
 	ArtifactInfo struct {
 		Key          string    `json:"key"`
 		Task         string    `json:"task"`
@@ -92,7 +123,12 @@ type (
 		Task       string         `json:"task"`
 		Atespace   string         `json:"atespace,omitempty"`
 		ReqID      string         `json:"req_id,omitempty"`
+		ExecID     string         `json:"exec_id,omitempty"`
 		Type       string         `json:"type"`
+		Step       int            `json:"step,omitempty"`
+		Phase      string         `json:"phase,omitempty"`
+		Summary    string         `json:"summary,omitempty"`
+		DurationMs int64          `json:"duration_ms,omitempty"`
 		Content    string         `json:"content,omitempty"`
 		Tool       string         `json:"tool,omitempty"`
 		ToolInput  string         `json:"tool_input,omitempty"`
@@ -101,6 +137,7 @@ type (
 		SessionID  string         `json:"session_id,omitempty"`
 		Runner     string         `json:"runner,omitempty"`
 		Artifact   *ArtifactInfo  `json:"artifact,omitempty"`
+		Artifacts  []ArtifactInfo `json:"artifacts,omitempty"`
 		Error      string         `json:"error,omitempty"`
 		Meta       map[string]any `json:"meta,omitempty"`
 		Timestamp  time.Time      `json:"timestamp"`

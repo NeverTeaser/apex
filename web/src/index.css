@@ -3,8 +3,51 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Brand accent ramp anchored on logo.svg #326CE5 (primary) and #63B9F2 (highlight) */
+  --color-blue-50: #eff6fe;
+  --color-blue-100: #dfedfd;
+  --color-blue-200: #bddafb;
+  --color-blue-300: #8ec9f7;
+  --color-blue-400: #63b9f2;
+  --color-blue-500: #4283eb;
+  --color-blue-600: #326ce5;
+  --color-blue-700: #2556c4;
+  --color-blue-800: #1e46a0;
+  --color-blue-900: #1a3b80;
+  --color-blue-950: #122550;
+}
+
+:root {
+  --surface-canvas: #ffffff;
+  --surface-panel: #ffffff;
+  --surface-subtle: #f7f8fa;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-primary: #326ce5;
+  --accent-hover: #2556c4;
+  --accent-highlight: #63b9f2;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius-overlay: 12px;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 150ms;
+  --duration-overlay: 200ms;
+}
+
+.dark {
+  --surface-canvas: #09090b;
+  --surface-panel: #18181b;
+  --surface-subtle: #0f1014;
+  --border-subtle: #27272a;
+  --border-strong: #3f3f46;
+  --text-primary: #f4f4f5;
+  --text-secondary: #d4d4d8;
+  --text-muted: #a1a1aa;
 }
 
 @layer base {
@@ -15,10 +58,23 @@
   }
 
   body {
-    @apply bg-neutral-50 text-neutral-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-[#f7f8fa] text-slate-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    line-height: 1.5;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-blue-600) 20%, transparent);
+    color: inherit;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   select {
@@ -45,6 +101,16 @@
   select:disabled {
     cursor: not-allowed;
   }
+}
+
+.apex-dot-surface {
+  background-image: radial-gradient(circle, rgba(148, 163, 184, 0.24) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .apex-dot-surface {
+  background-image: radial-gradient(circle, rgba(113, 113, 122, 0.22) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
 ::-webkit-scrollbar {
@@ -125,6 +191,75 @@
   animation: collab-flow-dash 0.75s linear infinite;
 }
 
+@keyframes apex-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes apex-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes apex-drawer-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes apex-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes apex-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.apex-backdrop-in {
+  animation: apex-backdrop-in var(--duration-fast) var(--ease-out-expo) both;
+}
+
+.apex-modal-in {
+  animation: apex-modal-in var(--duration-overlay) var(--ease-out-expo) both;
+}
+
+.apex-drawer-in {
+  animation: apex-drawer-in var(--duration-overlay) var(--ease-out-expo) both;
+}
+
+.apex-popover-in {
+  animation: apex-popover-in var(--duration-fast) var(--ease-out-expo) both;
+}
+
+.apex-toast-in {
+  animation: apex-toast-in var(--duration-overlay) var(--ease-out-expo) both;
+}
+
 @keyframes login-fade-up {
   from {
     opacity: 0;
@@ -174,7 +309,16 @@
 @media (prefers-reduced-motion: reduce) {
   .login-fade-up,
   .login-dot-twinkle,
-  .login-shake {
+  .login-shake,
+  .collab-edge-animated,
+  .animate-pulse {
     animation: none !important;
+  }
+
+  .apex-modal-in,
+  .apex-drawer-in,
+  .apex-popover-in,
+  .apex-toast-in {
+    animation: apex-backdrop-in 100ms linear both !important;
   }
 }

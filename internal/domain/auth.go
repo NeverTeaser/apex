@@ -34,16 +34,16 @@ type APIKey struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 type LoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username string `json:"username" required:"true"`
+	Password string `json:"password" required:"true"`
 }
 type CreateUserRequest struct {
-	Username    string `json:"username"`
+	Username    string `json:"username" required:"true"`
 	DisplayName string `json:"display_name"`
-	Password    string `json:"password"`
-	Role        string `json:"role" doc:"平台角色 member 或 admin"`
+	Password    string `json:"password" required:"true"`
+	Role        string `json:"role" doc:"平台角色 member 或 admin" enum:"member,admin"`
 	TenantID    string `json:"tenant_id,omitempty" doc:"普通用户首次加入的租户，省略时加入 default"`
-	TenantRole  string `json:"tenant_role,omitempty" doc:"租户角色 caller、developer 或 admin，默认 developer"`
+	TenantRole  string `json:"tenant_role,omitempty" doc:"租户角色 caller、developer 或 admin，默认 developer" enum:"caller,developer,admin"`
 }
 type UpdateUserRequest struct {
 	DisplayName *string `json:"display_name,omitempty"`
@@ -52,11 +52,11 @@ type UpdateUserRequest struct {
 	Password    *string `json:"password,omitempty"`
 }
 type ChangePasswordRequest struct {
-	OldPassword string `json:"old_password"`
-	NewPassword string `json:"new_password"`
+	OldPassword string `json:"old_password" required:"true"`
+	NewPassword string `json:"new_password" required:"true"`
 }
 type CreateAPIKeyRequest struct {
-	Name          string   `json:"name"`
+	Name          string   `json:"name" required:"true"`
 	TenantID      string   `json:"tenant_id,omitempty"`
 	Scopes        []string `json:"scopes,omitempty"`
 	AllowedAgents []string `json:"allowed_agents,omitempty"`
@@ -88,8 +88,8 @@ type TenantMember struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 type CreateTenantRequest struct {
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
+	Slug        string `json:"slug" required:"true"`
+	Name        string `json:"name" required:"true"`
 	Description string `json:"description,omitempty"`
 }
 type UpdateTenantRequest struct {
@@ -99,7 +99,7 @@ type UpdateTenantRequest struct {
 type UpsertTenantMemberRequest struct {
 	UserID   string `json:"user_id,omitempty"`
 	Username string `json:"username,omitempty"`
-	Role     string `json:"role"`
+	Role     string `json:"role" required:"true" enum:"caller,developer,admin"`
 }
 type AuthPrincipal struct {
 	User                                          User

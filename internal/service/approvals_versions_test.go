@@ -83,49 +83,6 @@ func TestToolApprovalLifecycleAndA2AMapping(t *testing.T) {
 	}
 }
 
-func TestSmartAgentVersionHistoryAndRollback(t *testing.T) {
-	ax, meta := testutil.NewMemAX(), testutil.NewMemMeta()
-	svc := NewHubService(config.Config{DefaultAtespace: "default"}, ax, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(meta)
-	adminCtx := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{User: domain.User{ID: "u1", Username: "admin", Role: "admin"}})
-	_, _ = ax.CreateTask(adminCtx, axResource("Task", "default", "shared-host", map[string]any{}))
-
-	v1, err := svc.UpsertSmartAgent(adminCtx, "default", domain.UpsertSmartAgentRequest{
-		ID: "agt-ver", Name: "Analyst v1", TargetTask: "shared-host",
-		SystemPrompt: "Prompt V1", ApprovalTools: []string{"run_shell"}, ChangeNote: "initial release",
-	})
-	if err != nil || v1.ConfigVersion != 1 {
-		t.Fatalf("Upsert v1: %+v err=%v", v1, err)
-	}
-
-	v2, err := svc.UpsertSmartAgent(adminCtx, "default", domain.UpsertSmartAgentRequest{
-		ID: "agt-ver", Name: "Analyst v2", TargetTask: "shared-host",
-		SystemPrompt: "Prompt V2", ApprovalTools: []string{"run_shell", "write_file"}, ChangeNote: "tighten tools",
-	})
-	if err != nil || v2.ConfigVersion != 2 {
-		t.Fatalf("Upsert v2: %+v err=%v", v2, err)
-	}
-
-	versions, err := svc.ListSmartAgentVersions(adminCtx, "agt-ver", 10)
-	if err != nil || len(versions) != 2 || versions[0].Version != 2 || versions[1].Version != 1 || versions[1].ChangeNote != "initial release" {
-		t.Fatalf("ListSmartAgentVersions: %+v err=%v", versions, err)
-	}
-
-	rolled, err := svc.RollbackSmartAgent(adminCtx, "agt-ver", 1, "revert regression")
-	if err != nil || rolled.ConfigVersion != 3 || rolled.Name != "Analyst v1" || rolled.SystemPrompt != "Prompt V1" || len(rolled.ApprovalTools) != 1 || rolled.ApprovalTools[0] != "run_shell" {
-		t.Fatalf("RollbackSmartAgent: %+v err=%v", rolled, err)
-	}
-
-	prof, err := svc.CompileBridgeProfile(adminCtx, "agt-ver", "")
-	if err != nil || len(prof.ApprovalTools) != 1 || prof.ApprovalTools[0] != "run_shell" {
-		t.Fatalf("CompileBridgeProfile approval tools mismatch: %+v err=%v", prof, err)
-	}
-
-	versions, _ = svc.ListSmartAgentVersions(adminCtx, "agt-ver", 10)
-	if len(versions) != 3 || versions[0].Version != 3 || versions[0].ChangeNote != "revert regression" {
-		t.Fatalf("expected 3 immutable versions after rollback, got %+v", versions)
-	}
-}
-
 func TestToolApprovalWebhookNotification(t *testing.T) {
 	meta, hub := testutil.NewMemMeta(), NewSessionHub()
 	svc := NewHubService(config.Config{DefaultAtespace: "default"}, testutil.NewMemAX(), nil, nil, hub, nil, "").WithMetadataStore(meta)

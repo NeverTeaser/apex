@@ -43,43 +43,47 @@ type (
 )
 
 func Run(ctx context.Context, cfg bridgecfg.Config) error {
-	if origBaseURL := strings.TrimSpace(cfg.Model.BaseURL); origBaseURL != "" {
-		if ws, err := proxy.StartAIProxy(ctx, origBaseURL, true, cfg.Model.AuthHeaderMode, cfg.Model.APIKey); err == nil {
-			defer ws.Close()
-			cfg.Model.DirectBaseURL = origBaseURL
-			// Always route non-websearch external runner traffic (omp/pi/acp/cli-json) through the local
-			// loopback proxy as well so Bun/Node SDKs inherit IPv4 preference, HTTP/1.1 framing, 20s idle
-			// eviction, and bounded ResponseHeaderTimeout against upstream LLM/egress stalls.
-			if dp, derr := proxy.StartAIProxy(ctx, origBaseURL, false, cfg.Model.AuthHeaderMode, cfg.Model.APIKey); derr == nil {
-				defer dp.Close()
-				cfg.Model.DirectBaseURL = dp.BaseURL()
+	runnerName := cmp.Or(strings.TrimSpace(cfg.Runner), builtin.ToolExecRunnerName)
+	if runnerName != builtin.ToolExecRunnerName {
+		if origBaseURL := strings.TrimSpace(cfg.Model.BaseURL); origBaseURL != "" {
+			if ws, err := proxy.StartAIProxy(ctx, origBaseURL, true, cfg.Model.AuthHeaderMode, cfg.Model.APIKey); err == nil {
+				defer ws.Close()
+				ws.SetSessionPrefix(cfg.Atespace, cfg.TaskName)
+				cfg.Model.DirectBaseURL = origBaseURL
+				// Always route non-websearch external runner traffic (omp/pi/acp/cli-json) through the local
+				// loopback proxy as well so Bun/Node SDKs inherit IPv4 preference, HTTP/1.1 framing, 20s idle
+				// eviction, and bounded ResponseHeaderTimeout against upstream LLM/egress stalls.
+				if dp, derr := proxy.StartAIProxy(ctx, origBaseURL, false, cfg.Model.AuthHeaderMode, cfg.Model.APIKey); derr == nil {
+					defer dp.Close()
+					dp.SetSessionPrefix(cfg.Atespace, cfg.TaskName)
+					cfg.Model.DirectBaseURL = dp.BaseURL()
+				}
+				cfg.Model.BaseURL = ws.BaseURL()
 			}
-			cfg.Model.BaseURL = ws.BaseURL()
 		}
 	}
 	pub := artifact.NewPublisher(cfg.PlatformURL, cfg.BridgeToken, cfg.Atespace, cfg.TaskName, cfg.WorkspaceDir)
-	runner := map[string]func() runtime.Runner{
-		"omp":      func() runtime.Runner { return omp.New(cfg) },
-		"pi":       func() runtime.Runner { return pi.New(cfg) },
-		"acp":      func() runtime.Runner { return acp.New(cfg) },
-		"cli-json": func() runtime.Runner { return clijson.New(cfg) },
-	}[cfg.Runner]
-	r := runtime.Runner(nil)
-	if runner != nil {
-		r = runner()
-	} else {
-		r = builtin.New(cfg, pub)
+	factory := map[string]func() runtime.Runner{
+		"omp":                      func() runtime.Runner { return omp.New(cfg) },
+		"pi":                       func() runtime.Runner { return pi.New(cfg) },
+		"acp":                      func() runtime.Runner { return acp.New(cfg) },
+		"cli-json":                 func() runtime.Runner { return clijson.New(cfg) },
+		builtin.ToolExecRunnerName: func() runtime.Runner { return builtin.NewToolExecutor(cfg, pub) },
+	}[runnerName]
+	if factory == nil {
+		return fmt.Errorf("unsupported sandbox bridge runner %q (builtin-react runs in hub-server harness; sandboxes use tool-exec, omp, pi, acp, or cli-json)", runnerName)
 	}
+	r := factory()
 	if closer, ok := r.(io.Closer); ok {
 		defer func() { _ = closer.Close() }()
 	}
 	eq, done := make(chan queuedEvent, 1024), make(chan struct{})
-	go runEventWorker(ctx, &http.Client{Timeout: 15 * time.Second}, cfg.PlatformURL, cfg.BridgeToken, eq, done)
+	go runEventWorker(ctx, &http.Client{Timeout: 15 * time.Second, Transport: runtime.NewBridgeHTTPTransport()}, cfg.PlatformURL, cfg.BridgeToken, eq, done)
 	defer func() { <-done }()
 	emit := func(ev protocol.BridgeEvent) {
 		ev.Task, ev.Atespace, ev.Runner, ev.Timestamp = cfg.TaskName, cfg.Atespace, cmp.Or(ev.Runner, r.Name()), runtime.If(ev.Timestamp.IsZero(), time.Now(), ev.Timestamp)
 		var ch chan struct{}
-		if ev.Type == protocol.EventDone || ev.Type == protocol.EventError {
+		if ev.Type == protocol.EventDone || ev.Type == protocol.EventError || ev.Type == protocol.EventToolExecDone {
 			ch = make(chan struct{})
 		}
 		select {
@@ -95,18 +99,18 @@ func Run(ctx context.Context, cfg bridgecfg.Config) error {
 	}
 	seen, cancels, profiles := NewSeenReqSet(4096), NewCancelRegistry(), runtime.NewProfileManager(cfg.PlatformURL, cfg.BridgeToken)
 	ctx = runtime.WithApprovalBroker(ctx, runtime.NewApprovalBroker())
-	for backoff := time.Second; ctx.Err() == nil; {
+	for backoff := 250 * time.Millisecond; ctx.Err() == nil; {
 		t0 := time.Now()
 		err := connectAndServe(ctx, cfg, r, pub, profiles, emit, seen.MarkSeen, cancels)
 		if ctx.Err() != nil {
 			return nil
 		}
-		backoff = runtime.If(time.Since(t0) >= 5*time.Second, time.Second, backoff)
+		backoff = runtime.If(time.Since(t0) >= 5*time.Second, 250*time.Millisecond, backoff)
 		log.Printf("[agent-bridge] stream disconnected (%v), reconnecting in %s...", err, backoff)
 		select {
 		case <-ctx.Done():
 		case <-time.After(backoff):
-			backoff = min(backoff*2, 5*time.Second)
+			backoff = min(backoff*2, 2*time.Second)
 		}
 	}
 	return nil
@@ -236,7 +240,7 @@ func (c *CancelRegistry) Cancel(id string) bool {
 }
 func connectAndServe(ctx context.Context, cfg bridgecfg.Config, runner runtime.Runner, publisher *artifact.Publisher, profiles *runtime.ProfileManager, emit runtime.EmitFunc, markSeen func(string) bool, cancels *CancelRegistry) error {
 	q := url.Values{"atespace": {cfg.Atespace}, "task": {cfg.TaskName}, "runner": {runner.Name()}}
-	resp, err := runtime.DoHTTP(ctx, &http.Client{}, http.MethodGet, cfg.PlatformURL+"/internal/bridge/stream?"+q.Encode(), map[string]string{"Accept": "text/event-stream", "X-Bridge-Token": cfg.BridgeToken}, nil)
+	resp, err := runtime.DoHTTP(ctx, &http.Client{Transport: runtime.NewBridgeHTTPTransport()}, http.MethodGet, cfg.PlatformURL+"/internal/bridge/stream?"+q.Encode(), map[string]string{"Accept": "text/event-stream", "X-Bridge-Token": cfg.BridgeToken}, nil)
 	if err != nil {
 		return err
 	}
@@ -258,6 +262,13 @@ func connectAndServe(ctx context.Context, cfg bridgecfg.Config, runner runtime.R
 					Reason:   msg.Reason,
 				})
 			}
+		} else if msg.Type == protocol.DownlinkExecTool && (markSeen == nil || markSeen(cmp.Or(msg.ExecID, msg.ReqID))) {
+			execKey := cmp.Or(msg.ExecID, msg.ReqID)
+			tctx, tcancel := context.WithCancel(runtime.WithTraceContext(ctx, msg.TraceID, msg.ReqID))
+			if cancels != nil {
+				cancels.Register(execKey, tcancel)
+			}
+			go runToolExecSafe(tctx, tcancel, msg, runner, emit, cancels)
 		} else if msg.Type == protocol.DownlinkUserMsg && (markSeen == nil || markSeen(msg.ReqID)) {
 			tctx, tcancel := context.WithCancel(runtime.WithTraceContext(ctx, msg.TraceID, msg.ReqID))
 			if cancels != nil {
@@ -294,13 +305,23 @@ func runTurnSafe(parentCtx, tctx context.Context, cancel context.CancelFunc, m p
 		callerName, teamID = strings.TrimSpace(prof.AgentName), cmp.Or(teamID, strings.TrimSpace(prof.TeamID))
 	}
 	tctx = runtime.WithCollabContext(tctx, strings.TrimSpace(m.ProfileID), callerName, teamID, m.CallDepth)
-	if len(m.Memories) > 0 && runner.Name() != "builtin-react" {
+	if len(m.Memories) > 0 {
 		if err := profiles.LoadMemoryFiles(tctx, m.Memories); err != nil {
 			emit(protocol.BridgeEvent{ReqID: m.ReqID, SessionID: sid, Type: protocol.EventError, Error: err.Error()})
 			return
 		}
 	}
-	tctx = runtime.WithSessionTurnConfig(tctx, runtime.SessionTurnConfig{Memories: m.Memories, Env: m.SessionEnv, MaxSteps: m.MaxSteps})
+	tctx = runtime.WithSessionTurnConfig(tctx, runtime.SessionTurnConfig{
+		Memories:            m.Memories,
+		Env:                 m.SessionEnv,
+		Skills:              m.SessionSkills,
+		MCPServers:          m.SessionMCPServers,
+		SystemPrompt:        m.SessionSystemPrompt,
+		SystemPromptMode:    m.SessionSystemPromptMode,
+		CollabEnabled:       m.SessionCollabEnabled,
+		CollabAllowedAgents: m.SessionCollabAllowedAgents,
+		MaxSteps:            m.MaxSteps,
+	})
 	content := m.Content
 	if publisher != nil && len(m.InputArtifacts) > 0 {
 		if saved := publisher.DownloadInputs(tctx, m.InputArtifacts); len(saved) > 0 {
@@ -324,4 +345,50 @@ func runTurnSafe(parentCtx, tctx context.Context, cancel context.CancelFunc, m p
 		}
 		emit(protocol.BridgeEvent{ReqID: m.ReqID, SessionID: sid, Type: protocol.EventError, Error: err.Error()})
 	}
+}
+
+type singleToolExecutor interface {
+	ExecuteSingleTool(ctx context.Context, m protocol.DownlinkMessage) (string, int, []protocol.ArtifactInfo)
+}
+
+type streamingToolExecutor interface {
+	ExecuteSingleToolStream(ctx context.Context, m protocol.DownlinkMessage, emit runtime.EmitFunc) (string, int, []protocol.ArtifactInfo)
+}
+
+func runToolExecSafe(tctx context.Context, cancel context.CancelFunc, m protocol.DownlinkMessage, runner runtime.Runner, emit runtime.EmitFunc, cancels *CancelRegistry) {
+	sid, execKey := runtime.NormalizeSessionKey(m.SessionID), cmp.Or(m.ExecID, m.ReqID)
+	defer func() {
+		if rec := recover(); rec != nil {
+			code := 1
+			emit(protocol.BridgeEvent{ReqID: m.ReqID, ExecID: m.ExecID, SessionID: sid, Type: protocol.EventToolExecDone, Tool: m.ToolName, Content: fmt.Sprintf("tool-exec panic: %v", rec), ExitCode: &code})
+		}
+		if cancels != nil {
+			cancels.Done(execKey)
+		}
+		cancel()
+	}()
+	if m.TimeoutSeconds > 0 {
+		var tcancel context.CancelFunc
+		tctx, tcancel = context.WithTimeout(tctx, time.Duration(min(m.TimeoutSeconds, 300))*time.Second)
+		defer tcancel()
+	}
+	var (
+		out  string
+		code int
+		arts []protocol.ArtifactInfo
+	)
+	if se, ok := runner.(streamingToolExecutor); ok {
+		out, code, arts = se.ExecuteSingleToolStream(tctx, m, emit)
+	} else if execRunner, ok := runner.(singleToolExecutor); ok {
+		out, code, arts = execRunner.ExecuteSingleTool(tctx, m)
+	} else {
+		code = 1
+		emit(protocol.BridgeEvent{ReqID: m.ReqID, ExecID: m.ExecID, SessionID: sid, Type: protocol.EventToolExecDone, Tool: m.ToolName, Content: "bridge runner does not support tool-exec", ExitCode: &code})
+		return
+	}
+	emit(protocol.BridgeEvent{
+		ReqID: m.ReqID, ExecID: m.ExecID, SessionID: sid,
+		Type: protocol.EventToolExecDone, Tool: m.ToolName,
+		Content: out, ExitCode: &code, Artifacts: arts,
+	})
 }

@@ -8,7 +8,7 @@ High-signal project map and engineering rules for coding agents working in this 
 - **Sandbox Sidecar (`cmd/agent-bridge`)**: Static Linux binary downloaded into each AX sandbox; connects back to `hub-server` via `/internal/bridge/stream`, runs agents (`builtin`, `omp`, `pi`, `acp`, `cli-json`), proxies MCP/web-search/collab, and publishes `/workspace/outputs` artifacts.
 - **Infra Dependencies**:
   - **AX Server (`internal/infra/ax`)**: Native gRPC `dynamicpb` client using embedded `ax.protoset` (**AX `v0.4.0`**).
-  - **PostgreSQL (`internal/infra/postgres`)**: `pgx/v5` + embedded `goose` migrations (`00001`–`00026`), metadata store + optional `HA_MODE=postgres` LISTEN/NOTIFY bus.
+  - **PostgreSQL (`internal/infra/postgres`)**: `pgx/v5` + embedded `goose` migrations (`00001`–`00031`), metadata store + optional `HA_MODE=postgres` LISTEN/NOTIFY bus.
   - **MinIO (`internal/infra/minio`)**: Artifact & workspace bundle object storage.
   - **K8s (`internal/infra/k8s`)**: Secret, CoreDNS custom ConfigMap, and cluster resource/node/pod inspection (`secret.go`, `resources.go`).
 
@@ -98,20 +98,29 @@ APEX_TEST_POSTGRES_URL="postgres://..." go test -race -count=1 ./internal/infra/
 PYTHONPATH=sdk/python/src python3 -m unittest discover -s sdk/python/tests -v
 ```
 
-## 5. Local K3s Deployment Workflow
+## 5. Local Kubernetes Deployment Workflow
 
-> **Important**: When developing against a local K3s cluster where `ax-system/ax-platform` mounts `./bin` via `hostPath` and carries custom environment variables (`BRAND_NAME`, private registry runner images, DB/MinIO creds), **do not** blindly `kubectl apply -f deploy/resources.yaml` / `deploy/minio.yaml` / `deploy/postgres.yaml` over the cluster.
+> **Important**: The local Kubernetes cluster runs Helm release `apex` (`deploy/values-local.yaml`) in `ax-system` with `image: 127.0.0.1:30500/apex:latest` (`imagePullPolicy: Always`), exposed via NodePort `http://127.0.0.1:30080`. **Do not** blindly `kubectl apply -f deploy/resources.yaml` / `deploy/minio.yaml` / `deploy/postgres.yaml` over the cluster.
 
-To deploy local code changes safely (atomic binary swap avoids `ETXTBSY` on running containers):
+To deploy local code changes safely:
 
 ```bash
 (cd web && npm run build)
 rm -rf cmd/hub-server/webdist/* && cp -r web/dist/* cmd/hub-server/webdist/
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o bin/hub-server.new ./cmd/hub-server
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o bin/agent-bridge.new ./cmd/agent-bridge
-chmod 0755 bin/hub-server.new bin/agent-bridge.new
-mv -f bin/hub-server.new bin/hub-server && mv -f bin/agent-bridge.new bin/agent-bridge
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/hub-server ./cmd/hub-server
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/agent-bridge ./cmd/agent-bridge
+chmod 0755 bin/hub-server bin/agent-bridge
+docker build -t 127.0.0.1:30500/apex:latest -f - . <<'EOF'
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates && adduser -D -u 1000 app
+COPY --chmod=0755 bin/hub-server /app/bin/hub-server
+COPY --chmod=0755 bin/agent-bridge /app/bin/agent-bridge
+USER 1000
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/hub-server"]
+EOF
+docker push 127.0.0.1:30500/apex:latest
 kubectl -n ax-system rollout restart deployment/ax-platform
-kubectl -n ax-system rollout status deployment/ax-platform --timeout=90s
-curl -fsS http://127.0.0.1/platform/readyz
+kubectl -n ax-system rollout status deployment/ax-platform --timeout=120s
+curl -fsS http://127.0.0.1:30080/readyz
 ```

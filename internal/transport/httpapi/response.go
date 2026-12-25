@@ -115,8 +115,9 @@ func parseFlexibleTime(s string) (time.Time, error) {
 }
 
 type uploadedPart struct {
-	Filename string
-	Data     []byte
+	Filename    string
+	ContentType string
+	Data        []byte
 }
 
 type multipartUpload struct {
@@ -168,7 +169,7 @@ func readMultipartUpload(w http.ResponseWriter, r *http.Request, maxBodyBytes, m
 			return nil, rerr
 		}
 		if filename != "" {
-			out.Files[field] = append(out.Files[field], uploadedPart{Filename: filename, Data: data})
+			out.Files[field] = append(out.Files[field], uploadedPart{Filename: filename, ContentType: part.Header.Get("Content-Type"), Data: data})
 		} else {
 			out.Values[field] = append(out.Values[field], string(data))
 		}

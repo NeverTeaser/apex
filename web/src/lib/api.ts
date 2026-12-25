@@ -39,8 +39,9 @@ export interface RPCCatalog {
   methods: RPCMethodDoc[];
 }
 
-export async function fetchRPCCatalog(): Promise<RPCCatalog> {
-  const res = await fetch(`${RPC_BASE}/catalog`, { credentials: 'same-origin' });
+export async function fetchRPCCatalog(lang?: 'zh' | 'en'): Promise<RPCCatalog> {
+  const q = lang || getLang();
+  const res = await fetch(`${RPC_BASE}/catalog?lang=${encodeURIComponent(q)}`, { credentials: 'same-origin' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as RPCCatalog;
 }
@@ -127,7 +128,7 @@ async function rpcStream(method: string, params: Record<string, unknown>, onEven
   const res = await fetch(`${RPC_BASE}/${method}`, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { ...tenantHeaders(), 'Content-Type': 'application/json' },
+    headers: { ...tenantHeaders(), 'Content-Type': 'application/json', 'X-Apex-Client': 'web' },
     body: JSON.stringify(params),
     signal,
   });
@@ -174,6 +175,7 @@ export const hubAPI = {
   deleteTemplate: (id: string) => rpcCall<{ deleted: boolean }>('template.delete', { id }),
   upsertModel: (p: Record<string, unknown>) => rpcCall<T.ModelConfig>('model.upsert', p),
   deleteModel: (id: string) => rpcCall<{ deleted: boolean }>('model.delete', { id }),
+  testModel: (p: Record<string, unknown>) => rpcCall<T.ModelTestResult>('model.test', p),
 
   listWebhooks: () => rpcCall<{ webhooks: T.Webhook[] }>('webhook.list'),
   upsertWebhook: (p: { id?: string; name: string; task_name?: string; url: string; secret?: string; events?: string[]; headers?: Record<string, string>; enabled?: boolean }) =>
@@ -181,6 +183,14 @@ export const hubAPI = {
   deleteWebhook: (id: string) => rpcCall<{ deleted: boolean }>('webhook.delete', { id }),
   testWebhook: (id: string) => rpcCall<T.WebhookDelivery>('webhook.test', { id }),
   listWebhookDeliveries: (limit = 50, runID = '') => rpcCall<{ deliveries: T.WebhookDelivery[] }>('webhook.deliveries', { limit, ...(runID ? { run_id: runID } : {}) }),
+
+  listTriggers: () => rpcCall<{ triggers: T.AgentTrigger[] }>('trigger.list'),
+  upsertTrigger: (p: Record<string, unknown>) => rpcCall<T.AgentTrigger>('trigger.upsert', p),
+  deleteTrigger: (id: string) => rpcCall<{ deleted: boolean }>('trigger.delete', { id }),
+  fireTrigger: (id: string, event = 'manual', payload?: Record<string, unknown>) =>
+    rpcCall<T.TriggerFireResult>('trigger.fire', { id, event, ...(payload ? { payload } : {}) }),
+  listTriggerDeliveries: (limit = 50, triggerID = '') =>
+    rpcCall<{ deliveries: T.TriggerDelivery[] }>('trigger.deliveries', { limit, ...(triggerID ? { trigger_id: triggerID } : {}) }),
 
   listTasks: () => rpcCall<{ tasks?: T.AXTask[] }>('agent.list'),
   createTask: (p: Record<string, unknown>, signal?: AbortSignal) => rpcCall<T.AXTask>('agent.create', p, signal),
@@ -193,15 +203,16 @@ export const hubAPI = {
   decideApproval: (id: string, approved: boolean, reason = '') =>
     rpcCall<T.ToolApproval>('approval.decide', { id, approved, ...(reason.trim() ? { reason: reason.trim() } : {}) }),
 
-  listRuns: (p?: { task?: string; agent_id?: string; session_id?: string; source?: string; status?: string; caller?: string; trace_id?: string; q?: string; from?: string; to?: string; limit?: number; offset?: number }) =>
+  listRuns: (p?: { task?: string; session_id?: string; source?: string; status?: string; caller?: string; trace_id?: string; q?: string; root_only?: boolean; from?: string; to?: string; limit?: number; offset?: number }) =>
     rpcCall<T.RunListResult>('run.list', (p ?? {}) as Record<string, unknown>),
-  getRunStats: (p?: { task?: string; agent_id?: string; range?: '24h' | '7d' | '30d' | 'all' }) =>
+  getRun: (runID: string) => rpcCall<T.AgentRunRecord>('run.get', { id: runID }),
+  getRunStats: (p?: { task?: string; range?: '24h' | '7d' | '30d' | 'all' }) =>
     rpcCall<T.RunStats>('run.stats', (p ?? {}) as Record<string, unknown>),
   getRunTrace: (runID: string) => rpcCall<T.RunTraceDetail>('run.trace', { id: runID }),
   lifecycle: (p: { task?: string; range: string; kind: string; limit: number; offset: number }) =>
     rpcCall<T.LifecycleReport>('run.lifecycle', p as Record<string, unknown>),
-  listGlobalSessions: (p?: { task?: string; agent_id?: string; session_id?: string; q?: string; limit?: number; offset?: number }) =>
-    rpcCall<{ sessions: T.GlobalSessionSummary[] }>('session.list', (p ?? {}) as Record<string, unknown>),
+  listGlobalSessions: (p?: { task?: string; session_id?: string; q?: string; limit?: number; offset?: number }) =>
+    rpcCall<{ sessions: T.GlobalSessionSummary[]; total?: number }>('session.list', (p ?? {}) as Record<string, unknown>),
 
   listSkills: () => rpcCall<{ skills: T.SkillItem[] }>('skill.list'),
   upsertSkill: (p: Record<string, unknown>) => rpcCall<T.SkillItem>('skill.upsert', p),
@@ -263,6 +274,16 @@ export const hubAPI = {
     rpcCall<T.SessionConfig>('session.getConfig', { task: name, session_id: sessionID }),
   updateTaskSessionConfig: (name: string, sessionID: string, cfg: T.SessionConfig) =>
     rpcCall<T.SessionConfig>('session.configure', { task: name, session_id: sessionID, ...cfg }),
+  compactSession: (name: string, sessionID = 'default', keepRecentTurns = 2) =>
+    rpcCall<T.SessionCompactionResult>('session.compact', { task: name, session_id: sessionID || 'default', keep_recent_turns: keepRecentTurns }),
+  snapshotSession: (name: string, sessionID = 'default', suspend = false) =>
+    rpcCall<T.SessionSnapshotResult>('session.snapshot', { task: name, session_id: sessionID || 'default', suspend }),
+  getSessionWorkspaceTree: (name: string, sessionID = 'default', path = '', maxEntries = 500) =>
+    rpcCall<T.SessionWorkspaceTreeResult>('session.workspaceTree', { task: name, session_id: sessionID || 'default', ...(path ? { path } : {}), max_entries: maxEntries }),
+  readSessionWorkspaceFile: (name: string, sessionID = 'default', path: string, maxBytes = 262144) =>
+    rpcCall<T.SessionWorkspaceFileResult>('session.workspaceFile', { task: name, session_id: sessionID || 'default', path, max_bytes: maxBytes }),
+  getSessionWorkspaceDiff: (name: string, sessionID = 'default', path = '') =>
+    rpcCall<T.SessionWorkspaceDiffResult>('session.workspaceDiff', { task: name, session_id: sessionID || 'default', ...(path ? { path } : {}) }),
   deleteTaskSession: (name: string, sessionID: string) =>
     rpcCall<{ deleted: boolean }>('session.delete', { task: name, session_id: sessionID }),
   getMessages: (name: string, sessionID = 'default') =>
@@ -305,10 +326,27 @@ export const hubAPI = {
 
   listArtifacts: (task?: string) => rpcCall<{ bucket: string; artifacts: T.ArtifactInfo[] }>('artifact.list', task ? { task } : {}),
   deleteArtifact: (key: string) => rpcCall<{ deleted: boolean }>('artifact.delete', { key }),
+  uploadInputFile: async (file: File, task?: string): Promise<T.ArtifactInfo> => {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    if (task) fd.append('task', task);
+    const res = await fetch(`${FILES_BASE}/upload`, { method: 'POST', headers: tenantHeaders(), body: fd, credentials: 'same-origin' });
+    const text = await res.text();
+    let data: unknown = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* non-json */ }
+    if (!res.ok) throw new Error(extractRPCError(data, res.status) || text);
+    return data as T.ArtifactInfo;
+  },
   fetchArtifactText: async (key: string) => {
     const res = await fetch(`${FILES_BASE}/artifacts/download?inline=1&key=${enc(key)}`, { headers: tenantHeaders(), credentials: 'same-origin' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
+  },
+  fetchArtifactBlob: async (key: string): Promise<{ blob: Blob; contentType: string }> => {
+    const res = await fetch(`${FILES_BASE}/artifacts/download?inline=1&key=${enc(key)}`, { headers: tenantHeaders(), credentials: 'same-origin' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    return { blob, contentType: res.headers.get('content-type') || blob.type || '' };
   },
 
   listTeams: () => rpcCall<{ teams: T.AgentTeam[] }>('team.list'),
@@ -323,7 +361,7 @@ export const hubAPI = {
   runTeam: (id: string, goal: string, timeoutSeconds = 300, sessionID?: string) =>
     rpcCall<T.TeamRunResponse>('team.run', { team_id: id, goal, timeout_seconds: timeoutSeconds, ...(sessionID ? { session_id: sessionID } : {}) }),
 
-  streamChat: async (taskName: string, message: string, onEvent: SSEHandler, signal?: AbortSignal, sessionID = 'default') => {
+  streamChat: async (taskName: string, message: string, onEvent: SSEHandler, signal?: AbortSignal, sessionID = 'default', opts?: { reasoning_effort?: string; attachments?: T.AttachmentInput[]; response_format?: T.ResponseFormat }) => {
     let runID = '', lastSeq = 0, finished = false;
     const handleEvent: SSEHandler = (evType, payload) => {
       if (evType === 'run_started') {
@@ -336,7 +374,19 @@ export const hubAPI = {
       onEvent(evType, payload);
     };
     try {
-      await rpcStream('agent.invokeStream', { task: taskName, message, session_id: sessionID || 'default' }, handleEvent, signal);
+      await rpcStream(
+        'agent.invokeStream',
+        {
+          task: taskName,
+          message,
+          session_id: sessionID || 'default',
+          ...(opts?.reasoning_effort ? { reasoning_effort: opts.reasoning_effort } : {}),
+          ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
+          ...(opts?.response_format ? { response_format: opts.response_format } : {}),
+        },
+        handleEvent,
+        signal,
+      );
     } catch (err) {
       if (signal?.aborted || !runID) throw err;
     }
@@ -352,5 +402,13 @@ export const hubAPI = {
 
   streamRun: async (runID: string, afterSeq: number, onEvent: SSEHandler, signal?: AbortSignal) => {
     await rpcStream('run.stream', { id: runID, after_seq: Math.max(0, afterSeq) }, onEvent, signal);
+  },
+
+  streamCopilot: async (
+    req: { messages: T.CopilotMessage[]; model_config_id?: string; mode?: T.CopilotMode; context?: T.CopilotContext },
+    onEvent: SSEHandler,
+    signal?: AbortSignal,
+  ) => {
+    await rpcStream('copilot.chat', req as Record<string, unknown>, onEvent, signal);
   },
 };

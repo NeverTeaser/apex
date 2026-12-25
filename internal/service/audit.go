@@ -57,6 +57,9 @@ func (s *HubService) ListAuditLogs(ctx context.Context, filter domain.AuditLogFi
 		return nil, errUnavail("当前存储不支持审计日志")
 	}
 	tenant := strings.TrimSpace(filter.TenantID)
+	if tenant == "" {
+		tenant = domain.ActiveTenantFrom(ctx)
+	}
 	if tenant != "" {
 		if err := s.RequireTenantAccess(ctx, tenant, "admin"); err != nil {
 			return nil, err

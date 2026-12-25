@@ -31,12 +31,16 @@ func TestReview_AnthropicStreamingToolUseWithEmptyInputPlaceholder(t *testing.T)
 	}))
 	defer srv.Close()
 
-	r := New(bridgecfg.Config{WorkspaceDir: t.TempDir(), Model: bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "claude-sonnet", Protocol: "anthropic"}}, nil)
-	r.httpClient = srv.Client()
 	var usage runtime.TurnUsageAccumulator
-	msg, err := r.callAnthropicMessagesStream(context.Background(), "req-1", &persistedSession{SessionID: "s1", Messages: []chatMessage{{Role: "user", Content: "hi"}}}, &turnRuntime{model: "claude-sonnet"}, &usage, func(protocol.BridgeEvent) {})
+	msg, err := CallLLMStream(context.Background(), srv.Client(), LLMStreamRequest{
+		ReqID:     "req-1",
+		SessionID: "s1",
+		ModelCfg:  bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "claude-sonnet", Protocol: "anthropic-messages"},
+		Model:     "claude-sonnet",
+		Messages:  []LLMMessage{{Role: "user", Content: "hi"}},
+	}, &usage, func(protocol.BridgeEvent) {})
 	if err != nil {
-		t.Fatalf("callAnthropicMessagesStream: %v", err)
+		t.Fatalf("CallLLMStream anthropic: %v", err)
 	}
 	if len(msg.ToolCalls) != 2 {
 		t.Fatalf("expected 2 tool calls, got %d", len(msg.ToolCalls))
@@ -67,13 +71,13 @@ func TestReview_ExecGrepSearchAnchorsCRLFAndTrailingNewline(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "sample.txt"), []byte("alpha\r\nfoo\r\nbar\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := New(bridgecfg.Config{WorkspaceDir: ws}, nil)
+	te := NewToolExecutor(bridgecfg.Config{WorkspaceDir: ws}, nil)
 
-	out, code := r.execGrepSearch("^foo$", ".", "", false, 50)
+	out, code := te.execGrepSearch("^foo$", ".", "", false, 50)
 	if code != 0 || !strings.Contains(out, "sample.txt:2: foo") {
 		t.Fatalf("expected anchored CRLF match on line 2, got code=%d out=%q", code, out)
 	}
-	out2, code2 := r.execGrepSearch("^$", ".", "", false, 50)
+	out2, code2 := te.execGrepSearch("^$", ".", "", false, 50)
 	if code2 != 0 || strings.Contains(out2, "sample.txt:4:") {
 		t.Fatalf("unexpected phantom line N+1 on trailing newline: code=%d out=%q", code2, out2)
 	}

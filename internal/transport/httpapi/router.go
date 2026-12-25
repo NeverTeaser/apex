@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 		},
 		"GET /metrics": s.handleMetrics,
 		// Binary File Upload & Download (multipart / raw stream)
+		"POST /rpc/v1/files/upload":            s.handleUploadInputFile,
 		"GET /rpc/v1/files/artifacts/download": s.handleDownloadArtifact,
 		"POST /rpc/v1/files/workspaces/upload": s.handleUploadWorkspaceBundle,
 		"POST /rpc/v1/files/skills/upload-zip": s.handleUploadSkillZip,
@@ -79,13 +80,15 @@ func (s *Server) Handler() http.Handler {
 		"GET /downloads/omp":                     s.handleDownloadOMP,
 		"GET /internal/bridge/stream":            s.handleBridgeStream,
 		"POST /internal/bridge/memory-bodies":    s.handleBridgeMemoryBodies,
-		"GET /internal/bridge/profile":           s.handleInternalBridgeProfile,
 		"/internal/bridge/mcp/{id}":              s.handleBridgeMCPProxy,
 		"/internal/bridge/mcp/{id}/{rest...}":    s.handleBridgeMCPProxy,
 		"POST /internal/bridge/events":           s.handleBridgeEvent,
 		"POST /internal/bridge/events/batch":     s.handleBridgeEventsBatch,
 		"POST /internal/bridge/artifacts":        s.handleBridgeUploadArtifact,
 		"GET /internal/bridge/artifact":          s.handleBridgeDownloadArtifact,
+		"PUT /internal/bridge/session-snapshot":  s.handlePutSessionSnapshot,
+		"GET /internal/bridge/session-snapshot":  s.handleGetSessionSnapshot,
+		"GET /internal/bridge/mount-archive":     s.handleGetMountArchive,
 		"GET /internal/collab/agents":            s.handleCollabListAgents,
 		"POST /internal/collab/call":             s.handleCollabCallAgent,
 		"GET /internal/collab/runs/{id}":         s.handleCollabProbeRun,
@@ -94,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 		"/internal/git-proxy/":                   s.handleGitProxy,
 		"GET /internal/ws-bundles/{sig}/{id}":    s.handleDownloadWorkspaceBundle,
 		"GET /internal/skill-bundles/{sig}/{id}": s.handleDownloadSkillBundle,
+		"POST /hooks/v1/{id}":                    s.handleInboundHook,
 	}
 	for pattern, h := range routes {
 		apiMux.HandleFunc(pattern, h)
@@ -103,7 +107,7 @@ func (s *Server) Handler() http.Handler {
 
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/healthz" || p == "/readyz" || p == "/metrics" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/rpc/") || strings.HasPrefix(p, "/a2a/") || strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/internal/") || strings.HasPrefix(p, "/downloads/") {
+		if p == "/healthz" || p == "/readyz" || p == "/metrics" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/rpc/") || strings.HasPrefix(p, "/a2a/") || strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/hooks/") || strings.HasPrefix(p, "/internal/") || strings.HasPrefix(p, "/downloads/") {
 			isRPC := strings.HasPrefix(p, "/rpc/")
 			if _, pattern := apiMux.Handler(r); pattern == "" {
 				if isRPC {

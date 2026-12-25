@@ -62,7 +62,7 @@ func buildOpenAIResponsesWire(msgs []chatMessage) (instructions string, input []
 		case "system":
 			instructions += runtime.If(instructions != "", "\n\n", "") + m.Content
 		case "user":
-			input = append(input, map[string]any{"type": "message", "role": "user", "content": m.Content})
+			input = append(input, map[string]any{"type": "message", "role": "user", "content": buildResponsesUserContent(m)})
 		case "assistant":
 			if m.Content != "" {
 				input = append(input, map[string]any{
@@ -131,35 +131,52 @@ func formatRespWebSearchResult(item *respOutputItem) (string, int) {
 	return "search completed", 0
 }
 
-func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, sess *persistedSession, rt *turnRuntime, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc) (chatMessage, error) {
-	tools := make([]map[string]any, 0, len(rt.openAITools)+1)
-	for _, t := range rt.openAITools {
+func (c *llmClient) callOpenAIResponsesStream(ctx context.Context, reqID string, msgs []chatMessage, opts *llmTurnOpts, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, includeReasoning bool) (chatMessage, error) {
+	tools := make([]map[string]any, 0, len(opts.openAITools)+1)
+	for _, t := range opts.openAITools {
 		if fn, _ := t["function"].(map[string]any); fn != nil {
 			tools = append(tools, map[string]any{"type": "function", "name": fn["name"], "description": fn["description"], "parameters": fn["parameters"]})
 		}
 	}
-	if rt.webSearch {
+	if opts.webSearch {
 		tools = append(tools, map[string]any{"type": "web_search"})
 	}
-	instructions, input := buildOpenAIResponsesWire(sess.Messages)
-	reqBody := map[string]any{"model": rt.model, "input": input, "stream": true}
+	instructions, input := buildOpenAIResponsesWire(msgs)
+	reqBody := map[string]any{"model": opts.model, "input": input, "stream": true}
+	if tf := buildResponsesTextFormat(opts.responseFormat); tf != nil {
+		reqBody["text"] = tf
+	}
+	if hint := formatResponseFormatPrompt(opts.responseFormat); hint != "" {
+		if instructions != "" {
+			instructions += "\n\n" + hint
+		} else {
+			instructions = hint
+		}
+	}
 	if instructions != "" {
 		reqBody["instructions"] = instructions
 	}
 	if len(tools) > 0 {
 		reqBody["tools"] = tools
 	}
-	if r.cfg.Model.MaxTokens > 0 {
-		reqBody["max_output_tokens"] = r.cfg.Model.MaxTokens
+	if c.modelCfg.MaxTokens > 0 {
+		reqBody["max_output_tokens"] = c.modelCfg.MaxTokens
 	}
-	resp, err := r.doLLMPost(ctx, r.cfg.Model.EffectiveBaseURLForWebSearch(rt.webSearch)+"/responses", reqBody, rt, false)
+	if eff := strings.TrimSpace(c.modelCfg.ReasoningEffort); eff != "" && includeReasoning {
+		reqBody["reasoning"] = map[string]any{"effort": eff}
+	}
+	resp, err := c.doLLMPost(ctx, c.modelCfg.EffectiveBaseURLForWebSearch(opts.webSearch)+"/responses", reqBody, opts, false)
 	if err != nil {
+		if includeReasoning && strings.TrimSpace(c.modelCfg.ReasoningEffort) != "" && isReasoningParamErr(err) {
+			return c.callOpenAIResponsesStream(ctx, reqID, msgs, opts, usage, emit, false)
+		}
 		return chatMessage{}, err
 	}
 	defer resp.Body.Close()
 
 	var fullText, fullThink strings.Builder
-	fl, toolMap := runtime.NewStreamCoalescer(reqID, sess.SessionID, r.Name(), emit), map[int]*blockAcc{}
+	fl, toolMap := runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}
+	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
 	wsStarted, wsFinished := map[string]bool{}, map[string]bool{}
 	wsKey := func(idx int, item *respOutputItem) string {
 		if item != nil && item.ID != "" {
@@ -173,10 +190,11 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 			return
 		}
 		wsStarted[k] = true
+		gate.DemotePending()
 		fl.FlushAll()
 		emit(protocol.BridgeEvent{
 			ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search",
-			ToolInput: formatRespWebSearchInput(item.Action), SessionID: sess.SessionID, Runner: r.Name(),
+			ToolInput: formatRespWebSearchInput(item.Action), SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}
 	emitWSDone := func(idx int, item *respOutputItem) {
@@ -192,7 +210,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 		body, code := formatRespWebSearchResult(item)
 		emit(protocol.BridgeEvent{
 			ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search",
-			Content: body, ExitCode: &code, SessionID: sess.SessionID, Runner: r.Name(),
+			Content: body, ExitCode: &code, SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}
 	handleCompletedItem := func(idx int, item *respOutputItem, isStream bool) {
@@ -203,6 +221,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 		case "web_search_call":
 			emitWSDone(idx, item)
 		case "function_call":
+			gate.MarkToolCall()
 			tc := toolMap[idx]
 			if tc == nil {
 				tc = &blockAcc{id: cmp.Or(item.CallID, item.ID), typ: "function"}
@@ -218,7 +237,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 				tc.b.WriteString(item.Arguments)
 			}
 		case "reasoning":
-			if !isStream {
+			if !isStream || fullThink.Len() == 0 {
 				for _, p := range append(slices.Clone(item.Content), item.Summary...) {
 					if p.Text != "" {
 						fullThink.WriteString(p.Text)
@@ -231,7 +250,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 				for _, p := range item.Content {
 					if p.Text != "" {
 						fullText.WriteString(p.Text)
-						fl.Push(true, []byte(p.Text))
+						gate.PushText([]byte(p.Text), false)
 					}
 				}
 			}
@@ -245,7 +264,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 			return chatMessage{}, fmt.Errorf("decode Responses API response: %w", err)
 		}
 		if res.Usage != nil {
-			res.Usage.Record(usage, cmp.Or(res.Model, rt.model))
+			res.Usage.Record(usage, cmp.Or(res.Model, opts.model))
 		}
 		if res.Status == "failed" && res.Error != nil {
 			return chatMessage{}, fmt.Errorf("AI gateway response failed: %s", res.Error.Message)
@@ -269,12 +288,13 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 					case "web_search_call":
 						emitWSStart(ev.OutputIndex, ev.Item)
 					case "function_call":
+						gate.MarkToolCall()
 						tc := &blockAcc{id: cmp.Or(ev.Item.CallID, ev.Item.ID), typ: "function"}
 						tc.a.WriteString(ev.Item.Name)
 						toolMap[ev.OutputIndex] = tc
 					}
 				}
-			case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
+			case "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.reasoning.delta":
 				if ev.Delta != "" {
 					fullThink.WriteString(ev.Delta)
 					fl.Push(false, []byte(ev.Delta))
@@ -282,7 +302,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 			case "response.output_text.delta":
 				if ev.Delta != "" {
 					fullText.WriteString(ev.Delta)
-					fl.Push(true, []byte(ev.Delta))
+					gate.PushText([]byte(ev.Delta), true)
 				}
 			case "response.function_call_arguments.delta":
 				if tc := toolMap[ev.OutputIndex]; tc != nil && ev.Delta != "" {
@@ -292,7 +312,7 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 				handleCompletedItem(ev.OutputIndex, ev.Item, true)
 			case "response.completed":
 				if ev.Response != nil && ev.Response.Usage != nil {
-					ev.Response.Usage.Record(usage, cmp.Or(ev.Response.Model, rt.model))
+					ev.Response.Usage.Record(usage, cmp.Or(ev.Response.Model, opts.model))
 				}
 			case "response.failed":
 				if ev.Response != nil && ev.Response.Error != nil {
@@ -305,7 +325,10 @@ func (r *Runner) callOpenAIResponsesStream(ctx context.Context, reqID string, se
 			return true
 		})
 	}
-	fl.FlushAll()
+	if len(toolMap) > 0 {
+		gate.MarkToolCall()
+	}
+	gate.FlushFinal()
 	if respErr != nil {
 		return chatMessage{}, respErr
 	}

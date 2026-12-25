@@ -38,57 +38,19 @@ func (s *HubService) CreateDreamJob(ctx context.Context, req domain.DreamMemoryR
 		seen := map[string]bool{}
 		for _, item := range req.Sessions {
 			taskName := strings.TrimSpace(item.TaskName)
-			saID := strings.TrimSpace(item.SmartAgentID)
-			saName := strings.TrimSpace(item.SmartAgentName)
 			rawSID := strings.TrimSpace(item.SessionID)
-			var displaySID, storageSID string
-			if saID != "" {
-				sa, gerr := s.GetSmartAgent(ctx, saID)
-				if gerr != nil {
-					return domain.MemoryDreamJob{}, gerr
-				}
-				if sa.TargetTask == "" {
-					return domain.MemoryDreamJob{}, errUnavail("智能体「%s」尚未绑定运行底座", sa.Name)
-				}
-				taskName, saName = sa.TargetTask, sa.Name
-				callerPrefix := callerSessionPrefix(ctx, sa.ID)
-				if endUserID == "" && domain.IsAdmin(ctx) && strings.HasPrefix(rawSID, "sa_") {
-					norm, nerr := NormalizeSessionID(rawSID)
-					if nerr != nil {
-						return domain.MemoryDreamJob{}, nerr
-					}
-					displaySID, storageSID = norm, norm
-				} else if strings.HasPrefix(rawSID, callerPrefix) {
-					norm, nerr := NormalizeSessionID(rawSID)
-					if nerr != nil {
-						return domain.MemoryDreamJob{}, nerr
-					}
-					displaySID, storageSID = defaultStr(strings.TrimPrefix(norm, callerPrefix), "default"), norm
-				} else {
-					if strings.HasPrefix(rawSID, "sa_") {
-						return domain.MemoryDreamJob{}, errForbid("无权对其他用户或调用方的智能体会话执行 Dreaming")
-					}
-					var merr error
-					displaySID, storageSID, merr = MapSmartAgentSessionID(ctx, sa.ID, rawSID)
-					if merr != nil {
-						return domain.MemoryDreamJob{}, merr
-					}
-				}
-			} else {
-				if taskName == "" {
-					return domain.MemoryDreamJob{}, errInvalid("会话缺少 task_name 或 smart_agent_id")
-				}
-				if err := s.CheckTaskAccess(ctx, ns, taskName); err != nil {
-					return domain.MemoryDreamJob{}, err
-				}
-				if endUserID != "" && strings.HasPrefix(rawSID, "eu_") && !strings.HasPrefix(rawSID, EndUserSessionPrefix(endUserID)) {
-					return domain.MemoryDreamJob{}, errForbid("无权对其他终端用户的会话执行 Dreaming")
-				}
-				var merr error
-				displaySID, storageSID, merr = MapEndUserSessionID(ctx, rawSID)
-				if merr != nil {
-					return domain.MemoryDreamJob{}, merr
-				}
+			if taskName == "" {
+				return domain.MemoryDreamJob{}, errInvalid("会话缺少 task_name")
+			}
+			if err := s.CheckTaskAccess(ctx, ns, taskName); err != nil {
+				return domain.MemoryDreamJob{}, err
+			}
+			if endUserID != "" && strings.HasPrefix(rawSID, "eu_") && !strings.HasPrefix(rawSID, EndUserSessionPrefix(endUserID)) {
+				return domain.MemoryDreamJob{}, errForbid("无权对其他终端用户的会话执行 Dreaming")
+			}
+			displaySID, storageSID, merr := MapEndUserSessionID(ctx, rawSID)
+			if merr != nil {
+				return domain.MemoryDreamJob{}, merr
 			}
 			key := ns + "|" + taskName + "|" + storageSID
 			if seen[key] {
@@ -97,7 +59,7 @@ func (s *HubService) CreateDreamJob(ctx context.Context, req domain.DreamMemoryR
 			seen[key] = true
 			cleanSessions = append(cleanSessions, domain.MemorySourceSession{
 				Atespace: ns, TaskName: taskName, SessionID: displaySID, StorageSessionID: storageSID,
-				EndUserID: endUserID, SmartAgentID: saID, SmartAgentName: saName, Title: strings.TrimSpace(item.Title),
+				EndUserID: endUserID, Title: strings.TrimSpace(item.Title),
 			})
 		}
 		if len(cleanSessions) == 0 {
@@ -117,7 +79,7 @@ func (s *HubService) CreateDreamJob(ctx context.Context, req domain.DreamMemoryR
 		}
 		mcID := strings.TrimSpace(req.ModelConfigID)
 		if mcID != "" {
-			if _, merr := s.resolveModelConfig(ctx, mcID); merr != nil {
+			if _, merr := s.resolveModelConfigForTenant(ctx, ns, mcID); merr != nil {
 				return domain.MemoryDreamJob{}, merr
 			}
 		}
@@ -148,6 +110,9 @@ func (s *HubService) GetDreamJob(ctx context.Context, id string) (*domain.Memory
 	job, err := mustGet(ctx, id, ms.GetDreamJob, "Dreaming 任务不存在")
 	if err != nil {
 		return nil, err
+	}
+	if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(job.TenantID, activeNS) {
+		return nil, errForbid("无权访问其他租户的 Dreaming 任务")
 	}
 	if (!domain.IsAdmin(ctx) || domain.EndUserIDFrom(ctx) != "") && (!strings.EqualFold(job.TenantID, s.activeTenantOf(ctx, "")) || s.RequireTenantAccess(ctx, job.TenantID, "caller") != nil) {
 		return nil, errForbid("无权访问该 Dreaming 任务")
@@ -262,7 +227,7 @@ func (s *HubService) executeDreamJob(ctx context.Context, ms memoryStore, job do
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 
-	mc, err := s.resolveDreamModelConfig(runCtx, job.ModelConfigID)
+	mc, err := s.resolveDreamModelConfig(runCtx, job.TenantID, job.ModelConfigID)
 	if err != nil {
 		fail("加载模型配置失败: " + err.Error())
 		return

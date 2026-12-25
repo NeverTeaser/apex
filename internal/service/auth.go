@@ -296,14 +296,19 @@ func (s *HubService) ListAPIKeys(ctx context.Context, principal domain.AuthPrinc
 		return nil, err
 	}
 	tenantID = pick(principal.AuthType == "api_key" && principal.TenantID != "", principal.TenantID, strings.TrimSpace(tenantID))
-	if all && isFullAdminPrincipal(ctx, principal) {
+	if all && tenantID == "" && isFullAdminPrincipal(ctx, principal) {
 		return s.meta.ListAPIKeys(ctx, "")
-	} else if tenantID != "" {
-		if role, err := s.ResolveTenantRole(ctx, tenantID); err == nil && tenantRoleRank(role) >= 3 {
+	}
+	if tenantID != "" {
+		role, err := s.ResolveTenantRole(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if tenantRoleRank(role) >= 3 {
 			return s.meta.ListTenantAPIKeys(ctx, tenantID)
 		}
 		mine, err := s.meta.ListAPIKeys(ctx, principal.User.ID)
-		return slices.DeleteFunc(mine, func(k domain.APIKey) bool { return k.TenantID != "" && !strings.EqualFold(k.TenantID, tenantID) }), err
+		return slices.DeleteFunc(mine, func(k domain.APIKey) bool { return !strings.EqualFold(k.TenantID, tenantID) }), err
 	}
 	return s.meta.ListAPIKeys(ctx, principal.User.ID)
 }

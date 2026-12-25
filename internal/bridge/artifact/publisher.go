@@ -48,7 +48,8 @@ func NewPublisher(platformURL, bridgeToken, atespace, taskName, workspaceDir str
 	p := &Publisher{
 		platformURL: strings.TrimRight(platformURL, "/"), bridgeToken: bridgeToken, atespace: atespace, taskName: taskName,
 		workspaceDir: base, resolvedBase: cmp.Or(rb, base), outputsDir: outDir, stateFile: filepath.Join(axDir, "artifacts-state.json"),
-		uploadedHash: map[string]string{}, syncedStat: map[string]statRec{}, inFlight: map[string]chan struct{}{}, httpClient: &http.Client{Timeout: 60 * time.Second},
+		uploadedHash: map[string]string{}, syncedStat: map[string]statRec{}, inFlight: map[string]chan struct{}{},
+		httpClient: &http.Client{Timeout: 60 * time.Second, Transport: runtime.NewBridgeHTTPTransport()},
 	}
 	if b, err := os.ReadFile(p.stateFile); err == nil {
 		_ = json.Unmarshal(b, &p.uploadedHash)
@@ -68,6 +69,12 @@ func (p *Publisher) resolvePath(fp string) (string, error) {
 	return clean, nil
 }
 func (p *Publisher) PublishFile(ctx context.Context, reqID, filePath, customName string) (*protocol.ArtifactInfo, error) {
+	return p.publishFileInternal(ctx, reqID, "", filePath, customName, true)
+}
+func (p *Publisher) PublishFileForTask(ctx context.Context, reqID, overrideTask, filePath, customName string) (*protocol.ArtifactInfo, error) {
+	return p.publishFileInternal(ctx, reqID, overrideTask, filePath, customName, false)
+}
+func (p *Publisher) publishFileInternal(ctx context.Context, reqID, overrideTask, filePath, customName string, emitEvent bool) (*protocol.ArtifactInfo, error) {
 	clean, err := p.resolvePath(filePath)
 	if err != nil {
 		return nil, err
@@ -80,12 +87,15 @@ func (p *Publisher) PublishFile(ctx context.Context, reqID, filePath, customName
 	if err != nil {
 		return nil, err
 	}
-	return p.publishBytes(ctx, reqID, clean, customName, data, fmt.Sprintf("%x", sha256.Sum256(data)), info, true)
+	return p.publishBytes(ctx, reqID, overrideTask, clean, customName, data, fmt.Sprintf("%x", sha256.Sum256(data)), info, true, emitEvent)
 }
-func (p *Publisher) publishBytes(ctx context.Context, reqID, clean, customName string, data []byte, hashHex string, info os.FileInfo, saveNow bool) (*protocol.ArtifactInfo, error) {
+func (p *Publisher) publishBytes(ctx context.Context, reqID, overrideTask, clean, customName string, data []byte, hashHex string, info os.FileInfo, saveNow, emitEvent bool) (*protocol.ArtifactInfo, error) {
 	rel, rerr := filepath.Rel(p.outputsDir, clean)
 	fn := strings.TrimLeft(filepath.ToSlash(filepath.Clean("/"+cmp.Or(strings.TrimSpace(customName), runtime.If(rerr == nil && !strings.HasPrefix(rel, ".."), rel, filepath.Base(clean))))), "/")
-	q := url.Values{"atespace": {p.atespace}, "task": {p.taskName}, "req_id": {reqID}, "filename": {fn}, "sha256": {hashHex}}
+	q := url.Values{"atespace": {p.atespace}, "task": {cmp.Or(strings.TrimSpace(overrideTask), p.taskName)}, "req_id": {reqID}, "filename": {fn}, "sha256": {hashHex}}
+	if !emitEvent {
+		q.Set("emit", "0")
+	}
 	hdr := map[string]string{"Content-Type": cmp.Or(extCT[strings.ToLower(filepath.Ext(fn))], http.DetectContentType(data)), "X-Bridge-Token": p.bridgeToken}
 	resp, err := runtime.PostWithRetry(ctx, p.httpClient, p.platformURL+"/internal/bridge/artifacts?"+q.Encode(), hdr, data, 8, 0, 500*time.Millisecond, 2*time.Second)
 	if err != nil {
@@ -124,6 +134,14 @@ func shouldSkipOutputFile(name string) bool {
 }
 
 func (p *Publisher) SyncOutputs(ctx context.Context, reqID string) {
+	_ = p.syncOutputsInternal(ctx, reqID, "", true)
+}
+
+func (p *Publisher) SyncOutputsForTask(ctx context.Context, reqID, overrideTask string) (uploaded []protocol.ArtifactInfo) {
+	return p.syncOutputsInternal(ctx, reqID, overrideTask, false)
+}
+
+func (p *Publisher) syncOutputsInternal(ctx context.Context, reqID, overrideTask string, emitEvent bool) (uploaded []protocol.ArtifactInfo) {
 	dirty := false
 	_ = filepath.WalkDir(p.outputsDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -186,8 +204,11 @@ func (p *Publisher) SyncOutputs(ctx context.Context, reqID string) {
 			}
 			p.mu.Unlock()
 			if !same {
-				_, uerr := p.publishBytes(ctx, reqID, path, "", data, h, info, false)
-				dirty = dirty || uerr == nil
+				art, uerr := p.publishBytes(ctx, reqID, overrideTask, path, "", data, h, info, false, emitEvent)
+				if uerr == nil && art != nil {
+					dirty = true
+					uploaded = append(uploaded, *art)
+				}
 			}
 		}
 		return nil
@@ -197,6 +218,7 @@ func (p *Publisher) SyncOutputs(ctx context.Context, reqID string) {
 		p.saveStateLocked()
 		p.mu.Unlock()
 	}
+	return uploaded
 }
 func (p *Publisher) DownloadInputs(ctx context.Context, keys []string) []string {
 	if len(keys) == 0 {

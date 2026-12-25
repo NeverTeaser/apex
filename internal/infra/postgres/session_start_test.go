@@ -44,7 +44,7 @@ func TestSessionWakeThroughBridge(t *testing.T) {
 	h.noErr(svc.EnsureBridgeOnline(ctx, "tenant", "worker", "session", true, nil))
 	defer bridge.Body.Close()
 	for {
-		rows, err := svc.ListGlobalSessions(ctx, "tenant", "worker", "", "session", "", 10, 0)
+		rows, err := svc.ListGlobalSessions(ctx, "tenant", "worker", "session", "", 10, 0)
 		h.chk(err == nil && len(rows) == 1 && rows[0].LatestWake != nil, "session wake: %+v %v", rows, err)
 		if wake := rows[0].LatestWake; !wake.Pending {
 			h.chk(wake.Failure == "" && wake.DurationMs >= 20 && rows[0].LatestStart != nil && rows[0].LatestStart.DurationMs == wake.DurationMs, "wrong wake: %+v", wake)

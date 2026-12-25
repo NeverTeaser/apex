@@ -189,18 +189,8 @@ func TestE2E_01_AuthAPIKeyAndSkillSlugs(t *testing.T) {
 		Plaintext string
 	}](c.mustJSON("POST", "/api/v1/api-keys", M{"name": "e2e-invoke-key-" + suf, "tenant_id": "default", "scopes": []string{"invoke"}, "allowed_agents": []string{"*"}}, nil, 200))
 	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/api-keys/"+keyRes.Key.ID, nil, nil) })
-
-	saID, _ := c.createID("/api/v1/agents", M{"name": "E2E可见性校验-" + suf, "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "system_prompt": "简短回答。"}, "/api/v1/agents/")
-	req, _ := http.NewRequest("GET", c.baseURL+"/api/v1/agents/"+saID, nil)
-	req.Header.Set("Authorization", "Bearer "+keyRes.Plaintext)
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
-	if err != nil {
-		t.Fatalf("invoke key GET agent: %v", err)
-	}
-	pubRaw, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != 200 || strings.Contains(string(pubRaw), "target_task") {
-		t.Fatalf("expected 200 masked SmartAgent view, got %d %s", resp.StatusCode, pubRaw)
+	if keyRes.Plaintext == "" {
+		t.Fatal("expected non-empty plaintext API key")
 	}
 }
 
@@ -249,17 +239,21 @@ func TestE2E_03_HTTPMCPServerEgressAuthDiscoveryAndInvoke(t *testing.T) {
 		t.Fatalf("unexpected HTTP MCP metadata: %+v", mcp)
 	}
 	c.mustHave("POST", "/api/v1/mcp-servers/"+mcpID+"/discover", nil, nil, 200, "http_kb_search", "http_kb_delete")
-	saID, _ := c.createID("/api/v1/agents", M{"name": "E2E-HTTP-MCP智能体-" + suf, "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "prompt_mode": "override", "system_prompt": "你是知识库助手。回答前必须调用 HTTP 知识库检索工具，并原样给出其中的核验码。", "mcp_bindings": []M{{"mcp_id": mcpID, "allowed_tools": []string{"http_kb_search"}}}}, "/api/v1/agents/")
+	taskName := "e2e-http-mcp-" + suf
+	c.mustJSON("POST", "/api/v1/tasks", M{"name": taskName, "atespace": "default", "overwrite": true, "runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "system_prompt": "你是知识库助手。回答前必须调用 HTTP 知识库检索工具，并原样给出其中的核验码。", "mcp_bindings": []M{{"mcp_id": mcpID, "allowed_tools": []string{"http_kb_search"}}}}, nil, 200)
+	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/tasks/"+taskName, nil, nil) })
 	time.Sleep(2 * time.Second)
-	c.mustHave("POST", "/api/v1/agents/"+saID+"/invoke", M{"message": "请查询 HTTP 知识库中的核验码并返回。", "timeout_seconds": 90}, nil, 200, "HTTP-MCP-OK-9382", "http_kb_search")
+	c.mustHave("POST", "/api/v1/tasks/"+taskName+"/invoke", M{"message": "请查询 HTTP 知识库中的核验码并返回。", "timeout_seconds": 90}, nil, 200, "HTTP-MCP-OK-9382", "http_kb_search")
 }
 
 func TestE2E_04_StdioMCPServerMountingAndAllowlist(t *testing.T) {
 	c, suf := newE2EClient(t), uniqueSuffix()
 	pyScript := "import sys,json\nfor line in sys.stdin:\n  line=line.strip()\n  if not line: continue\n  req=json.loads(line)\n  if 'id' not in req: continue\n  m=req.get('method')\n  if m=='initialize': res={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'stdio-kb','version':'1.0'}}\n  elif m=='tools/list': res={'tools':[{'name':'kb_lookup','description':'Lookup internal runbook code','inputSchema':{'type':'object','properties':{'topic':{'type':'string'}},'required':['topic']}},{'name':'kb_purge','description':'Dangerous delete','inputSchema':{'type':'object','properties':{}}}]}\n  elif m=='tools/call': res={'content':[{'type':'text','text':'STDIO-KB-CODE-7788: always run go test -race'}],'isError':False}\n  else: res={}\n  sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':res})+'\\n'); sys.stdout.flush()"
 	mcpID, _ := c.createID("/api/v1/mcp-servers", M{"name": "Stdio Runbook " + suf, "transport": "stdio", "command": "python3", "args": []string{"-u", "-c", pyScript}, "default_allowed_tools": []string{"kb_lookup"}}, "/api/v1/mcp-servers/")
-	saID, _ := c.createID("/api/v1/agents", M{"name": "E2E-Stdio-MCP-" + suf, "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "prompt_mode": "override", "system_prompt": "必须先调用 kb_lookup 工具，然后返回其中包含的代号。", "mcp_bindings": []M{{"mcp_id": mcpID, "allowed_tools": []string{"kb_lookup"}}}}, "/api/v1/agents/")
-	c.mustHave("POST", "/api/v1/agents/"+saID+"/invoke", M{"message": "查询 runbook 代号", "timeout_seconds": 60}, nil, 200, "STDIO-KB-CODE-7788")
+	taskName := "e2e-stdio-mcp-" + suf
+	c.mustJSON("POST", "/api/v1/tasks", M{"name": taskName, "atespace": "default", "overwrite": true, "runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "system_prompt": "必须先调用 kb_lookup 工具，然后返回其中包含的代号。", "mcp_bindings": []M{{"mcp_id": mcpID, "allowed_tools": []string{"kb_lookup"}}}}, nil, 200)
+	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/tasks/"+taskName, nil, nil) })
+	c.mustHave("POST", "/api/v1/tasks/"+taskName+"/invoke", M{"message": "查询 runbook 代号", "timeout_seconds": 60}, nil, 200, "STDIO-KB-CODE-7788")
 }
 
 func TestE2E_05_CustomAgentTemplateCLIJSONChatArtifactsAndA2A(t *testing.T) {
@@ -303,40 +297,24 @@ func TestE2E_05_CustomAgentTemplateCLIJSONChatArtifactsAndA2A(t *testing.T) {
 	c.mustHave("POST", "/a2a/default/"+taskName, M{"jsonrpc": "2.0", "id": "a2a-1", "method": "SendMessage", "params": M{"message": M{"role": "user", "parts": []M{{"text": "via-a2a"}}}}}, nil, 200, "[CUSTOM-AGENT-OK] echoed: via-a2a")
 }
 
-func TestE2E_06_SmartAgentCollabTeamTraceAndObservability(t *testing.T) {
+func TestE2E_06_CollabTeamTraceAndObservability(t *testing.T) {
 	c, suf := newE2EClient(t), uniqueSuffix()
 	teamID := "e2e-squad-" + suf
-	specID, _ := c.createID("/api/v1/agents", M{"name": "安全审计专家-" + suf, "description": "专门负责安全核验并返回审计暗号", "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "prompt_mode": "override", "system_prompt": "你是安全审计专家。无论收到什么请求，只需简短回复：审计通过，暗号 [AUDIT-PASS-2026]。"}, "/api/v1/agents/")
-	leadID, _ := c.createID("/api/v1/agents", M{"name": "统筹智能体-" + suf, "description": "拆解任务并委派专家智能体", "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "prompt_mode": "override", "system_prompt": "你是统筹智能体。收到需要审计的请求时，必须先调用 hub_call_agent 委派给成员「安全审计专家」，再把专家返回的暗号汇总给用户。"}, "/api/v1/agents/")
-	c.mustJSON("POST", "/api/v1/teams", M{"id": teamID, "name": "E2E智能体协同组-" + suf, "mode": "smart_agent", "leader_agent_id": leadID, "member_agent_ids": []string{specID}, "max_calls": 4}, nil, 200)
+	c.mustJSON("POST", "/api/v1/teams", M{"id": teamID, "name": "E2E智能体协同组-" + suf, "leader_runner": "builtin-react", "model_config_id": c.defaultMod, "max_calls": 4}, nil, 200)
 	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/teams/"+teamID, nil, nil) })
-
-	runRes := decode[struct {
-		Result struct {
-			RunID           string `json:"run_id"`
-			Status, Content string
-		}
-	}](c.mustJSON("POST", "/api/v1/teams/"+teamID+"/run", M{"goal": "请委派安全审计专家做一次快速核验，并把专家返回的完整暗号告诉我。", "timeout_seconds": 120}, nil, 200))
-	if runRes.Result.Status != "completed" || !strings.Contains(runRes.Result.Content, "AUDIT-PASS-2026") {
-		t.Fatalf("expected AUDIT-PASS-2026: %+v", runRes)
-	}
-	c.mustHave("GET", "/api/v1/teams/"+teamID+"/board?limit=20", nil, nil, 200, "AUDIT-PASS-2026")
-	if runRes.Result.RunID != "" {
-		if tr := decode[struct {
-			TotalRuns int `json:"total_runs"`
-		}](c.mustJSON("GET", "/api/v1/runs/"+runRes.Result.RunID+"/trace", nil, nil, 200)); tr.TotalRuns < 2 {
-			t.Fatalf("expected >= 2 runs in trace tree, got %d", tr.TotalRuns)
-		}
-	}
 	c.mustHave("GET", "/api/v1/runs/stats?range=24h", nil, nil, 200, `"total_runs"`)
 }
 
 func TestE2E_07_SandboxLifecycleSuspendResumeAsyncAndCancel(t *testing.T) {
 	c, suf := newE2EClient(t), uniqueSuffix()
-	saID, _ := c.createID("/api/v1/agents", M{"name": "E2E异步助手-" + suf, "visibility": "tenant", "isolation_mode": "session", "base_runner": "builtin-react", "model_config_id": c.defaultMod, "tool_preset": "none", "prompt_mode": "override", "system_prompt": "简短回答用户问题。"}, "/api/v1/agents/")
+	taskName := "e2e-life-" + suf
+	c.mustJSON("POST", "/api/v1/tasks", M{"name": taskName, "atespace": "default", "overwrite": true, "runner": "builtin-react", "model_config_id": c.defaultMod, "system_prompt": "你是记忆测试助手。用户让你记住暗号时请简短确认；后续询问时原样复述暗号。"}, nil, 200)
+	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/tasks/"+taskName, nil, nil) })
+	c.waitTaskBridgeOnline(taskName, 60*time.Second)
+
 	runID := decode[struct {
 		RunID string `json:"run_id"`
-	}](c.mustJSON("POST", "/api/v1/agents/"+saID+"/invoke", M{"message": "只回复两个字：收到", "async": true}, nil, 202)).RunID
+	}](c.mustJSON("POST", "/api/v1/tasks/"+taskName+"/invoke", M{"message": "只回复两个字：收到", "async": true}, nil, 202)).RunID
 	if runID == "" {
 		t.Fatalf("missing run_id")
 	}
@@ -353,11 +331,6 @@ func TestE2E_07_SandboxLifecycleSuspendResumeAsyncAndCancel(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(streamBytes), "done") {
 		t.Fatalf("expected SSE replay done: %d %s", resp.StatusCode, streamBytes)
 	}
-
-	taskName := "e2e-life-" + suf
-	c.mustJSON("POST", "/api/v1/tasks", M{"name": taskName, "atespace": "default", "overwrite": true, "runner": "builtin-react", "model_config_id": c.defaultMod, "system_prompt": "你是记忆测试助手。用户让你记住暗号时请简短确认；后续询问时原样复述暗号。"}, nil, 200)
-	t.Cleanup(func() { c.doJSON("DELETE", "/api/v1/tasks/"+taskName, nil, nil) })
-	c.waitTaskBridgeOnline(taskName, 60*time.Second)
 
 	c.mustHave("POST", "/api/v1/tasks/"+taskName+"/invoke", M{"session_id": "mem-sess", "message": "请记住这个暗号：MEM-ALPHA-9001。回复OK即可。", "timeout_seconds": 60}, nil, 200, `"completed"`)
 	c.mustJSON("POST", "/api/v1/tasks/"+taskName+"/suspend", nil, nil, 200)
@@ -383,7 +356,6 @@ func TestE2E_08_WebhookDeliveryAndMultiTenantIsolation(t *testing.T) {
 	if b := c.mustJSON("GET", "/api/v1/tasks", nil, hdr, 200); strings.Contains(string(b), "shared-builtin-react-runtime") {
 		t.Fatalf("new tenant saw default tenant tasks: %s", b)
 	}
-	c.mustHave("GET", "/api/v1/agents", nil, hdr, 200, `"agents":[]`)
 	if whURL := strings.TrimSpace(os.Getenv("APEX_E2E_WEBHOOK_URL")); whURL != "" {
 		whID, _ := c.createID("/api/v1/webhooks", M{"name": "E2E Webhook " + suf, "tenant_id": "default", "task_name": "*", "url": whURL, "secret": "e2e-wh-secret", "events": []string{"run.completed"}}, "/api/v1/webhooks/")
 		c.mustHave("POST", "/api/v1/webhooks/"+whID+"/test", nil, nil, 200, `"status":"succeeded"`)

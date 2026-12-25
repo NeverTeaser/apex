@@ -9,6 +9,7 @@ import (
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/testutil"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -68,7 +69,9 @@ func TestCollabAllowedAgentsDiscoveryAndCallEnforcement(t *testing.T) {
 	defer c1()
 	_, c2 := hub.RegisterBridge("default", "worker-forbidden", "pi")
 	defer c2()
-	svc := NewHubService(config.Config{DefaultAtespace: "default"}, axFake, nil, nil, hub, nil, "")
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, axFake, nil, nil, hub, nil, "").
+		WithMetadataStore(testutil.NewMemMeta()).
+		WithHarnessEngine(harness.NewEngine(16, nil))
 
 	found := map[string]bool{}
 	for _, c := range svc.ListCollabAgents(context.Background(), "default", "", "leader-1", "") {
@@ -85,32 +88,23 @@ func TestCollabAllowedAgentsDiscoveryAndCallEnforcement(t *testing.T) {
 	}
 
 	autoResume := false
-	axFake.existingWS = map[string]any{"metadata": map[string]any{"name": "platform-go-ws-500m-1gi"}}
-	if _, err := svc.CreateTask(context.Background(), domain.CreateTaskRequest{
+	leaderResp, err := svc.CreateTask(context.Background(), domain.CreateTaskRequest{
 		Name: "leader-new", Runner: "builtin-react", GatewayName: "platform-ai-gw", CPULimit: "500m", MemoryLimit: "1Gi",
 		EnableCollab: true, CollabAllowedAgents: []string{"worker-ok", "leader-new", "worker-ok", "worker-suspended"}, AutoResume: &autoResume,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	gotAllow := ""
-	for _, raw := range axFake.lastTask["spec"].(map[string]any)["env"].([]any) {
-		if m := raw.(map[string]any); m["name"] == "AX_COLLAB_ALLOWED_AGENTS" {
-			gotAllow = m["value"].(string)
-		}
-	}
+	gotAllow := taskEnvValue(leaderResp, "AX_COLLAB_ALLOWED_AGENTS")
 	if gotAllow != "worker-ok,worker-suspended" || strings.Contains(gotAllow, "leader-new") {
 		t.Fatalf("unexpected AX_COLLAB_ALLOWED_AGENTS=%q", gotAllow)
 	}
-	if _, err := svc.CreateTask(context.Background(), domain.CreateTaskRequest{Name: "readonly-agent", Runner: "builtin-react", GatewayName: "platform-ai-gw", CPULimit: "500m", MemoryLimit: "1Gi", ToolPreset: "readonly", AutoResume: &autoResume}); err != nil {
+	roResp, err := svc.CreateTask(context.Background(), domain.CreateTaskRequest{Name: "readonly-agent", Runner: "builtin-react", GatewayName: "platform-ai-gw", CPULimit: "500m", MemoryLimit: "1Gi", ToolPreset: "readonly", AutoResume: &autoResume})
+	if err != nil {
 		t.Fatal(err)
 	}
-	roEnv := map[string]string{}
-	for _, raw := range axFake.lastTask["spec"].(map[string]any)["env"].([]any) {
-		m := raw.(map[string]any)
-		roEnv[m["name"].(string)] = m["value"].(string)
-	}
-	if roEnv["AX_TOOL_PRESET"] != "readonly" || roEnv["AX_TOOL_MODE"] != "allowlist" || roEnv["AX_ENABLED_TOOLS"] != "read,grep,glob" {
-		t.Fatalf("unexpected tool env vars: %+v", roEnv)
+	if taskEnvValue(roResp, "AX_TOOL_MODE") != "allowlist" || taskEnvValue(roResp, "AX_ENABLED_TOOLS") != "read,grep,glob" {
+		t.Fatalf("unexpected tool env vars: mode=%q tools=%q", taskEnvValue(roResp, "AX_TOOL_MODE"), taskEnvValue(roResp, "AX_ENABLED_TOOLS"))
 	}
 }
 
@@ -177,11 +171,8 @@ func TestCallSubAgentAutoPromoteAndTeamDiscoveryScoping(t *testing.T) {
 	_, u2 := hub.RegisterBridge("default", "sub-t1-worker1", "omp")
 	defer u2()
 	meta := testutil.NewMemMeta()
-	if _, err := meta.UpsertSmartAgent(context.Background(), domain.SmartAgent{ID: "agt-marketing", Name: "营销助手", Atespace: "default", TargetTask: "unrelated-task"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := meta.UpsertTeam(context.Background(), domain.AgentTeam{
-		ID: "t1", Name: "Team 1", Mode: "instance", Atespace: "default", GatewayName: "platform-ai-gw",
+		ID: "t1", Name: "Team 1", Atespace: "default", GatewayName: "platform-ai-gw",
 		LeaderRunner: "builtin-react", LeaderTask: "team-t1-leader",
 		AllowedTemplates: []string{"omp"}, MaxSubagents: 4, MaxCalls: 1,
 	}); err != nil {
@@ -189,13 +180,13 @@ func TestCallSubAgentAutoPromoteAndTeamDiscoveryScoping(t *testing.T) {
 	}
 	svc := NewHubService(config.Config{DefaultAtespace: "default", DefaultGatewayName: "platform-ai-gw"}, axFake, nil, nil, hub, nil, "").WithMetadataStore(meta)
 
-	// 1. Instance team discovery excludes unrelated online tasks, unrelated SmartAgents (when AllowedTemplates is set), and disallowed templates.
+	// 1. Instance team discovery excludes unrelated online tasks and disallowed templates.
 	cards := svc.ListCollabAgents(context.Background(), "default", "t1", "team-t1-leader", "")
 	found := map[string]bool{}
 	for _, c := range cards {
 		found[c.Kind+":"+c.ID] = true
 	}
-	if !found["template:omp"] || !found["online_task:sub-t1-worker1"] || found["online_task:unrelated-task"] || found["template:pi"] || found["smart_agent:agt-marketing"] {
+	if !found["template:omp"] || !found["online_task:sub-t1-worker1"] || found["online_task:unrelated-task"] || found["template:pi"] {
 		t.Fatalf("unexpected scoped team discovery: %+v", found)
 	}
 
@@ -268,7 +259,7 @@ func TestEnsureBridgeOnlineFailsFastOnResourceExhaustedAndFindLeaderTeam(t *test
 	}
 	meta := testutil.NewMemMeta()
 	svc := NewHubService(config.Config{DefaultAtespace: "default"}, axFake, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(meta)
-	_ = meta.UpsertTeam(context.Background(), domain.AgentTeam{ID: "t1", Atespace: "default", Name: "Team 1", Mode: "instance", LeaderTask: "team-t1-leader"})
+	_ = meta.UpsertTeam(context.Background(), domain.AgentTeam{ID: "t1", Atespace: "default", Name: "Team 1", LeaderTask: "team-t1-leader"})
 
 	start := time.Now()
 	err := svc.EnsureBridgeOnline(context.Background(), "default", "sub-t1-omp", "default", true, nil)
@@ -292,7 +283,7 @@ func TestTeamBoardSessionIsolationAndSummary(t *testing.T) {
 	meta := testutil.NewMemMeta()
 	svc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(meta)
 	ctx := context.Background()
-	_ = meta.UpsertTeam(ctx, domain.AgentTeam{ID: "t-sess", Atespace: "default", Name: "Session Team", Mode: "instance", LeaderTask: "team-t-sess-leader"})
+	_ = meta.UpsertTeam(ctx, domain.AgentTeam{ID: "t-sess", Atespace: "default", Name: "Session Team", LeaderTask: "team-t-sess-leader"})
 
 	// System ready note should not create a fake session entry
 	_, _ = svc.PostTeamBoard(ctx, "t-sess", domain.TeamBoardMessage{Kind: "note", From: "system", To: "all", Content: "ready"})
@@ -347,7 +338,7 @@ func TestUpdateTeamPersistsEditableFields(t *testing.T) {
 	ctx := context.Background()
 	_ = meta.UpsertTeam(ctx, domain.AgentTeam{
 		ID: "t-edit", Atespace: "default", Name: "Old Name", Description: "old",
-		Mode: "instance", LeaderTask: "team-t-edit-leader", LeaderRunner: "builtin-react",
+		LeaderTask: "team-t-edit-leader", LeaderRunner: "builtin-react",
 		GatewayName: "gw-old", MaxSubagents: 4, MaxCalls: 8,
 	})
 
@@ -393,7 +384,7 @@ func TestAsyncCollabWatchdogTimesOutCancelsSandboxAndRefundsZeroEventBudget(t *t
 	meta := testutil.NewMemMeta()
 	ctx := context.Background()
 	_ = meta.UpsertTeam(ctx, domain.AgentTeam{
-		ID: "t-wd", Atespace: "default", Name: "Watchdog Team", Mode: "instance",
+		ID: "t-wd", Atespace: "default", Name: "Watchdog Team",
 		LeaderTask: "team-t-wd-leader", MaxSubagents: 4, MaxCalls: 1,
 	})
 	svc := NewHubService(config.Config{DefaultAtespace: "default"}, axFake, nil, nil, hub, nil, "").WithMetadataStore(meta)

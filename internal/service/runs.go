@@ -8,15 +8,17 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/service/turn"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
 type (
 	StartRunOptions struct {
-		RunID, TraceID, ParentRunID, Atespace, TaskName, SmartAgentID, SmartAgentName string
-		TeamID, SessionID, Prompt, Source, CallerType, CallerID, CallerName           string
-		EndUserID, Model, ModelConfigID, CallbackURL, CallbackSecret                  string
-		CallbackHeaders                                                               map[string]string
+		RunID, TraceID, ParentRunID, Atespace, TaskName                     string
+		TeamID, SessionID, Prompt, Source, CallerType, CallerID, CallerName string
+		EndUserID, Model, ModelConfigID, CallbackURL, CallbackSecret        string
+		CallbackHeaders                                                     map[string]string
+		UserAttachments                                                     []protocol.ArtifactInfo
 	}
 	batchRunEventStore interface {
 		AppendRunEventsBatch(ctx context.Context, runID string, events []protocol.BridgeEvent) ([]int, error)
@@ -46,6 +48,9 @@ type (
 
 func (s *HubService) StartRunWithOptions(ctx context.Context, opts StartRunOptions) string {
 	traceID := defaultStr(opts.TraceID, defaultStr(domain.TraceIDFrom(ctx), opts.RunID))
+	if opts.RunID != "" && len(opts.UserAttachments) > 0 && s.runUserArtifacts != nil {
+		s.runUserArtifacts.Set(opts.RunID, opts.UserAttachments, 30*time.Minute)
+	}
 	if s.meta == nil || opts.RunID == "" {
 		return traceID
 	}
@@ -57,14 +62,20 @@ func (s *HubService) StartRunWithOptions(ctx context.Context, opts StartRunOptio
 		callerType, callerID, callerName = domain.CallerIdentityFrom(ctx)
 	}
 	model, modelConfigID := strings.TrimSpace(opts.Model), strings.TrimSpace(opts.ModelConfigID)
+	_, runner, _ := s.hub.IsOnline(ns, opts.TaskName)
+	if s.harness != nil {
+		if ha, err := s.getHarnessAgent(ctx, ns, opts.TaskName); err == nil && ha != nil {
+			runner = defaultStr(runner, "builtin-react")
+			model, modelConfigID = defaultStr(model, ha.Model), defaultStr(modelConfigID, ha.ModelConfigID)
+		}
+	}
 	if (model == "" || modelConfigID == "") && s.ax != nil {
 		m, mcid := s.resolveTaskModelInfo(ctx, ns, opts.TaskName)
 		model, modelConfigID = defaultStr(model, m), defaultStr(modelConfigID, mcid)
 	}
-	_, runner, _ := s.hub.IsOnline(ns, opts.TaskName)
 	s.warnErr("create agent_run record failed", s.meta.CreateRun(ctx, domain.AgentRun{
 		ID: opts.RunID, TraceID: traceID, ParentRunID: strings.TrimSpace(opts.ParentRunID), Atespace: ns, TaskName: opts.TaskName,
-		SmartAgentID: strings.TrimSpace(opts.SmartAgentID), SmartAgentName: strings.TrimSpace(opts.SmartAgentName), TeamID: strings.TrimSpace(opts.TeamID),
+		TeamID:    strings.TrimSpace(opts.TeamID),
 		SessionID: sid, Source: defaultStr(opts.Source, pick(strings.TrimSpace(opts.TeamID) != "", domain.RunSourceTeam, domain.RunSourceUIChat)),
 		CallerType: callerType, CallerID: callerID, CallerName: callerName, EndUserID: defaultStr(opts.EndUserID, domain.EndUserIDFrom(ctx)),
 		Runner: runner, Model: model, ModelConfigID: modelConfigID, Prompt: opts.Prompt, Status: "running",
@@ -84,6 +95,15 @@ func (s *HubService) failOrphanedRun(ctx context.Context, runID, errMsg string) 
 	})
 	s.hub.MarkRunTerminal(runID, "failed")
 }
+func taskEnvValue(task map[string]any, key string) string {
+	env, _ := mapObj(task, "spec")["env"].([]any)
+	for _, item := range env {
+		if m := asMap(item); strVal(m["name"]) == key {
+			return strings.TrimSpace(strVal(m["value"]))
+		}
+	}
+	return ""
+}
 func (s *HubService) resolveTaskModelInfo(ctx context.Context, ns, taskName string) (m, mcid string) {
 	if s.ax == nil || strings.TrimSpace(taskName) == "" {
 		return "", ""
@@ -95,8 +115,24 @@ func (s *HubService) resolveTaskModelInfo(ctx context.Context, ns, taskName stri
 	})
 	return m, mcid
 }
+func isInternalToolExecEvent(ev protocol.BridgeEvent) bool {
+	return ev.Type == protocol.EventToolExecDone || (ev.Type == protocol.EventToolOutput && ev.ExecID != "")
+}
 func (s *HubService) emitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time) {
+	isInternal := isInternalToolExecEvent(ev)
+	if !isInternal {
+		phase, sum := turn.SummarizeEvent(ev)
+		if ev.Phase == "" {
+			ev.Phase = phase
+		}
+		if ev.Summary == "" && ev.Type != protocol.EventDelta && ev.Type != protocol.EventThinking && ev.Type != protocol.EventToolOutput {
+			ev.Summary = sum
+		}
+	}
 	s.hub.EmitRunEvent(ev, seq, ts)
+	if !isInternal {
+		s.syncRunProgress(ev)
+	}
 }
 func attachEventSeq(ev *protocol.BridgeEvent, seq int) {
 	meta := maps.Clone(ev.Meta)
@@ -108,6 +144,10 @@ func attachEventSeq(ev *protocol.BridgeEvent, seq int) {
 }
 func (s *HubService) RecordBridgeEvent(ctx context.Context, ev protocol.BridgeEvent) {
 	now, seq := time.Now().UTC(), 0
+	if isInternalToolExecEvent(ev) {
+		s.emitRunEvent(ev, 0, now)
+		return
+	}
 	if s.meta != nil && ev.ReqID != "" {
 		if gotSeq, err := s.meta.AppendRunEvent(ctx, ev.ReqID, ev); err == nil {
 			seq = gotSeq
@@ -135,13 +175,13 @@ func (s *HubService) RecordBridgeEventsBatch(ctx context.Context, events []proto
 	now := time.Now().UTC()
 	for i := 0; i < len(events); {
 		reqID := events[i].ReqID
-		if reqID == "" {
+		if reqID == "" || isInternalToolExecEvent(events[i]) {
 			s.RecordBridgeEvent(ctx, events[i])
 			i++
 			continue
 		}
 		j := i + 1
-		for j < len(events) && events[j].ReqID == reqID {
+		for j < len(events) && events[j].ReqID == reqID && !isInternalToolExecEvent(events[j]) {
 			j++
 		}
 		group := events[i:j]
@@ -181,6 +221,15 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 	}
 	steps, arts := nonNil(turn.Steps), nonNil(turn.Artifacts)
 	updated, err := wrapUp(s.meta.FinishRun(ctx, run.ID, sp.status, turn.Runner, sid, turn.Content, steps, arts, sp.errMsg))
+	if err != nil {
+		s.warnErr("finish run failed, retrying degraded finish", err, "run_id", run.ID, "status", sp.status)
+		cleanContent := strings.ToValidUTF8(strings.ReplaceAll(turn.Content, "\x00", ""), "\uFFFD")
+		cleanErr := strings.ToValidUTF8(strings.ReplaceAll(sp.errMsg, "\x00", ""), "\uFFFD")
+		updated, err = wrapUp(s.meta.FinishRun(ctx, run.ID, sp.status, turn.Runner, sid, cleanContent, []domain.TranscriptStep{}, []protocol.ArtifactInfo{}, cleanErr))
+		if err == nil && updated {
+			turn.Content, steps, arts = cleanContent, []domain.TranscriptStep{}, []protocol.ArtifactInfo{}
+		}
+	}
 	if err != nil || !updated {
 		return updated, nil, err
 	}
@@ -195,12 +244,17 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 		metrics = s.computeRunMetrics(ctx, run, events)
 		s.warnErr("update run metrics failed", s.meta.UpdateRunMetrics(ctx, run.ID, metrics), "run_id", run.ID)
 	}
-	if sp.appendTranscript {
+	if sp.appendTranscript && run.Source != domain.RunSourceCollab && run.ParentRunID == "" {
 		traceID := defaultStr(run.TraceID, run.ID)
 		if strings.TrimSpace(turn.Content) == "" {
 			turn.Content = sp.fallbackContent
 		}
-		uMsg := domain.TranscriptMessage{Role: "user", Content: run.Prompt, Timestamp: run.CreatedAt}
+		var userArts []protocol.ArtifactInfo
+		if s.runUserArtifacts != nil {
+			userArts, _ = s.runUserArtifacts.Get(run.ID)
+			s.runUserArtifacts.Delete(run.ID)
+		}
+		uMsg := domain.TranscriptMessage{Role: "user", Content: run.Prompt, Artifacts: userArts, Timestamp: run.CreatedAt}
 		if sp.withMetrics {
 			uMsg.RunID, uMsg.TraceID, uMsg.Source = run.ID, traceID, run.Source
 			turn.RunID, turn.TraceID, turn.Source, turn.Model, turn.DurationMs, turn.FirstTokenMs, turn.InputTokens, turn.OutputTokens, turn.EstimatedCost, turn.CostCurrency = run.ID, traceID, run.Source, metrics.Model, durationMs, metrics.FirstTokenMs, metrics.InputTokens, metrics.OutputTokens, metrics.EstimatedCost, metrics.CostCurrency
@@ -241,22 +295,16 @@ func (s *HubService) postTeamBoardForTerminalRun(ctx context.Context, run *domai
 	if team == nil {
 		return
 	}
-	isLeader := run.Source != domain.RunSourceCollab && ((team.LeaderAgentID != "" && run.SmartAgentID == team.LeaderAgentID) || (team.LeaderAgentID == "" && team.LeaderTask == run.TaskName))
+	isLeader := run.Source != domain.RunSourceCollab && team.LeaderTask == run.TaskName
 	to := "user"
 	if !isLeader {
-		to = run.CallerName
-		if to == "" && team.LeaderAgentID != "" && s.meta != nil {
-			if lsa, err := s.meta.GetSmartAgent(ctx, team.LeaderAgentID); err == nil && lsa != nil {
-				to = lsa.Name
-			}
-		}
-		to = defaultStr(to, team.LeaderTask)
+		to = defaultStr(run.CallerName, team.LeaderTask)
 	}
 	boardSID := strings.TrimSpace(run.SessionID)
 	if !isLeader {
 		boardSID = s.resolveBoardSessionID(ctx, run.ParentRunID, boardSID)
 	}
-	msg := domain.TeamBoardMessage{SessionID: boardSID, Kind: pick(isLeader, "summary", "result"), From: firstNonEmpty(run.SmartAgentName, run.SmartAgentID, run.TaskName), To: to, Template: pick(isLeader, "", firstNonEmpty(run.SmartAgentID, run.Runner)), Content: defaultStr(content, "(无文本输出)"), Artifacts: arts, DurationMs: pick(run.DurationMs > 0, run.DurationMs, max(int64(0), time.Since(run.CreatedAt).Milliseconds()))}
+	msg := domain.TeamBoardMessage{SessionID: boardSID, Kind: pick(isLeader, "summary", "result"), From: run.TaskName, To: to, Template: pick(isLeader, "", run.Runner), Content: defaultStr(content, "(无文本输出)"), Artifacts: arts, DurationMs: pick(run.DurationMs > 0, run.DurationMs, max(int64(0), time.Since(run.CreatedAt).Milliseconds()))}
 	if status != "completed" {
 		msg.Kind, msg.Content, msg.Artifacts = "error", pick(isLeader, "协作执行失败: ", "子 Agent 执行失败: ")+errMsg, nil
 	}
@@ -271,10 +319,12 @@ func (s *HubService) GetRun(ctx context.Context, runID string) (*domain.AgentRun
 		return nil, err
 	}
 	eu := domain.EndUserIDFrom(ctx)
-	if err := firstErr(s.requireTaskAccess(ctx, run.Atespace, run.TaskName), forbidIf(eu != "" && run.EndUserID != eu, "run %q does not belong to end user %q", runID, eu)); err != nil {
+	activeNS := domain.ActiveTenantFrom(ctx)
+	if err := firstErr(forbidIf(activeNS != "" && !strings.EqualFold(run.Atespace, activeNS), "无权在当前租户空间访问执行记录 %q", runID), s.requireTaskAccess(ctx, run.Atespace, run.TaskName), forbidIf(eu != "" && run.EndUserID != eu, "run %q does not belong to end user %q", runID, eu)); err != nil {
 		return nil, err
 	}
 	run.SessionID = stripEndUserPrefix(eu, run.SessionID)
+	s.enrichRunStepSummary(ctx, run)
 	return run, nil
 }
 func (s *HubService) staleRunReason(run *domain.AgentRun, lastActivity time.Time) string {
@@ -284,8 +334,10 @@ func (s *HubService) staleRunReason(run *domain.AgentRun, lastActivity time.Time
 		return "任务执行超过 20 分钟上限，已自动中止"
 	} else if time.Since(lastActivity) > 5*time.Minute {
 		return "超过 5 分钟无输出响应，已自动结束同步"
-	} else if online, _, _ := s.hub.IsOnline(run.Atespace, run.TaskName); !online && time.Since(lastActivity) > 45*time.Second {
-		return "沙箱连接已离线，执行流中断"
+	} else if !s.isHarnessRunActive(run.ID) && !s.isHarnessAgent(context.Background(), run.Atespace, run.TaskName) {
+		if online, _, _ := s.hub.IsOnline(run.Atespace, run.TaskName); !online && time.Since(lastActivity) > 45*time.Second {
+			return "沙箱连接已离线，执行流中断"
+		}
 	}
 	return ""
 }
@@ -337,7 +389,7 @@ func (s *HubService) AbortRunningRunsForTask(ctx context.Context, atespace, task
 			_, _ = s.CancelRun(ctx, ns, taskName, r.ID)
 		}
 	}
-	// INV-14: Query active runs directly so brand-new A2A/SmartAgent/EndUser/Collab sessions are never missed.
+	// INV-14: Query active runs directly so brand-new A2A/EndUser/Collab sessions are never missed.
 	if res, err := s.meta.ListRuns(ctx, domain.RunFilter{Atespace: ns, TaskName: taskName, Status: "running", Limit: 100}); err == nil {
 		for i := range res.Runs {
 			cancelOne(&res.Runs[i])
@@ -398,10 +450,21 @@ func (s *HubService) GetActiveSessionRun(ctx context.Context, atespace, taskName
 	return &ActiveSessionRun{ID: run.ID, SessionID: sid, Prompt: run.Prompt, CreatedAt: run.CreatedAt, LastSeq: entry.lastSeq, Turn: entry.tb.Snapshot(run.CreatedAt)}
 }
 func (s *HubService) ListRunEvents(ctx context.Context, runID string, afterSeq int) ([]domain.RunEventRecord, error) {
-	if _, err := s.GetRun(ctx, runID); err != nil {
+	run, err := s.GetRun(ctx, runID)
+	if err != nil {
 		return nil, err
 	}
-	return wrapUp(s.meta.ListRunEvents(ctx, strings.TrimSpace(runID), afterSeq))
+	id := strings.TrimSpace(runID)
+	events, err := wrapUp(s.meta.ListRunEvents(ctx, id, afterSeq))
+	if err != nil {
+		return nil, err
+	}
+	if run.Status == "running" && afterSeq == 0 {
+		if extra := s.liveCatchupEvents(ctx, id); len(extra) > 0 {
+			events = append(events, extra...)
+		}
+	}
+	return events, nil
 }
 func (s *HubService) CancelRun(ctx context.Context, atespace, taskName, runID string) (*domain.AgentRun, error) {
 	id := strings.TrimSpace(runID)
@@ -414,6 +477,7 @@ func (s *HubService) CancelRun(ctx context.Context, atespace, taskName, runID st
 	} else if err := firstErr(rejectf((atespace != "" && !strings.EqualFold(run.Atespace, s.normalizeAtespace(atespace))) || (taskName != "" && run.TaskName != taskName), errNF, "run %q not found", id), rejectf(run.Status != "running", domain.ErrConflict, "run %q is already in terminal state %q", id, run.Status)); err != nil {
 		return nil, err
 	}
+	s.cancelHarnessRun(ctx, run.ID)
 	_ = s.hub.DispatchAsync(run.Atespace, run.TaskName, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: run.ID, SessionID: run.SessionID})
 	events, _ := s.meta.ListRunEvents(ctx, run.ID, 0)
 	cancelEv := protocol.BridgeEvent{Task: run.TaskName, Atespace: run.Atespace, ReqID: run.ID, Type: protocol.EventError, Error: "canceled by client", Meta: map[string]any{"canceled": true}}

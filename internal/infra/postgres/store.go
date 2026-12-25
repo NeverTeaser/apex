@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"embed"
@@ -8,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	// Register pgx stdlib driver for database/sql.
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -25,18 +28,23 @@ var embedMigrations embed.FS
 type Store struct {
 	db           *sql.DB
 	dsn          string
-	portal       bool
-	portalTeams  bool
 	migrationVer atomic.Int64 // stores version+1; 0 means uncached
 }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
+	return OpenWithMaxConns(ctx, dsn, 32)
+}
+
+func OpenWithMaxConns(ctx context.Context, dsn string, maxOpen int) (*Store, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	db.SetMaxOpenConns(32)
-	db.SetMaxIdleConns(16)
+	if maxOpen <= 0 {
+		maxOpen = 32
+	}
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(min(maxOpen, max(16, maxOpen/2)))
 	db.SetConnMaxLifetime(30 * time.Minute)
 	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -49,32 +57,15 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT to_regclass('smart_agents') IS NOT NULL
-		AND (SELECT count(*) FROM pg_attribute WHERE attrelid='agent_runs'::regclass AND attname IN ('smart_agent_id','smart_agent_name') AND NOT attisdropped)=2,
-		(SELECT count(*) FROM pg_attribute WHERE attrelid='agent_teams'::regclass AND attname IN ('mode','leader_agent_id','member_agent_ids_json') AND NOT attisdropped)=3`).
-		Scan(&s.portal, &s.portalTeams); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("detect optional Portal schema: %w", err)
-	}
-	if s.portal {
-		_, _ = s.db.ExecContext(ctx, `ALTER TABLE smart_agents ADD COLUMN IF NOT EXISTS web_search BOOLEAN DEFAULT NULL`)
-	}
 	return s, nil
 }
 
-func (s *Store) PortalEnabled() bool            { return s.portal }
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 func (s *Store) Close() error {
 	if s.db != nil {
 		return s.db.Close()
 	}
 	return nil
-}
-func (s *Store) runSource() string {
-	if s.portal {
-		return "agent_runs"
-	}
-	return "(SELECT " + runIdentityCols + ", " + runDetailCols + ", ''::text AS smart_agent_id, ''::text AS smart_agent_name FROM agent_runs) AS runs"
 }
 func (s *Store) gooseProvider() (*goose.Provider, error) {
 	sub, err := fs.Sub(embedMigrations, "migrations")
@@ -145,23 +136,25 @@ func (s *Store) DeleteTemplate(ctx context.Context, id string) (bool, error) {
 	return s.execAffected(ctx, `DELETE FROM agent_templates WHERE id=$1`, id)
 }
 func (s *Store) ListUserWorkspaces(ctx context.Context, atespace string) ([]domain.UserWorkspaceRecord, error) {
-	return queryAll(ctx, s.db, `SELECT atespace, name, description, gateway_name, base_runner, image, cpu_limit, memory_limit, agents_md, git_repos_json, upload_bundles_json, setup_commands_json, files_json, owner_id, owner_username, created_at FROM user_workspaces WHERE atespace=$1 ORDER BY created_at DESC`,
+	return queryAll(ctx, s.db, `SELECT atespace, name, description, gateway_name, base_runner, image, cpu_limit, memory_limit, agents_md, git_repos_json, upload_bundles_json, setup_commands_json, startup_script, env_profile_ids_json, mounts_json, files_json, owner_id, owner_username, created_at FROM user_workspaces WHERE atespace=$1 ORDER BY created_at DESC`,
 		func(sc rowScanner) (domain.UserWorkspaceRecord, error) {
 			var w domain.UserWorkspaceRecord
-			var gitRaw, bundlesRaw, cmdsRaw, filesRaw []byte
-			err := sc.Scan(&w.Atespace, &w.Name, &w.Description, &w.GatewayName, &w.BaseRunner, &w.Image, &w.CPULimit, &w.MemoryLimit, &w.AgentsMD, &gitRaw, &bundlesRaw, &cmdsRaw, &filesRaw, &w.OwnerID, &w.OwnerUsername, &w.CreatedAt)
+			var gitRaw, bundlesRaw, cmdsRaw, envProfRaw, mountsRaw, filesRaw []byte
+			err := sc.Scan(&w.Atespace, &w.Name, &w.Description, &w.GatewayName, &w.BaseRunner, &w.Image, &w.CPULimit, &w.MemoryLimit, &w.AgentsMD, &gitRaw, &bundlesRaw, &cmdsRaw, &w.StartupScript, &envProfRaw, &mountsRaw, &filesRaw, &w.OwnerID, &w.OwnerUsername, &w.CreatedAt)
 			if err == nil {
 				unmarshalJSON(gitRaw, &w.GitRepos)
 				unmarshalJSON(bundlesRaw, &w.UploadBundles)
 				unmarshalJSON(cmdsRaw, &w.SetupCommands)
+				unmarshalSlice(envProfRaw, &w.EnvProfileIDs)
+				unmarshalJSON(mountsRaw, &w.Mounts)
 				unmarshalJSON(filesRaw, &w.Files)
 			}
 			return w, err
 		}, atespace)
 }
 func (s *Store) UpsertUserWorkspace(ctx context.Context, w domain.UserWorkspaceRecord) error {
-	return s.exec(ctx, `INSERT INTO user_workspaces (atespace, name, description, gateway_name, base_runner, image, cpu_limit, memory_limit, agents_md, git_repos_json, upload_bundles_json, setup_commands_json, files_json, owner_id, owner_username, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW(),NOW()) ON CONFLICT (atespace, name) DO UPDATE SET description=EXCLUDED.description, gateway_name=EXCLUDED.gateway_name, base_runner=EXCLUDED.base_runner, image=EXCLUDED.image, cpu_limit=EXCLUDED.cpu_limit, memory_limit=EXCLUDED.memory_limit, agents_md=EXCLUDED.agents_md, git_repos_json=EXCLUDED.git_repos_json, upload_bundles_json=EXCLUDED.upload_bundles_json, setup_commands_json=EXCLUDED.setup_commands_json, files_json=EXCLUDED.files_json, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE user_workspaces.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE user_workspaces.owner_username END, updated_at=NOW()`,
-		w.Atespace, w.Name, w.Description, w.GatewayName, w.BaseRunner, w.Image, w.CPULimit, w.MemoryLimit, w.AgentsMD, mustJSONSlice(w.GitRepos), mustJSONSlice(w.UploadBundles), mustJSONSlice(w.SetupCommands), mustJSONSlice(w.Files), w.OwnerID, w.OwnerUsername)
+	return s.exec(ctx, `INSERT INTO user_workspaces (atespace, name, description, gateway_name, base_runner, image, cpu_limit, memory_limit, agents_md, git_repos_json, upload_bundles_json, setup_commands_json, startup_script, env_profile_ids_json, mounts_json, files_json, owner_id, owner_username, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW(),NOW()) ON CONFLICT (atespace, name) DO UPDATE SET description=EXCLUDED.description, gateway_name=EXCLUDED.gateway_name, base_runner=EXCLUDED.base_runner, image=EXCLUDED.image, cpu_limit=EXCLUDED.cpu_limit, memory_limit=EXCLUDED.memory_limit, agents_md=EXCLUDED.agents_md, git_repos_json=EXCLUDED.git_repos_json, upload_bundles_json=EXCLUDED.upload_bundles_json, setup_commands_json=EXCLUDED.setup_commands_json, startup_script=EXCLUDED.startup_script, env_profile_ids_json=EXCLUDED.env_profile_ids_json, mounts_json=EXCLUDED.mounts_json, files_json=EXCLUDED.files_json, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE user_workspaces.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE user_workspaces.owner_username END, updated_at=NOW()`,
+		w.Atespace, w.Name, w.Description, w.GatewayName, w.BaseRunner, w.Image, w.CPULimit, w.MemoryLimit, w.AgentsMD, mustJSONSlice(w.GitRepos), mustJSONSlice(w.UploadBundles), mustJSONSlice(w.SetupCommands), w.StartupScript, mustJSONSlice(w.EnvProfileIDs), mustJSONSlice(w.Mounts), mustJSONSlice(w.Files), w.OwnerID, w.OwnerUsername)
 }
 func (s *Store) DeleteUserWorkspace(ctx context.Context, atespace, name string) error {
 	return s.exec(ctx, `DELETE FROM user_workspaces WHERE atespace=$1 AND name=$2`, atespace, name)
@@ -197,11 +190,11 @@ func (s *Store) DeleteTaskOwner(ctx context.Context, atespace, taskName string) 
 
 // --- Multi-Model & Multi-Protocol Configs ---
 
-const modelConfigCols = `id, name, api_protocol, base_url, model_id, gateway_name, secret_name, header_name, header_prefix, context_window, max_tokens, reasoning, web_search, input_price_per_1m, output_price_per_1m, price_currency, is_default, owner_id, owner_username, tenant_id, is_shared, created_at, updated_at`
+const modelConfigCols = `id, name, api_protocol, base_url, model_id, gateway_name, secret_name, header_name, header_prefix, context_window, max_tokens, reasoning, reasoning_effort, web_search, input_price_per_1m, output_price_per_1m, price_currency, is_default, owner_id, owner_username, tenant_id, is_shared, created_at, updated_at`
 
 func scanModelConfig(sc rowScanner) (domain.ModelConfig, error) {
 	var m domain.ModelConfig
-	err := sc.Scan(&m.ID, &m.Name, &m.APIProtocol, &m.BaseURL, &m.ModelID, &m.GatewayName, &m.SecretName, &m.HeaderName, &m.HeaderPrefix, &m.ContextWindow, &m.MaxTokens, &m.Reasoning, &m.WebSearch, &m.InputPricePer1M, &m.OutputPricePer1M, &m.PriceCurrency, &m.IsDefault, &m.OwnerID, &m.OwnerUsername, &m.TenantID, &m.IsShared, &m.CreatedAt, &m.UpdatedAt)
+	err := sc.Scan(&m.ID, &m.Name, &m.APIProtocol, &m.BaseURL, &m.ModelID, &m.GatewayName, &m.SecretName, &m.HeaderName, &m.HeaderPrefix, &m.ContextWindow, &m.MaxTokens, &m.Reasoning, &m.ReasoningEffort, &m.WebSearch, &m.InputPricePer1M, &m.OutputPricePer1M, &m.PriceCurrency, &m.IsDefault, &m.OwnerID, &m.OwnerUsername, &m.TenantID, &m.IsShared, &m.CreatedAt, &m.UpdatedAt)
 	m.PriceCurrency = defaultStr(m.PriceCurrency, "CNY")
 	return m, err
 }
@@ -215,10 +208,10 @@ func (s *Store) DeleteModelConfig(ctx context.Context, id string) (bool, error) 
 	return s.execAffected(ctx, `DELETE FROM model_configs WHERE id=$1`, id)
 }
 func (s *Store) UpsertModelConfig(ctx context.Context, m domain.ModelConfig) error {
-	return s.exec(ctx, `WITH reset_default AS (UPDATE model_configs SET is_default=FALSE WHERE $17 AND id<>$1 AND (CASE WHEN $21 THEN is_shared=TRUE ELSE is_shared=FALSE AND tenant_id=$20 END))
-		INSERT INTO model_configs (`+modelConfigCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),NOW())
-		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, api_protocol=EXCLUDED.api_protocol, base_url=EXCLUDED.base_url, model_id=EXCLUDED.model_id, gateway_name=EXCLUDED.gateway_name, secret_name=CASE WHEN EXCLUDED.secret_name<>'' THEN EXCLUDED.secret_name ELSE model_configs.secret_name END, header_name=EXCLUDED.header_name, header_prefix=EXCLUDED.header_prefix, context_window=EXCLUDED.context_window, max_tokens=EXCLUDED.max_tokens, reasoning=EXCLUDED.reasoning, web_search=EXCLUDED.web_search, input_price_per_1m=EXCLUDED.input_price_per_1m, output_price_per_1m=EXCLUDED.output_price_per_1m, price_currency=EXCLUDED.price_currency, is_default=EXCLUDED.is_default, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE model_configs.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE model_configs.owner_username END, tenant_id=EXCLUDED.tenant_id, is_shared=EXCLUDED.is_shared, updated_at=NOW()`,
-		m.ID, m.Name, m.APIProtocol, m.BaseURL, m.ModelID, m.GatewayName, m.SecretName, m.HeaderName, m.HeaderPrefix, m.ContextWindow, m.MaxTokens, m.Reasoning, m.WebSearch, m.InputPricePer1M, m.OutputPricePer1M, defaultStr(m.PriceCurrency, "CNY"), m.IsDefault, m.OwnerID, m.OwnerUsername, m.TenantID, m.IsShared)
+	return s.exec(ctx, `WITH reset_default AS (UPDATE model_configs SET is_default=FALSE WHERE $18 AND id<>$1 AND (CASE WHEN $22 THEN is_shared=TRUE ELSE is_shared=FALSE AND tenant_id=$21 END))
+		INSERT INTO model_configs (`+modelConfigCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,NOW(),NOW())
+		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, api_protocol=EXCLUDED.api_protocol, base_url=EXCLUDED.base_url, model_id=EXCLUDED.model_id, gateway_name=EXCLUDED.gateway_name, secret_name=CASE WHEN EXCLUDED.secret_name<>'' THEN EXCLUDED.secret_name ELSE model_configs.secret_name END, header_name=EXCLUDED.header_name, header_prefix=EXCLUDED.header_prefix, context_window=EXCLUDED.context_window, max_tokens=EXCLUDED.max_tokens, reasoning=EXCLUDED.reasoning, reasoning_effort=EXCLUDED.reasoning_effort, web_search=EXCLUDED.web_search, input_price_per_1m=EXCLUDED.input_price_per_1m, output_price_per_1m=EXCLUDED.output_price_per_1m, price_currency=EXCLUDED.price_currency, is_default=EXCLUDED.is_default, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE model_configs.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE model_configs.owner_username END, tenant_id=EXCLUDED.tenant_id, is_shared=EXCLUDED.is_shared, updated_at=NOW()`,
+		m.ID, m.Name, m.APIProtocol, m.BaseURL, m.ModelID, m.GatewayName, m.SecretName, m.HeaderName, m.HeaderPrefix, m.ContextWindow, m.MaxTokens, m.Reasoning, m.ReasoningEffort, m.WebSearch, m.InputPricePer1M, m.OutputPricePer1M, defaultStr(m.PriceCurrency, "CNY"), m.IsDefault, m.OwnerID, m.OwnerUsername, m.TenantID, m.IsShared)
 }
 
 // --- Shared Generic Query & Encoding Helpers ---
@@ -263,19 +256,54 @@ func queryOne[T any](ctx context.Context, db *sql.DB, q string, scan func(rowSca
 	}
 	return &item, nil
 }
+func sanitizePGText(s string) string {
+	if strings.IndexByte(s, 0) < 0 && utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "\uFFFD")
+}
+
+func sanitizePGJSON(b []byte) []byte {
+	hasEscNul := bytes.Contains(b, []byte(`\u0000`))
+	hasRawNul := bytes.IndexByte(b, 0) >= 0
+	if !hasEscNul && !hasRawNul && utf8.Valid(b) {
+		return b
+	}
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] == 0 {
+			continue
+		}
+		if b[i] == '\\' && i+1 < len(b) {
+			if b[i+1] == 'u' && i+5 < len(b) && string(b[i+2:i+6]) == "0000" {
+				i += 5
+				continue
+			}
+			out = append(out, b[i], b[i+1])
+			i++
+			continue
+		}
+		out = append(out, b[i])
+	}
+	if utf8.Valid(out) {
+		return out
+	}
+	return []byte(strings.ToValidUTF8(string(out), "\uFFFD"))
+}
+
 func mustJSONSlice[T any](s []T) []byte {
 	if s == nil {
 		return []byte("[]")
 	}
 	b, _ := json.Marshal(s)
-	return b
+	return sanitizePGJSON(b)
 }
 func mustJSONMap(m map[string]string) []byte {
 	if m == nil {
 		return []byte("{}")
 	}
 	b, _ := json.Marshal(m)
-	return b
+	return sanitizePGJSON(b)
 }
 func unmarshalJSON[T any](raw []byte, dst *T) {
 	if len(raw) > 0 {

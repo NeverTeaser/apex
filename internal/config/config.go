@@ -40,7 +40,11 @@ type Config struct {
 	MinIOAccessKey          string        `mapstructure:"minio_access_key"`
 	MinIOSecretKey          string        `mapstructure:"minio_secret_key"`
 	PostgresDSN             string        `mapstructure:"database_url"`
-	NewAPIBaseURL           string        `mapstructure:"new_api_base_url"`
+	DatabaseMaxOpenConns    int           `mapstructure:"database_max_open_conns"`
+	RedisURL                string        `mapstructure:"redis_url"`
+	DirectMaxConcurrentRuns int           `mapstructure:"direct_max_concurrent_runs"`
+	LazySandboxIdleSeconds  int           `mapstructure:"lazy_sandbox_idle_seconds"`
+	LazySandboxWarmPoolSize int           `mapstructure:"lazy_sandbox_warm_pool_size"`
 	AutoSuspendIdleSeconds  int           `mapstructure:"auto_suspend_idle_seconds"`
 	AutoSuspendIdle         time.Duration `mapstructure:"auto_suspend_idle"`
 	DataRetentionDays       int           `mapstructure:"data_retention_days"`
@@ -61,11 +65,12 @@ var cfgDefaults = map[string]any{
 	"bridge_binary_path": "/app/bin/agent-bridge", "bridge_token": "",
 	"default_workspace_image": "ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd8f0a9a97c6bb3787407d9947",
 	"omp_workspace_image":     "ghcr.io/neverteaser/apex-omp-runner:latest", "pi_workspace_image": "ghcr.io/neverteaser/apex-pi-runner:latest",
-	"default_task_cpu": "500m", "default_task_memory": "1Gi", "default_atespace": "default", "default_gateway_name": "platform-ai-gw",
+	"default_task_cpu": "2", "default_task_memory": "2Gi", "default_atespace": "default", "default_gateway_name": "platform-ai-gw",
 	"default_ai_secret": "platform-ai-creds", "default_ai_base_url": "https://api.openai.com/v1", "default_ai_model": "gpt-4o-mini",
 	"extra_default_egress_hosts": []string(nil), "egress_alias_domain": "egress.apex.local",
 	"minio_endpoint": "http://ax-minio.ax-system.svc.cluster.local:9000", "minio_bucket": "ax-artifacts",
-	"minio_access_key": "apexadmin", "minio_secret_key": "", "database_url": "", "new_api_base_url": "https://api.openai.com",
+	"minio_access_key": "apexadmin", "minio_secret_key": "", "database_url": "", "database_max_open_conns": 32,
+	"redis_url": "", "direct_max_concurrent_runs": 2500, "lazy_sandbox_idle_seconds": 1800, "lazy_sandbox_warm_pool_size": 0,
 	"auto_suspend_idle_seconds": 0, "auto_suspend_idle": time.Duration(0), "data_retention_days": 0, "default_tenant_rpm": 0,
 	"metrics_enabled": true, "metrics_token": "", "otel_exporter_otlp_endpoint": "", "otel_service_name": "apex-hub", "otel_exporter_otlp_headers": "",
 	"ha_mode":        "local",
@@ -139,8 +144,12 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.PostgresDSN) == "" {
 			return fmt.Errorf("HA_MODE=postgres requires DATABASE_URL")
 		}
+	case "redis":
+		if strings.TrimSpace(c.RedisURL) == "" {
+			return fmt.Errorf("HA_MODE=redis requires REDIS_URL")
+		}
 	default:
-		return fmt.Errorf("invalid HA_MODE %q (allowed: local, postgres)", c.HAMode)
+		return fmt.Errorf("invalid HA_MODE %q (allowed: local, postgres, redis)", c.HAMode)
 	}
 	return nil
 }

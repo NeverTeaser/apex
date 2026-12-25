@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
@@ -20,44 +19,23 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
-	"github.com/NeverTeaser/apex/internal/bridge/collab"
-	"github.com/NeverTeaser/apex/internal/bridge/mcpclient"
 	"github.com/NeverTeaser/apex/internal/bridge/runtime"
+	"github.com/NeverTeaser/apex/pkg/protocol"
 )
-
-const builtinToolsJSON = `[{"type":"function","function":{"name":"read_file","description":"Read a text file inside /workspace with line numbers.","parameters":{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"}}}}},{"type":"function","function":{"name":"write_file","description":"Create or overwrite a text file inside /workspace (/workspace/outputs/ auto-syncs to MinIO).","parameters":{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}}}}},{"type":"function","function":{"name":"edit_file","description":"Exact search-and-replace edit on a file inside /workspace.","parameters":{"type":"object","required":["path","old_text","new_text"],"properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"},"replace_all":{"type":"boolean"}}}}},{"type":"function","function":{"name":"find_files","description":"Find files matching a glob pattern inside /workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"},"pattern":{"type":"string"},"max_results":{"type":"integer"}}}}},{"type":"function","function":{"name":"grep_search","description":"Regex search text files in /workspace.","parameters":{"type":"object","required":["pattern"],"properties":{"pattern":{"type":"string"},"path":{"type":"string"},"include":{"type":"string"},"case_insensitive":{"type":"boolean"},"max_results":{"type":"integer"}}}}},{"type":"function","function":{"name":"run_shell","description":"Run a sh command inside /workspace.","parameters":{"type":"object","required":["command"],"properties":{"command":{"type":"string"},"timeout_seconds":{"type":"integer"}}}}},{"type":"function","function":{"name":"publish_artifact","description":"Persist a file from /workspace to MinIO.","parameters":{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"name":{"type":"string"}}}}},{"type":"function","function":{"name":"read_skill","description":"Load full SKILL.md instructions for an available Skill.","parameters":{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}}},{"type":"function","function":{"name":"read_memory","description":"Load full Markdown content of a mounted session Memory by slug or name.","parameters":{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}}}]`
 
 var (
-	builtinToolSchemas []map[string]any
-	readBrPool         = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16*1024) }}
-	grepBufPool        = sync.Pool{New: func() any { b := make([]byte, 64*1024); return &b }}
-	skipWalkDirs       = map[string]bool{".git": true, "node_modules": true, ".ax": true, "vendor": true, "__pycache__": true, ".venv": true}
-	readOnlyTool       = map[string]bool{"read_file": true, "find_files": true, "grep_search": true, "read_skill": true, "read_memory": true, "hub_list_agents": true, "hub_board_read": true, "hub_check_run": true}
+	readBrPool   = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16*1024) }}
+	grepBufPool  = sync.Pool{New: func() any { b := make([]byte, 64*1024); return &b }}
+	skipWalkDirs = map[string]bool{".git": true, "node_modules": true, ".ax": true, "vendor": true, "__pycache__": true, ".venv": true}
 )
 
-func init() { _ = json.Unmarshal([]byte(builtinToolsJSON), &builtinToolSchemas) }
-func buildTurnOpenAITools(allowed map[string]bool, collabActive bool, mcpSess *mcpclient.TurnSession) (tools []map[string]any) {
-	for _, t := range builtinToolSchemas {
-		if allowed[t["function"].(map[string]any)["name"].(string)] {
-			tools = append(tools, t)
-		}
-	}
-	if collabActive {
-		tools = append(tools, collab.OpenAIToolsSchema()...)
-	}
-	if mcpSess != nil {
-		tools = append(tools, mcpSess.OpenAIToolsSchema()...)
-	}
-	return tools
-}
 func isBadPath(base, target, sep string) bool {
 	rel := strings.TrimPrefix(target, base+sep)
 	return target != base && (!strings.HasPrefix(target, base+sep) || rel == ".ax" || strings.HasPrefix(rel, ".ax"+sep))
 }
-func (r *Runner) resolvePath(p string) (string, error) {
-	p, base, sep := strings.TrimSpace(p), filepath.Clean(r.workspaceDir), string(os.PathSeparator)
+func (t *ToolExecutor) resolvePath(p string) (string, error) {
+	p, base, sep := strings.TrimSpace(p), filepath.Clean(t.workspaceDir), string(os.PathSeparator)
 	workDir := runtime.EffectiveWorkDir(base)
 	if p == "" || p == "." {
 		return workDir, nil
@@ -73,7 +51,7 @@ func (r *Runner) resolvePath(p string) (string, error) {
 	if fi, err := os.Lstat(clean); filepath.Dir(clean) == base && err == nil && fi.Mode()&os.ModeSymlink == 0 {
 		return clean, nil
 	}
-	rb := cmp.Or(r.resolvedWorkspaceDir, base)
+	rb := cmp.Or(t.resolvedWorkspaceDir, base)
 	for cur, tail := clean, ""; ; {
 		if _, err := os.Lstat(cur); err == nil {
 			if res, err := filepath.EvalSymlinks(cur); err != nil || isBadPath(rb, filepath.Clean(filepath.Join(res, tail)), sep) {
@@ -88,20 +66,12 @@ func (r *Runner) resolvePath(p string) (string, error) {
 		}
 	}
 }
-func (r *Runner) executeTool(ctx context.Context, rt *turnRuntime, reqID, name, rawArgs string) (string, int) {
-	if rt != nil && rt.mcpSess != nil && rt.mcpSess.HasTool(name) {
-		return rt.mcpSess.Execute(ctx, name, rawArgs)
-	}
-	if strings.HasPrefix(name, "hub_") {
-		if rt == nil || !rt.collabActive || r.collab == nil {
-			return "dynamic collaboration is not enabled on this agent", 1
-		}
-		out, err := r.collab.ExecuteTool(ctx, name, []byte(rawArgs))
-		return runtime.If(err != nil, "collab tool failed: "+fmt.Sprint(err), out), runtime.If(err != nil, 1, 0)
-	}
-	if rt != nil && !rt.allowedBuiltins[name] {
-		return fmt.Sprintf("tool %q is not enabled for this agent profile", name), 1
-	}
+func (t *ToolExecutor) executeTool(ctx context.Context, sessionEnv map[string]string, reqID, name, rawArgs string) (string, int) {
+	out, code, _ := t.executeToolStream(ctx, sessionEnv, reqID, "", "", "", name, rawArgs, nil)
+	return out, code
+}
+
+func (t *ToolExecutor) executeToolStream(ctx context.Context, sessionEnv map[string]string, reqID, execID, logicalTask, sid, name, rawArgs string, emit runtime.EmitFunc) (string, int, *protocol.ArtifactInfo) {
 	var a struct {
 		Path, Content, Pattern, Include, Command, Name string
 		OldText                                        string `json:"old_text"`
@@ -114,86 +84,49 @@ func (r *Runner) executeTool(ctx context.Context, rt *turnRuntime, reqID, name, 
 		TimeoutSeconds                                 int    `json:"timeout_seconds"`
 	}
 	if strings.TrimSpace(rawArgs) != "" && json.Unmarshal([]byte(rawArgs), &a) != nil {
-		return "invalid arguments for " + name, 1
+		return "invalid arguments for " + name, 1, nil
 	}
 	switch name {
 	case "run_shell":
 		if strings.TrimSpace(a.Command) == "" {
-			return "invalid arguments for run_shell: " + rawArgs, 1
+			return "invalid arguments for run_shell: " + rawArgs, 1, nil
 		}
-		tctx, cancel := context.WithTimeout(ctx, time.Duration(min(cmp.Or(max(a.TimeoutSeconds, 0), 45), 180))*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(tctx, "sh", "-c", a.Command)
-		cmd.Dir = runtime.EffectiveWorkDir(r.workspaceDir)
-		if rt != nil && len(rt.sessionEnv) > 0 {
-			cmd.Env = runtime.MergeSessionEnv(os.Environ(), rt.sessionEnv)
-		}
-		out, err := cmd.CombinedOutput()
-		text := runtime.TruncateToolText(string(out), 16*1024)
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return cmp.Or(text, err.Error()), ee.ExitCode()
-		} else if err != nil {
-			return cmp.Or(text, err.Error()), 1
-		}
-		return cmp.Or(text, "(command succeeded with empty output)"), 0
+		out, code := t.execRunShellStream(ctx, sessionEnv, reqID, execID, sid, a.Command, a.TimeoutSeconds, emit)
+		return out, code, nil
 	case "read_file":
-		return r.execReadFile(a.Path, a.StartLine, a.EndLine)
+		out, code := t.execReadFile(a.Path, a.StartLine, a.EndLine)
+		return out, code, nil
 	case "write_file":
-		if target, err := r.resolvePath(a.Path); err != nil {
-			return err.Error(), 1
+		if target, err := t.resolvePath(a.Path); err != nil {
+			return err.Error(), 1, nil
 		} else if os.MkdirAll(filepath.Dir(target), 0o750) != nil || os.WriteFile(target, []byte(a.Content), 0o600) != nil {
-			return "write_file failed for " + a.Path, 1
+			return "write_file failed for " + a.Path, 1, nil
 		} else {
-			return fmt.Sprintf("wrote %d bytes (%d lines) to %s", len(a.Content), runtime.If(a.Content != "", strings.Count(a.Content, "\n")+1, 0), target), 0
+			return fmt.Sprintf("wrote %d bytes (%d lines) to %s", len(a.Content), runtime.If(a.Content != "", strings.Count(a.Content, "\n")+1, 0), target), 0, nil
 		}
 	case "edit_file":
-		return r.execEditFile(a.Path, a.OldText, a.NewText, a.ReplaceAll)
+		out, code := t.execEditFile(a.Path, a.OldText, a.NewText, a.ReplaceAll)
+		return out, code, nil
 	case "find_files":
-		return r.execFindFiles(a.Path, a.Pattern, a.MaxResults)
+		out, code := t.execFindFiles(a.Path, a.Pattern, a.MaxResults)
+		return out, code, nil
 	case "grep_search":
-		return r.execGrepSearch(a.Pattern, a.Path, a.Include, a.CaseInsensitive, a.MaxResults)
-	case "read_skill":
-		for _, k := range []string{strings.ToLower(runtime.SanitizeSkillName(a.Name)), strings.ToLower(strings.TrimSpace(a.Name))} {
-			if sk, ok := rt.skillMap[k]; k != "" && ok {
-				return sk.Content, 0
-			}
-		}
-		avail := make([]string, len(rt.skills))
-		for i, sk := range rt.skills {
-			avail[i] = sk.Name
-		}
-		return fmt.Sprintf("skill %q not found; available skills: %s", a.Name, strings.Join(avail, ", ")), 1
-	case "read_memory":
-		if mem, ok := rt.memoryMap[strings.ToLower(strings.TrimSpace(a.Name))]; ok {
-			if mem.ReadKey == "" {
-				return mem.Content, 0
-			}
-			bodies, err := runtime.FetchMemoryBodies(ctx, r.cfg.PlatformURL, r.cfg.BridgeToken, []string{mem.ReadKey})
-			if err != nil {
-				return err.Error(), 1
-			}
-			return string(bodies[0]), 0
-		}
-		avail := make([]string, len(rt.memories))
-		for i, mem := range rt.memories {
-			avail[i] = cmp.Or(mem.Slug, mem.Name)
-		}
-		return fmt.Sprintf("memory %q not found; available memories: %s", a.Name, strings.Join(avail, ", ")), 1
+		out, code := t.execGrepSearch(a.Pattern, a.Path, a.Include, a.CaseInsensitive, a.MaxResults)
+		return out, code, nil
 	case "publish_artifact":
-		if r.publisher == nil {
-			return "artifact publisher is not configured", 1
+		if t.publisher == nil {
+			return "artifact publisher is not configured", 1, nil
 		}
-		if art, err := r.publisher.PublishFile(ctx, reqID, a.Path, a.Name); err != nil {
-			return "publish_artifact failed: " + err.Error(), 1
+		if art, err := t.publisher.PublishFileForTask(ctx, reqID, logicalTask, a.Path, a.Name); err != nil {
+			return "publish_artifact failed: " + err.Error(), 1, nil
 		} else {
-			return fmt.Sprintf("published artifact to MinIO: key=%s size=%d download=%s", art.Key, art.Size, art.DownloadPath), 0
+			return fmt.Sprintf("published artifact to MinIO: key=%s size=%d download=%s", art.Key, art.Size, art.DownloadPath), 0, art
 		}
 	}
-	return "unknown tool: " + name, 1
+	return "unknown tool: " + name, 1, nil
 }
-func (r *Runner) execReadFile(path string, startLine, endLine int) (string, int) {
-	target, err := r.resolvePath(path)
+func (t *ToolExecutor) execReadFile(path string, startLine, endLine int) (string, int) {
+	target, err := t.resolvePath(path)
 	if err != nil {
 		return err.Error(), 1
 	}
@@ -268,11 +201,11 @@ func (r *Runner) execReadFile(path string, startLine, endLine int) (string, int)
 	}
 	return strings.TrimRight(sb.String(), "\n"), 0
 }
-func (r *Runner) execEditFile(path, oldText, newText string, replaceAll bool) (string, int) {
+func (t *ToolExecutor) execEditFile(path, oldText, newText string, replaceAll bool) (string, int) {
 	if oldText == "" {
 		return "edit_file requires non-empty old_text", 1
 	}
-	target, err := r.resolvePath(path)
+	target, err := t.resolvePath(path)
 	if err != nil {
 		return err.Error(), 1
 	}
@@ -290,8 +223,8 @@ func (r *Runner) execEditFile(path, oldText, newText string, replaceAll bool) (s
 	}
 	return fmt.Sprintf("edited %s (%d replacement(s), %d -> %d bytes)", path, runtime.If(replaceAll, count, 1), len(content), len(updated)), 0
 }
-func (r *Runner) execFindFiles(subPath, pattern string, maxResults int) (string, int) {
-	root, err := r.resolvePath(subPath)
+func (t *ToolExecutor) execFindFiles(subPath, pattern string, maxResults int) (string, int) {
+	root, err := t.resolvePath(subPath)
 	if err != nil {
 		return err.Error(), 1
 	}
@@ -299,7 +232,7 @@ func (r *Runner) execFindFiles(subPath, pattern string, maxResults int) (string,
 	if info, err := os.Stat(root); err != nil {
 		return err.Error(), 1
 	} else if !info.IsDir() {
-		rel, _ := filepath.Rel(r.workspaceDir, root)
+		rel, _ := filepath.Rel(t.workspaceDir, root)
 		return filepath.ToSlash(rel), 0
 	}
 	var matches []string
@@ -311,7 +244,7 @@ func (r *Runner) execFindFiles(subPath, pattern string, maxResults int) (string,
 		if d.IsDir() && skipWalkDirs[d.Name()] {
 			return filepath.SkipDir
 		}
-		rel, _ := filepath.Rel(r.workspaceDir, p)
+		rel, _ := filepath.Rel(t.workspaceDir, p)
 		rel = filepath.ToSlash(cmp.Or(rel, p))
 		if pattern != "" && (d.IsDir() || !matchGlob(pattern, rel, d.Name())) {
 			return nil
@@ -339,12 +272,12 @@ func matchGlob(pattern, relPath, baseName string) bool {
 	m, _ := filepath.Match(after, baseName)
 	return ok && strings.HasPrefix(relPath, strings.TrimSuffix(before, "/")+"/") && m
 }
-func (r *Runner) execGrepSearch(pattern, subPath, include string, caseInsensitive bool, maxResults int) (string, int) {
+func (t *ToolExecutor) execGrepSearch(pattern, subPath, include string, caseInsensitive bool, maxResults int) (string, int) {
 	re, err := regexp.Compile(runtime.If(caseInsensitive, "(?i)", "") + strings.TrimSpace(pattern))
 	if strings.TrimSpace(pattern) == "" || err != nil {
 		return fmt.Sprintf("invalid regex pattern: %v", err), 1
 	}
-	root, err := r.resolvePath(subPath)
+	root, err := t.resolvePath(subPath)
 	if err != nil {
 		return err.Error(), 1
 	}
@@ -352,7 +285,7 @@ func (r *Runner) execGrepSearch(pattern, subPath, include string, caseInsensitiv
 	if err != nil {
 		return err.Error(), 1
 	}
-	maxResults, include, wsPrefix := min(cmp.Or(max(maxResults, 0), 100), 200), strings.TrimSpace(include), filepath.Clean(r.workspaceDir)+string(os.PathSeparator)
+	maxResults, include, wsPrefix := min(cmp.Or(max(maxResults, 0), 100), 200), strings.TrimSpace(include), filepath.Clean(t.workspaceDir)+string(os.PathSeparator)
 	litPrefix, _ := re.LiteralPrefix()
 	litBytes := []byte(litPrefix)
 	type hit struct {
@@ -430,7 +363,7 @@ func (r *Runner) execGrepSearch(pattern, subPath, include string, caseInsensitiv
 				} else if !skipWalkDirs[name] {
 					walk(full, buf, false)
 				}
-			} else if (d.Type()&os.ModeSymlink == 0 || func() bool { _, e := r.resolvePath(full); return e == nil }()) && (include == "" || matchGlob(include, filepath.ToSlash(strings.TrimPrefix(full, wsPrefix)), name)) {
+			} else if (d.Type()&os.ModeSymlink == 0 || func() bool { _, e := t.resolvePath(full); return e == nil }()) && (include == "" || matchGlob(include, filepath.ToSlash(strings.TrimPrefix(full, wsPrefix)), name)) {
 				scanFile(full, buf)
 			}
 		}

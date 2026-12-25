@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, Clock, Coins, Cpu, ExternalLink, GitBranch, History, RefreshCw, Wrench } from 'lucide-react';
+import { Activity, BarChart3, Clock, Coins, Cpu, ExternalLink, Eye, GitBranch, MessagesSquare, RefreshCw } from 'lucide-react';
 import { hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import type { AgentRunRecord, RunStats } from '../types/api';
-import { LifecyclePanel } from './LifecyclePanel';
+import type { AgentRunRecord, GlobalSessionSummary, RunStats } from '../types/api';
 import { TraceDrawer, formatCost, formatDuration, formatTokens, sourceMeta, statusMeta } from './TraceDrawer';
-import { Btn, CLS, Pager, SearchInput, Select, Spinner, StatCard, Tabs } from './ui';
+import { Badge, Btn, CLS, EmptyState, Pager, SearchInput, Select, StatCard, Tabs } from './ui';
 
 export type ObsTab = 'overview' | 'traces' | 'lifecycle';
 type TimeRange = '24h' | '7d' | '30d' | 'all';
+type TrendMetric = 'runs' | 'duration' | 'cost';
+
+function TableSkeletonRows({ rows = 5, cols = 7 }: { rows?: number; cols?: number }) {
+  return (
+    <div aria-hidden="true" className="divide-y divide-slate-100 p-4 dark:divide-zinc-800/80">
+      {Array.from({ length: rows }, (_, ri) => (
+        <div key={ri} className="grid gap-3 py-2.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          {Array.from({ length: cols }, (_, ci) => (
+            <div key={ci} className="h-3.5 w-4/5 animate-pulse rounded bg-slate-200/80 dark:bg-zinc-800" />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 interface BreakdownRow {
   key: string; title: string; sub?: string; tone: 'indigo' | 'blue';
@@ -28,24 +42,34 @@ function BreakdownTable({ heading, colName, rows }: { heading: string; colName: 
           <thead className="bg-slate-50/80 dark:bg-zinc-950/60">
             <tr>
               <th className={CLS.th}>{colName}</th>
-              <th className={CLS.th}>{t('调用次数', 'Runs')}</th>
-              <th className={CLS.th}>{t('成功率', 'Success Rate')}</th>
-              <th className={CLS.th}>{t('平均耗时', 'Avg Duration')}</th>
-              <th className={CLS.th}>{t('Token (入/出)', 'Tokens (In/Out)')}</th>
-              <th className={`${CLS.th} text-right`}>{t('预估费用', 'Est. Cost')}</th>
+              <th className={`${CLS.th} text-center`}>{t('调用次数', 'Runs')}</th>
+              <th className={`${CLS.th} text-center`}>{t('成功率', 'Success Rate')}</th>
+              <th className={`${CLS.th} text-center`}>{t('平均耗时', 'Avg Duration')}</th>
+              <th className={`${CLS.th} text-center`}>{t('输入 Token', 'Input Tokens')}</th>
+              <th className={`${CLS.th} text-center`}>{t('输出 Token', 'Output Tokens')}</th>
+              <th className={`${CLS.th} text-center`}>{t('预估费用', 'Est. Cost')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
             {rows.map((r) => (
               <tr key={r.key} onClick={r.onClick} className={`cursor-pointer transition ${CLS.tr}`}>
-                <td className={`px-3.5 py-2.5 font-semibold ${r.tone === 'indigo' ? 'text-indigo-600 dark:text-indigo-400' : 'text-blue-600 dark:text-blue-400'}`}>
-                  <span className="inline-flex items-center gap-1.5"><span>{r.title}</span>{r.sub && <span className="font-mono text-[10.5px] font-normal text-slate-400">{r.sub}</span>}<ExternalLink className="h-3 w-3 opacity-60" /></span>
+                <td className="px-3.5 py-2.5 font-semibold">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); r.onClick(); }}
+                    className={`inline-flex items-center gap-1.5 rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${r.tone === 'indigo' ? 'text-indigo-600 dark:text-indigo-400' : 'text-blue-600 dark:text-blue-400'}`}
+                  >
+                    <span>{r.title}</span>
+                    {r.sub && <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-zinc-400">{r.sub}</span>}
+                    <ExternalLink className="h-3 w-3 opacity-70" />
+                  </button>
                 </td>
-                <td className="px-3.5 py-2.5 font-mono">{r.total_runs}</td>
-                <td className="px-3.5 py-2.5 font-mono text-emerald-600 dark:text-emerald-400">{r.total_runs > 0 ? ((r.completed_runs / r.total_runs) * 100).toFixed(0) : '0'}%</td>
-                <td className="px-3.5 py-2.5 font-mono">{formatDuration(r.avg_duration_ms)}</td>
-                <td className="px-3.5 py-2.5 font-mono text-slate-500">{formatTokens(r.input_tokens)} / {formatTokens(r.output_tokens)}</td>
-                <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-amber-700 dark:text-amber-300">{formatCost(r.estimated_cost, r.cost_currency)}</td>
+                <td className="px-3.5 py-2.5 text-center font-mono">{r.total_runs}</td>
+                <td className="px-3.5 py-2.5 text-center font-mono text-emerald-600 dark:text-emerald-400">{r.total_runs > 0 ? ((r.completed_runs / r.total_runs) * 100).toFixed(0) : '0'}%</td>
+                <td className="px-3.5 py-2.5 text-center font-mono">{formatDuration(r.avg_duration_ms)}</td>
+                <td className="px-3.5 py-2.5 text-center font-mono text-slate-600 dark:text-zinc-400">{formatTokens(r.input_tokens)}</td>
+                <td className="px-3.5 py-2.5 text-center font-mono text-slate-600 dark:text-zinc-400">{formatTokens(r.output_tokens)}</td>
+                <td className="px-3.5 py-2.5 text-center font-mono font-semibold text-amber-700 dark:text-amber-300">{formatCost(r.estimated_cost, r.cost_currency)}</td>
               </tr>
             ))}
           </tbody>
@@ -56,11 +80,12 @@ function BreakdownTable({ heading, colName, rows }: { heading: string; colName: 
 }
 
 export function ObservabilityPanel({
-  actionRevision = 0, taskName, activeTab, onTabChange, hideTabBar = false, onOpenAgent, onOpenApplication, onOpenSessions, onCopy, onNotify,
+  actionRevision = 0, taskName, activeTab, onTabChange, hideTabBar = false, onOpenAgent, onOpenSessions, onAnalyzeTrace, onCopy, onNotify,
 }: {
   actionRevision?: number; taskName?: string; activeTab?: ObsTab; onTabChange?: (tab: ObsTab) => void; hideTabBar?: boolean;
   onOpenAgent?: (taskName: string) => void;
-  onOpenApplication?: (agentID: string) => void; onOpenSessions: (task?: string, sessionID?: string) => void;
+  onOpenSessions: (task?: string, sessionID?: string) => void;
+  onAnalyzeTrace?: (runID: string, taskName?: string, sessionID?: string) => void;
   onCopy?: (text: string) => void; onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { lang, t } = useI18n();
@@ -70,8 +95,11 @@ export function ObservabilityPanel({
   const setTab = (next: ObsTab) => { setInnerTab(next); onTabChange?.(next); };
   const [loadingStats, setLoadingStats] = useState(false), [stats, setStats] = useState<RunStats | null>(null);
   const [runs, setRuns] = useState<AgentRunRecord[]>([]), [runsTotal, setRunsTotal] = useState(0), [runsPage, setRunsPage] = useState(0), [loadingRuns, setLoadingRuns] = useState(false);
+  const [agentSessions, setAgentSessions] = useState<GlobalSessionSummary[]>([]), [loadingSessions, setLoadingSessions] = useState(false);
   const [sourceFilter, setSourceFilter] = useState(''), [statusFilter, setStatusFilter] = useState(''), [searchQuery, setSearchQuery] = useState('');
   const [activeTraceRunID, setActiveTraceRunID] = useState<string | null>(null);
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('runs');
+  const [activeBucketIdx, setActiveBucketIdx] = useState<number | null>(null);
 
   const loadStats = useCallback(async () => {
     setLoadingStats(true);
@@ -82,19 +110,80 @@ export function ObservabilityPanel({
   const loadRuns = useCallback(async () => {
     setLoadingRuns(true);
     try {
-      const res = await hubAPI.listRuns({ task: taskName, source: sourceFilter || undefined, status: statusFilter || undefined, q: searchQuery.trim() || undefined, limit: pageSize, offset: runsPage * pageSize });
+      const res = await hubAPI.listRuns({
+        task: taskName,
+        source: sourceFilter || undefined,
+        status: statusFilter || undefined,
+        q: searchQuery.trim() || undefined,
+        root_only: !isScoped && sourceFilter !== 'collab' ? true : undefined,
+        limit: pageSize,
+        offset: runsPage * pageSize,
+      });
       setRuns(res.runs || []); setRunsTotal(res.total || 0);
     } catch (err) { onNotify?.(t('加载调用历史失败: {err}', 'Failed to load runs: {err}', { err: (err as Error).message }), 'err'); } finally { setLoadingRuns(false); }
-  }, [taskName, sourceFilter, statusFilter, searchQuery, runsPage, onNotify, t]);
+  }, [isScoped, taskName, sourceFilter, statusFilter, searchQuery, runsPage, onNotify, t]);
+
+  const loadSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    try {
+      const res = await hubAPI.listGlobalSessions({ ...(taskName ? { task: taskName } : {}), limit: 50 });
+      setAgentSessions(res.sessions || []);
+    } catch (err) {
+      onNotify?.(t('加载会话列表失败: {err}', 'Failed to load sessions: {err}', { err: (err as Error).message }), 'err');
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [taskName, onNotify, t]);
+
+  const hasRunningRuns = useMemo(
+    () => runs.some((r) => r.status === 'running') || (stats?.running_runs ?? 0) > 0,
+    [runs, stats?.running_runs],
+  );
 
   useEffect(() => { void loadStats(); }, [loadStats]);
   useEffect(() => { void loadRuns(); }, [loadRuns]);
+  useEffect(() => { void loadSessions(); }, [loadSessions, refresh, actionRevision]);
+
+  useEffect(() => {
+    if (!hasRunningRuns) return;
+    let alive = true;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      hubAPI.listRuns({
+        task: taskName,
+        source: sourceFilter || undefined,
+        status: statusFilter || undefined,
+        q: searchQuery.trim() || undefined,
+        root_only: !isScoped && sourceFilter !== 'collab' ? true : undefined,
+        limit: pageSize,
+        offset: runsPage * pageSize,
+      }).then((res) => {
+        if (!alive) return;
+        setRuns(res.runs || []);
+        setRunsTotal(res.total || 0);
+      }).catch(() => { /* ignore transient poll error */ });
+    }, 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [hasRunningRuns, isScoped, taskName, sourceFilter, statusFilter, searchQuery, runsPage]);
 
   const maxRuns = useMemo(() => Math.max(1, ...(stats?.time_series || []).map((b) => b.total_runs)), [stats]);
   const maxDur = useMemo(() => Math.max(1, ...(stats?.time_series || []).map((b) => b.avg_duration_ms)), [stats]);
   const maxCost = useMemo(() => Math.max(0.000001, ...(stats?.time_series || []).map((b) => b.estimated_cost)), [stats]);
+  const timeSeries = stats?.time_series || [];
+  const selectedBucketIdx = activeBucketIdx !== null && activeBucketIdx < timeSeries.length
+    ? activeBucketIdx
+    : (timeSeries.length > 0 ? timeSeries.length - 1 : -1);
+  const selectedBucket = selectedBucketIdx >= 0 ? timeSeries[selectedBucketIdx] : null;
+  const trendMax = trendMetric === 'runs' ? maxRuns : trendMetric === 'duration' ? maxDur : maxCost;
+  const formatTrendTick = (v: number) => (
+    trendMetric === 'runs'
+      ? Math.round(v).toLocaleString()
+      : trendMetric === 'duration'
+        ? formatDuration(v)
+        : formatCost(v, stats?.cost_currency)
+  );
   const costDisplay = useMemo(() => {
-    if (!stats) return '¥0.0000';
+    if (!stats) return '—';
     const entries = Object.entries(stats.cost_by_currency || {}).filter(([, v]) => v > 0);
     return entries.length > 1 ? entries.map(([c, v]) => formatCost(v, c)).join(' + ') : formatCost(stats.estimated_cost, stats.cost_currency);
   }, [stats]);
@@ -106,20 +195,21 @@ export function ObservabilityPanel({
           {!hideTabBar && (
             <Tabs value={tab} onChange={setTab} items={[
               { id: 'overview', label: t('概览与费用', 'Overview & Cost'), icon: BarChart3 },
-              { id: 'lifecycle', label: t('启动与会话', 'Startup & Sessions'), icon: Activity },
-              { id: 'traces', label: `${t('调用链路', 'Traces')}${runsTotal > 0 ? ` (${runsTotal})` : ''}`, icon: GitBranch },
+              { id: 'lifecycle', label: t('会话', 'Sessions'), icon: MessagesSquare, badge: agentSessions.length || undefined },
+              { id: 'traces', label: t('调用链路', 'Traces'), icon: GitBranch, badge: runsTotal || undefined },
             ]} />
           )}
-          <Btn variant="ghost" size="xs" onClick={() => onOpenSessions(taskName)}><History className="h-3.5 w-3.5" /> {t('查看会话', 'View Sessions')}</Btn>
         </div>
         <div className="flex items-center gap-2">
-          <Tabs value={range} onChange={setRange} items={[
-            { id: '24h', label: '24h' },
-            { id: '7d', label: t('7天', '7d') },
-            { id: '30d', label: t('30天', '30d') },
-            { id: 'all', label: t('全部', 'All') },
-          ]} />
-          <Btn onClick={() => { setRefresh((n) => n + 1); void loadStats(); void loadRuns(); }}><RefreshCw className={`h-3.5 w-3.5 ${loadingStats || loadingRuns ? 'animate-spin' : ''}`} />{t('刷新', 'Refresh')}</Btn>
+          {tab !== 'lifecycle' && (
+            <Tabs value={range} onChange={setRange} items={[
+              { id: '24h', label: '24h' },
+              { id: '7d', label: t('7天', '7d') },
+              { id: '30d', label: t('30天', '30d') },
+              { id: 'all', label: t('全部', 'All') },
+            ]} />
+          )}
+          <Btn onClick={() => { setRefresh((n) => n + 1); void loadStats(); void loadRuns(); void loadSessions(); }}><RefreshCw className={`h-3.5 w-3.5 ${loadingStats || loadingRuns || loadingSessions ? 'animate-spin' : ''}`} />{t('刷新', 'Refresh')}</Btn>
         </div>
       </div>
 
@@ -146,66 +236,216 @@ export function ObservabilityPanel({
         </div>
       )}
 
-      {tab !== 'traces' && <LifecyclePanel key={range} task={taskName} range={range} refresh={refresh + actionRevision} detailed={tab === 'lifecycle'} onDetails={() => setTab('lifecycle')} onOpenSessions={onOpenSessions} onOpenAgent={onOpenAgent} />}
+      {tab === 'lifecycle' && (
+        <div className={`${CLS.card} overflow-hidden`}>
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-xs dark:border-zinc-800">
+            <span className="font-semibold text-slate-900 dark:text-zinc-100">{t('会话列表 · {n}', 'Sessions · {n}', { n: agentSessions.length })}</span>
+            <Btn variant="ghost" size="xs" onClick={() => onOpenSessions(taskName)}>
+              <ExternalLink className="h-3.5 w-3.5" /> {t('在会话中心打开', 'Open in Sessions')}
+            </Btn>
+          </div>
+          {loadingSessions && !agentSessions.length ? (
+            <TableSkeletonRows rows={5} cols={isScoped ? 7 : 8} />
+          ) : !agentSessions.length ? (
+            <div className="p-4">
+              <EmptyState
+                compact
+                icon={<MessagesSquare className="h-5 w-5" />}
+                title={t('暂无会话', 'No sessions yet')}
+                desc={t('发起会话后，每轮调用、耗时和费用会同步记录于此。', 'Start a session to track turns, latency, and cost here.')}
+                action={(
+                  <Btn variant="primary" size="xs" onClick={() => onOpenSessions(taskName)}>
+                    <MessagesSquare className="h-3.5 w-3.5" /> {t('前往发起会话', 'Start Session')}
+                  </Btn>
+                )}
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full table-fixed min-w-[880px] text-left text-xs whitespace-nowrap">
+                <thead className="bg-slate-50/80 dark:bg-zinc-950/60">
+                  <tr>
+                    <th className={`${CLS.th} w-[136px]`}>ID</th>
+                    <th className={CLS.th}>{t('会话', 'Session')}</th>
+                    {!isScoped && <th className={`${CLS.th} w-[156px]`}>Agent</th>}
+                    <th className={`${CLS.th} w-[78px] text-center`}>{t('状态', 'Status')}</th>
+                    <th className={`${CLS.th} w-[74px] text-center`}>{t('消息数', 'Messages')}</th>
+                    <th className={`${CLS.th} w-[80px] text-center`}>Token</th>
+                    <th className={`${CLS.th} w-[88px] text-center`}>{t('费用', 'Cost')}</th>
+                    <th className={`${CLS.th} w-[116px] text-center`}>{t('最近活跃', 'Last Active')}</th>
+                    <th className={`${CLS.th} w-[80px] text-center`}>{t('操作', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                  {agentSessions.map((s) => (
+                    <tr key={`${s.task_name}:${s.session_id}`} className={CLS.tr}>
+                      <td className="px-3.5 py-2.5">
+                        <button type="button" title={s.session_id} onClick={() => onOpenSessions(s.task_name, s.session_id)} className="block w-full truncate text-left font-mono font-semibold text-slate-800 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+                          {s.session_id}
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <button type="button" title={s.title || s.session_id} onClick={() => onOpenSessions(s.task_name, s.session_id)} className="block w-full truncate text-left font-medium text-slate-700 hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400">
+                          {s.title || s.session_id}
+                        </button>
+                      </td>
+                      {!isScoped && (
+                        <td className="px-3.5 py-2.5 font-medium text-slate-700 dark:text-zinc-200">
+                          {onOpenAgent ? (
+                            <button type="button" onClick={() => onOpenAgent(s.task_name)} title={s.task_name} className="block w-full truncate text-left text-blue-600 hover:underline dark:text-blue-400">
+                              {s.task_name}
+                            </button>
+                          ) : <span className="block w-full truncate">{s.task_name}</span>}
+                        </td>
+                      )}
+                      <td className="px-3.5 py-2.5 text-center">
+                        <Badge tone={s.running ? 'blue' : 'slate'}>{s.running ? t('执行中', 'Running') : t('空闲', 'Idle')}</Badge>
+                      </td>
+                      <td className="px-3.5 py-2.5 text-center font-mono tabular-nums text-slate-700 dark:text-zinc-200">{s.message_count}</td>
+                      <td className="px-3.5 py-2.5 text-center font-mono tabular-nums text-slate-700 dark:text-zinc-200">{formatTokens(s.total_tokens)}</td>
+                      <td className="px-3.5 py-2.5 text-center font-mono tabular-nums text-amber-700 dark:text-amber-300">{formatCost(s.estimated_cost, s.cost_currency)}</td>
+                      <td className="px-3.5 py-2.5 text-center font-mono text-slate-500">{formatTime(s.last_updated_at, lang)}</td>
+                      <td className="px-3.5 py-2.5 text-center">
+                        <Btn variant="primary" size="xs" onClick={() => onOpenSessions(s.task_name, s.session_id)}>
+                          <Eye className="h-3 w-3" /> {t('详情', 'Details')}
+                        </Btn>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {tab === 'overview' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className={`${CLS.card} p-4 lg:col-span-2`}>
-              <div className="mb-3">
-                <h4 className="text-sm font-semibold">{t('调用量、耗时与费用趋势', 'Runs, Latency & Cost Trend')}</h4>
-                <p className="text-[11.5px] text-slate-500">
-                  {range === '24h'
-                    ? t('按小时聚合（柱高：调用次数；圆点/标签：平均耗时与费用）', 'Hourly buckets (bar height: runs, avg duration, and cost)')
-                    : t('按天聚合（柱高：调用次数；圆点/标签：平均耗时与费用）', 'Daily buckets (bar height: runs, avg duration, and cost)')}
-                </p>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold">{t('运行指标趋势', 'Telemetry Trend')}</h4>
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                    {range === '24h'
+                      ? t('按小时聚合单指标分布，点击或聚焦柱体查看明细', 'Hourly single-metric distribution; hover or focus a bar to inspect')
+                      : t('按天聚合单指标分布，点击或聚焦柱体查看明细', 'Daily single-metric distribution; hover or focus a bar to inspect')}
+                  </p>
+                </div>
+                <Tabs
+                  value={trendMetric}
+                  onChange={setTrendMetric}
+                  items={[
+                    { id: 'runs', label: t('调用次数', 'Runs') },
+                    { id: 'duration', label: t('平均耗时', 'Avg Duration') },
+                    { id: 'cost', label: t('费用', 'Cost') },
+                  ]}
+                />
               </div>
-              {!stats?.time_series?.length ? <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-slate-200 text-xs text-slate-400 dark:border-zinc-800">{t('当前时间范围内暂无调用数据', 'No run data in selected time range')}</div> : (
-                <div className="space-y-3">
-                  <div className="flex h-44 items-end gap-2 overflow-x-auto pb-1 pt-4">
-                    {stats.time_series.map((b) => (
-                      <div
-                        key={b.bucket}
-                        className="group flex min-w-[44px] flex-1 flex-col items-center gap-1"
-                        title={t(
-                          '{bucket}\n调用: {total}（成功 {ok} / 失败 {fail}）\n平均耗时: {dur}\nToken: {tok}\n费用: {cost}',
-                          '{bucket}\nRuns: {total} (OK {ok} / Failed {fail})\nAvg Duration: {dur}\nTokens: {tok}\nCost: {cost}',
-                          {
-                            bucket: b.bucket,
-                            total: b.total_runs,
-                            ok: b.completed_runs,
-                            fail: b.failed_runs,
-                            dur: formatDuration(b.avg_duration_ms),
-                            tok: formatTokens(b.total_tokens),
-                            cost: formatCost(b.estimated_cost, stats.cost_currency),
-                          },
-                        )}
-                      >
-                        <div className="font-mono text-[10px] text-slate-500">{b.total_runs}</div>
-                        <div className="flex h-28 w-full items-end justify-center gap-1">
-                          <div className="w-3 rounded-t bg-blue-500/85 group-hover:bg-blue-600" style={{ height: `${Math.max(6, Math.round((b.total_runs / maxRuns) * 100))}%` }} />
-                          <div className="w-2 rounded-t bg-violet-400/80 group-hover:bg-violet-500" style={{ height: `${Math.max(4, Math.round((b.avg_duration_ms / maxDur) * 100))}%` }} />
-                          {b.estimated_cost > 0 && <div className="w-2 rounded-t bg-amber-400/85 group-hover:bg-amber-500" style={{ height: `${Math.max(4, Math.round((b.estimated_cost / maxCost) * 100))}%` }} />}
-                        </div>
-                        <div className="truncate text-[10px] text-slate-500">{b.bucket.slice(-5)}</div>
-                      </div>
+              {loadingStats && !timeSeries.length ? (
+                <div aria-hidden="true" className="space-y-3 pt-2">
+                  <div className="flex h-40 items-end gap-2">
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <div key={i} className="flex-1 animate-pulse rounded-t bg-slate-200/80 dark:bg-zinc-800" style={{ height: `${28 + ((i * 23) % 62)}%` }} />
                     ))}
                   </div>
-                  <div className="flex flex-wrap gap-4 border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-zinc-800">
-                    {[['bg-blue-500', t('调用次数', 'Runs')], ['bg-violet-400', t('平均耗时', 'Avg Duration')], ['bg-amber-400', t('费用', 'Cost')]].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-xs ${c}`} />{l}</span>)}
+                  <div className="h-8 w-full animate-pulse rounded-md bg-slate-100 dark:bg-zinc-800/70" />
+                </div>
+              ) : !timeSeries.length ? (
+                <EmptyState
+                  compact
+                  icon={<BarChart3 className="h-5 w-5" />}
+                  title={t('当前时间范围内暂无调用数据', 'No run data in selected time range')}
+                />
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex gap-2.5 pt-2">
+                    <div aria-hidden="true" className="flex h-36 w-14 shrink-0 flex-col justify-between pb-5 text-right font-mono text-[10.5px] tabular-nums text-slate-500 dark:text-zinc-400">
+                      <span className="truncate">{formatTrendTick(trendMax)}</span>
+                      <span className="truncate">{formatTrendTick(trendMax / 2)}</span>
+                      <span>0</span>
+                    </div>
+                    <div className="relative min-w-0 flex-1 overflow-x-auto">
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 bottom-5 flex flex-col justify-between">
+                        <div className="border-t border-dashed border-slate-200 dark:border-zinc-800" />
+                        <div className="border-t border-dashed border-slate-200/80 dark:border-zinc-800/80" />
+                        <div className="border-t border-slate-200 dark:border-zinc-800" />
+                      </div>
+                      <div className="relative flex h-36 items-end gap-1.5">
+                        {timeSeries.map((b, idx) => {
+                          const rawVal = trendMetric === 'runs' ? b.total_runs : trendMetric === 'duration' ? b.avg_duration_ms : b.estimated_cost;
+                          const pct = rawVal > 0 ? Math.max(4, Math.round((rawVal / trendMax) * 100)) : 0;
+                          const failPct = trendMetric === 'runs' && b.total_runs > 0 && b.failed_runs > 0
+                            ? Math.min(pct, Math.max(4, Math.round((b.failed_runs / b.total_runs) * pct)))
+                            : 0;
+                          const isSelected = idx === selectedBucketIdx;
+                          const barTone = trendMetric === 'runs'
+                            ? 'bg-blue-600 dark:bg-blue-500'
+                            : trendMetric === 'duration'
+                              ? 'bg-violet-500 dark:bg-violet-400'
+                              : 'bg-amber-500 dark:bg-amber-400';
+                          return (
+                            <button
+                              key={b.bucket}
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={`${b.bucket}: ${formatTrendTick(rawVal)}`}
+                              onMouseEnter={() => setActiveBucketIdx(idx)}
+                              onFocus={() => setActiveBucketIdx(idx)}
+                              onClick={() => setActiveBucketIdx(idx)}
+                              className="group flex h-full min-w-[28px] flex-1 flex-col items-center justify-end gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+                            >
+                              <div className="flex h-[calc(100%-20px)] w-full items-end justify-center">
+                                {pct > 0 ? (
+                                  <div
+                                    className={`flex w-full max-w-[24px] flex-col justify-end overflow-hidden rounded-t-sm transition-all duration-150 ${isSelected ? 'opacity-100 ring-2 ring-blue-500/30 dark:ring-blue-400/35' : 'opacity-75 group-hover:opacity-100'}`}
+                                    style={{ height: `${pct}%` }}
+                                  >
+                                    {failPct > 0 && (
+                                      <div className="w-full bg-red-500" style={{ height: `${Math.round((failPct / pct) * 100)}%` }} />
+                                    )}
+                                    <div className={`w-full flex-1 ${barTone}`} />
+                                  </div>
+                                ) : (
+                                  <div className="h-[2px] w-full max-w-[24px] rounded-full bg-slate-200 dark:bg-zinc-800" />
+                                )}
+                              </div>
+                              <span className={`h-4 truncate font-mono text-[10px] leading-4 ${isSelected ? 'font-semibold text-slate-900 dark:text-zinc-100' : 'text-slate-500 dark:text-zinc-400'}`}>
+                                {b.bucket.slice(-5)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
+                  {selectedBucket && (
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-slate-200/80 bg-slate-50/80 px-3 py-2 font-mono text-[11px] text-slate-700 dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-300">
+                      <span className="font-semibold text-slate-900 dark:text-zinc-100">{selectedBucket.bucket}</span>
+                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+                        <span>{t('调用 {n}', 'Runs {n}', { n: selectedBucket.total_runs })}</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{t('成功 {n}', 'OK {n}', { n: selectedBucket.completed_runs })}</span>
+                        {selectedBucket.failed_runs > 0 && (
+                          <span className="text-red-600 dark:text-red-400">{t('失败 {n}', 'Fail {n}', { n: selectedBucket.failed_runs })}</span>
+                        )}
+                        <span>{t('耗时 {dur}', 'Avg {dur}', { dur: formatDuration(selectedBucket.avg_duration_ms) })}</span>
+                        <span>Token {formatTokens(selectedBucket.total_tokens)}</span>
+                        <span className="font-semibold text-amber-700 dark:text-amber-300">{formatCost(selectedBucket.estimated_cost, stats?.cost_currency)}</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
             <div className={`${CLS.card} p-4`}>
               <h4 className="mb-3 text-sm font-semibold">{t('调用来源分布', 'Runs by Source')}</h4>
-              {!stats?.by_source?.length ? <div className="flex h-40 items-center justify-center text-xs text-slate-400">{t('暂无来源记录', 'No source data')}</div> : (
+              {!stats?.by_source?.length ? <div className="flex h-40 items-center justify-center text-xs text-slate-500 dark:text-zinc-400">{t('暂无来源记录', 'No source data')}</div> : (
                 <div className="space-y-3">
                   {stats.by_source.map((item) => {
                     const sm = sourceMeta(item.source, lang), pct = stats.total_runs > 0 ? Math.round((item.total_runs / stats.total_runs) * 100) : 0;
                     return (
                       <div key={item.source} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${sm.cls}`}>{sm.label}</span><span className="font-mono text-[11.5px] text-slate-600 dark:text-zinc-300">{t('{n} 次 ({pct}%) · {dur}', '{n} runs ({pct}%) · {dur}', { n: item.total_runs, pct, dur: formatDuration(item.avg_duration_ms) })}</span></div>
+                        <div className="flex items-center justify-between text-xs"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${sm.cls}`}>{sm.label}</span><span className="font-mono text-[11.5px] text-slate-600 dark:text-zinc-300">{t('{n} 次 · {pct}% · {dur}', '{n} runs · {pct}% · {dur}', { n: item.total_runs, pct, dur: formatDuration(item.avg_duration_ms) })}</span></div>
                         <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(4, pct)}%` }} /></div>
                       </div>
                     );
@@ -215,15 +455,14 @@ export function ObservabilityPanel({
             </div>
           </div>
 
-          {!isScoped && stats?.by_smart_agent?.length ? <BreakdownTable heading={t('应用调用耗时与费用', 'App Latency & Cost')} colName={t('应用', 'App')} rows={stats.by_smart_agent.map((sa) => ({ key: sa.smart_agent_id, title: sa.smart_agent_name || sa.smart_agent_id, sub: sa.smart_agent_id, tone: 'indigo', ...sa, onClick: () => onOpenApplication?.(sa.smart_agent_id) }))} /> : null}
-          {!isScoped && stats?.by_agent?.length ? <BreakdownTable heading={t('各 Agent 实例耗时与费用排行', 'Agent Instance Latency & Cost')} colName={t('Agent 实例', 'Agent Instance')} rows={stats.by_agent.map((ag) => ({ key: ag.task_name, title: ag.task_name, tone: 'blue', ...ag, onClick: () => onOpenAgent?.(ag.task_name) }))} /> : null}
+          {!isScoped && stats?.by_agent?.length ? <BreakdownTable heading={t('各 Agent 耗时与费用排行', 'Agent Latency & Cost')} colName="Agent" rows={stats.by_agent.map((ag) => ({ key: ag.task_name, title: ag.task_name, tone: 'blue', ...ag, onClick: () => onOpenAgent?.(ag.task_name) }))} /> : null}
 
           <div className={`${CLS.card} overflow-hidden`}>
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
               <h4 className="text-sm font-semibold">{t('最近调用记录', 'Recent Runs')}</h4>
               <button type="button" onClick={() => setTab('traces')} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">{t('查看全部链路 →', 'View all traces →')}</button>
             </div>
-            <RunsTable runs={runs.slice(0, 8)} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} onOpenApplication={onOpenApplication} />
+            <RunsTable runs={runs.slice(0, 8)} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} />
           </div>
         </div>
       )}
@@ -241,8 +480,8 @@ export function ObservabilityPanel({
                 { value: '', label: t('全部来源', 'All Sources') },
                 { value: 'api_invoke', label: t('API 调用', 'API Invoke') },
                 { value: 'a2a', label: t('A2A 协议', 'A2A Protocol') },
-                { value: 'ui_chat', label: t('调试台', 'Playground') },
-                { value: 'team', label: t('多 Agent 协作', 'Multi-Agent') },
+                { value: 'ui_chat', label: t('平台对话', 'Platform Chat') },
+                { value: 'team', label: t('Agent 团队', 'Agent Team') },
                 { value: 'collab', label: t('子 Agent 委派', 'Sub-Agent') },
               ]}
             />
@@ -261,60 +500,69 @@ export function ObservabilityPanel({
             />
           </div>
           <div className={`${CLS.card} overflow-hidden`}>
-            <RunsTable runs={runs} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} onOpenApplication={onOpenApplication} />
-            {runsTotal > pageSize && <Pager className="border-t border-slate-100 px-4 py-2.5 dark:border-zinc-800" page={runsPage} totalPages={Math.max(1, Math.ceil(runsTotal / pageSize))} total={runsTotal} loading={loadingRuns} onPage={setRunsPage} />}
+            <RunsTable runs={runs} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} />
+            {runsTotal > pageSize && <Pager className="border-t border-slate-200/80 bg-[#f7f8fa]/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/40" page={runsPage} totalPages={Math.max(1, Math.ceil(runsTotal / pageSize))} total={runsTotal} loading={loadingRuns} onPage={setRunsPage} />}
           </div>
         </div>
       )}
 
-      <TraceDrawer runID={activeTraceRunID} onClose={() => setActiveTraceRunID(null)} onCopy={onCopy} onOpenAgent={(n) => { setActiveTraceRunID(null); onOpenAgent?.(n); }} />
+      <TraceDrawer runID={activeTraceRunID} onClose={() => setActiveTraceRunID(null)} onCopy={onCopy} onOpenAgent={(n) => { setActiveTraceRunID(null); onOpenAgent?.(n); }} onAnalyzeTrace={onAnalyzeTrace ? (rid, tn, sid) => { setActiveTraceRunID(null); onAnalyzeTrace(rid, tn, sid); } : undefined} />
     </div>
   );
 }
 
-function RunsTable({ runs, loading, showAgent, onSelectRun, onOpenAgent, onOpenApplication }: {
+function RunsTable({ runs, loading, showAgent, onSelectRun, onOpenAgent }: {
   runs: AgentRunRecord[]; loading: boolean; showAgent: boolean; onSelectRun: (runID: string) => void;
-  onOpenAgent?: (taskName: string) => void; onOpenApplication?: (agentID: string) => void;
+  onOpenAgent?: (taskName: string) => void;
 }) {
   const { lang, t } = useI18n();
-  if (loading && !runs.length) return <Spinner label={t('加载调用记录...', 'Loading runs...')} />;
-  if (!runs.length) return <div className="py-12 text-center text-xs text-slate-400">{t('暂无调用记录（通过调试台、REST API 或 A2A 发起调用后将自动记录）', 'No runs yet (calls via Playground, REST API, or A2A are recorded automatically)')}</div>;
+  if (loading && !runs.length) return <TableSkeletonRows rows={5} cols={showAgent ? 8 : 7} />;
+  if (!runs.length) return <div className="p-4"><EmptyState compact icon={<GitBranch className="h-5 w-5" />} title={t('暂无调用记录', 'No runs yet')} desc={t('通过平台对话、REST API 或 A2A 发起调用后将自动记录。', 'Calls via Platform Chat, REST API, or A2A are recorded automatically.')} /></div>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="bg-slate-50/80 dark:bg-zinc-950/60">
           <tr>
-            <th className={CLS.th}>{t('时间', 'Time')}</th>
-            {showAgent && <th className={CLS.th}>{t('应用 / 实例', 'App / Instance')}</th>}
-            <th className={CLS.th}>{t('来源 / 调用者', 'Source / Caller')}</th>
-            <th className={CLS.th}>{t('Prompt 摘要', 'Prompt')}</th>
-            <th className={CLS.th}>{t('耗时 / TTFT', 'Duration / TTFT')}</th>
-            <th className={CLS.th}>{t('Token / 费用', 'Tokens / Cost')}</th>
-            <th className={CLS.th}>{t('状态', 'Status')}</th>
+            <th className={`${CLS.th} text-center`}>{t('时间', 'Time')}</th>
+            {showAgent && <th className={CLS.th}>Agent</th>}
+            <th className={`${CLS.th} text-center`}>{t('来源', 'Source')}</th>
+            <th className={CLS.th}>{t('调用者', 'Caller')}</th>
+            <th className={CLS.th}>Prompt</th>
+            <th className={`${CLS.th} text-center`}>{t('耗时', 'Duration')}</th>
+            <th className={`${CLS.th} text-center`}>Token</th>
+            <th className={`${CLS.th} text-center`}>{t('费用', 'Cost')}</th>
+            <th className={`${CLS.th} text-center`}>{t('状态', 'Status')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
           {runs.map((r) => {
             const sm = sourceMeta(r.source, lang), st = statusMeta(r.status, lang), tok = (r.input_tokens ?? 0) + (r.output_tokens ?? 0);
+            const caller = r.caller_name || r.session_id || 'default';
             return (
               <tr key={r.id} onClick={() => onSelectRun(r.id)} className={`cursor-pointer transition ${CLS.tr}`}>
-                <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-500">{formatTime(r.created_at, lang)}</td>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center font-mono text-[11px] text-slate-600 dark:text-zinc-400">{formatTime(r.created_at, lang)}</td>
                 {showAgent && (
                   <td className="whitespace-nowrap px-3.5 py-2.5">
-                    <div className="flex flex-col gap-0.5">
-                      {r.smart_agent_name && <button type="button" onClick={(e) => { e.stopPropagation(); if (r.smart_agent_id) onOpenApplication?.(r.smart_agent_id); }} className="w-fit rounded bg-indigo-50 px-1.5 py-0.2 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300">{t('应用: {name}', 'App: {name}', { name: r.smart_agent_name })}</button>}
-                      <button type="button" onClick={(e) => { e.stopPropagation(); onOpenAgent?.(r.task_name); }} className="text-left font-semibold hover:text-blue-600 dark:hover:text-blue-400">{r.task_name}</button>
-                    </div>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onOpenAgent?.(r.task_name); }} className="rounded text-left font-semibold hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:hover:text-blue-400">{r.task_name}</button>
                   </td>
                 )}
-                <td className="whitespace-nowrap px-3.5 py-2.5"><div className="flex flex-col gap-0.5"><span className={`inline-flex w-fit rounded-full border px-2 py-0.2 text-[10px] font-medium ${sm.cls}`}>{sm.label}</span><span className="max-w-[140px] truncate text-[10.5px] text-slate-500">{r.caller_name || r.session_id || 'default'}</span></div></td>
-                <td className="max-w-[280px] px-3.5 py-2.5">
-                  <div className="truncate font-medium">{r.prompt || t('(空)', '(empty)')}</div>
-                  <div className="mt-0.5 flex items-center gap-2 font-mono text-[10.5px] text-slate-400"><span>{r.id}</span>{(r.tool_call_count ?? 0) > 0 && <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400"><Wrench className="h-2.5 w-2.5" />{r.tool_call_count}</span>}{r.parent_run_id && <span className="inline-flex items-center gap-0.5 text-purple-600 dark:text-purple-400"><GitBranch className="h-2.5 w-2.5" /> {t('子链路', 'Child Span')}</span>}</div>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center"><span className={`inline-flex w-fit rounded-full border px-2 py-0.5 text-[11px] font-medium ${sm.cls}`}>{sm.label}</span></td>
+                <td className="max-w-[140px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-zinc-400" title={caller}>{caller}</td>
+                <td className="max-w-[320px] xl:max-w-[480px] 2xl:max-w-[680px] px-3.5 py-2.5 font-medium">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onSelectRun(r.id); }}
+                    title={r.prompt ? `${r.prompt}\n${r.id}` : r.id}
+                    aria-label={t('查看调用链路 {id}', 'Inspect trace {id}', { id: r.id })}
+                    className="block w-full truncate rounded text-left hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:hover:text-blue-400"
+                  >
+                    {r.prompt || '—'}
+                  </button>
                 </td>
-                <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px]"><div className="font-medium">{formatDuration(r.duration_ms)}</div>{(r.first_token_ms ?? 0) > 0 && <div className="text-[10px] text-slate-400">TTFT {formatDuration(r.first_token_ms)}</div>}</td>
-                <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px]"><div>{tok > 0 ? formatTokens(tok) : '-'}</div>{(r.estimated_cost ?? 0) > 0 && <div className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">{formatCost(r.estimated_cost, r.cost_currency)}</div>}</td>
-                <td className="whitespace-nowrap px-3.5 py-2.5"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${st.cls}`}>{st.label}</span></td>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center font-mono text-[11px] font-medium tabular-nums" title={(r.first_token_ms ?? 0) > 0 ? `TTFT ${formatDuration(r.first_token_ms)}` : undefined}>{formatDuration(r.duration_ms)}</td>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center font-mono text-[11px] tabular-nums">{tok > 0 ? formatTokens(tok) : '—'}</td>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center font-mono text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">{(r.estimated_cost ?? 0) > 0 ? formatCost(r.estimated_cost, r.cost_currency) : '—'}</td>
+                <td className="whitespace-nowrap px-3.5 py-2.5 text-center"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${st.cls}`}>{st.label}</span></td>
               </tr>
             );
           })}

@@ -13,10 +13,12 @@ import (
 
 	"github.com/NeverTeaser/apex/docs"
 	"github.com/NeverTeaser/apex/internal/config"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/infra/ax"
 	"github.com/NeverTeaser/apex/internal/infra/k8s"
 	"github.com/NeverTeaser/apex/internal/infra/minio"
 	"github.com/NeverTeaser/apex/internal/infra/postgres"
+	"github.com/NeverTeaser/apex/internal/infra/redis"
 	"github.com/NeverTeaser/apex/internal/service"
 	"github.com/NeverTeaser/apex/internal/transport/httpapi"
 )
@@ -66,29 +68,58 @@ func main() {
 	var pgStore *postgres.Store
 	if cfg.PostgresDSN != "" {
 		c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		if pgStore, err = postgres.Open(c, cfg.PostgresDSN); err != nil {
+		if pgStore, err = postgres.OpenWithMaxConns(c, cfg.PostgresDSN, cfg.DatabaseMaxOpenConns); err != nil {
 			cancel()
 			fatal(logger, "init PostgreSQL + goose migrations failed", "error", err)
 		}
 		ver, _ := pgStore.CurrentMigrationVersion(c)
-		logger.Info("PostgreSQL metadata store ready", "goose_version", ver)
+		logger.Info("PostgreSQL metadata store ready", "goose_version", ver, "max_open_conns", cfg.DatabaseMaxOpenConns)
 		cancel()
 		defer pgStore.Close()
 	}
+	var redisClient *redis.Client
+	if cfg.RedisURL != "" {
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if redisClient, err = redis.Open(c, cfg.RedisURL); err != nil {
+			cancel()
+			if strings.EqualFold(cfg.HAMode, "redis") {
+				fatal(logger, "init Redis client failed under HA_MODE=redis", "error", err)
+			}
+			logger.Warn("init Redis client failed; falling back to local hot state", "error", err)
+		} else {
+			logger.Info("Redis hot-state store ready")
+			cancel()
+			defer redisClient.Close()
+		}
+	}
 
 	hubSvc := service.NewHubService(cfg, axClient, secretClient, minioClient, service.NewSessionHub(), logger, docs.AgentSpecMD)
+	if redisClient != nil {
+		hubSvc.WithRedisStore(redisClient)
+	}
+	if pgStore != nil {
+		var locker harness.SessionLocker
+		if redisClient != nil {
+			locker = redisClient
+		}
+		hubSvc.WithHarnessEngine(harness.NewEngine(cfg.DirectMaxConcurrentRuns, locker))
+	}
 	{
 		imgCtx, cancelImg := context.WithTimeout(context.Background(), 10*time.Second)
 		hubSvc.ResolveConfiguredImages(imgCtx)
+		hubSvc.EnsureCoreDNSEgressZone(imgCtx)
 		cancelImg()
 	}
 	if pgStore != nil {
 		hubSvc.WithMetadataStore(pgStore)
-		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		hubSvc.SyncLegacyFromMinIO(c)
 		hubSvc.EnsureDefaultTenant(c)
 		hubSvc.EnsureDefaultModelConfig(c)
 		hubSvc.EnsureDefaultAdmin(c)
+		hubSvc.SyncTenantCredentialPolicies(c)
+		hubSvc.SyncDefaultGateways(c)
+		hubSvc.MigrateLegacyBuiltinTasks(c)
 		cancel()
 	}
 	ctx, cancelBg := context.WithCancel(context.Background())
@@ -97,9 +128,11 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 	go hubSvc.StartAutoSuspender(ctx)
+	go hubSvc.StartLazySandboxReaper(ctx)
 	go hubSvc.StartRetentionPruner(ctx)
 	go hubSvc.StartWebhookWorker(ctx)
 	go hubSvc.StartDreamWorker(ctx)
+	go hubSvc.StartTriggerScheduler(ctx)
 	if strings.EqualFold(cfg.HAMode, "postgres") {
 		if pgStore == nil {
 			fatal(logger, "HA_MODE=postgres requires PostgreSQL (DATABASE_URL); refusing to degrade to local mode")
@@ -115,6 +148,25 @@ func main() {
 			fatal(logger, "verify postgres HA bus LISTEN/NOTIFY failed; refusing to degrade to local mode", "error", berr)
 		}
 		logger.Info("multi-replica HA bus enabled", "mode", "postgres", "instance_id", pgBus.InstanceID())
+	} else if strings.EqualFold(cfg.HAMode, "redis") {
+		if redisClient == nil {
+			fatal(logger, "HA_MODE=redis requires REDIS_URL; refusing to degrade to local mode")
+		}
+		redisBus, berr := redis.NewClusterBus(redisClient, "apex:ha:bus", logger)
+		if berr != nil {
+			fatal(logger, "init redis HA bus failed; refusing to degrade to local mode", "error", berr)
+		}
+		verifyCtx, cancelVerify := context.WithTimeout(ctx, 10*time.Second)
+		berr = hubSvc.EnableClusterBus(verifyCtx, ctx, redisBus)
+		cancelVerify()
+		if berr != nil {
+			fatal(logger, "verify redis HA bus failed; refusing to degrade to local mode", "error", berr)
+		}
+		logger.Info("multi-replica HA bus enabled", "mode", "redis", "instance_id", redisBus.InstanceID())
+	}
+	if redisClient != nil {
+		go redisClient.SubscribeInvalidations(ctx, hubSvc.HandleCacheInvalidation)
+		go redisClient.SubscribeCancels(ctx, hubSvc.HandleRemoteCancel)
 	}
 
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: httpapi.NewServer(hubSvc, webDistFS(), logger).Handler(), ReadHeaderTimeout: 15 * time.Second}
@@ -124,6 +176,7 @@ func main() {
 			fatal(logger, "http server error", "error", err)
 		}
 	}()
+	go hubSvc.StartWarmSandboxPool(ctx)
 	sig := <-sigCh
 	hubSvc.BeginDrain()
 	if sig == syscall.SIGTERM {
@@ -140,6 +193,7 @@ func main() {
 	}
 	logger.Info("shutting down gracefully...")
 	cancelBg()
+	hubSvc.Hub().CloseAllLocalBridges()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)

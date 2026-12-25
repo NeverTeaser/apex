@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import {
   AlertCircle,
   ArrowRight,
+  BookOpen,
   Eye,
   EyeOff,
   Languages,
@@ -20,6 +21,7 @@ interface LoginPageProps {
   brandName?: string;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onOpenDocs?: () => void;
   onLoggedIn: (user: User) => void;
 }
 
@@ -56,7 +58,7 @@ function makeRandomDot(cols: number, rows: number, key: number, initialDelay: bo
   };
 }
 
-export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn }: LoginPageProps) {
+export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs, onLoggedIn }: LoginPageProps) {
   const { lang, toggleLang, t } = useI18n();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -177,7 +179,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
           </p>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-500">
+        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-400">
           <span>{brandName}</span>
           <span>Agent Execution</span>
         </div>
@@ -191,11 +193,22 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
             <span className="text-sm font-bold tracking-tight">{brandName}</span>
           </div>
           <div className="flex items-center gap-2">
+            {onOpenDocs && (
+              <button
+                type="button"
+                onClick={onOpenDocs}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>{t('文档', 'Docs')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleLang}
               title={t('Switch to English', '切换为中文')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              aria-label={t('Switch to English', '切换为中文')}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
             >
               <Languages className="h-3.5 w-3.5" />
               <span>{lang === 'en' ? '中文' : 'EN'}</span>
@@ -204,7 +217,8 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
               type="button"
               onClick={onToggleTheme}
               title={theme === 'dark' ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
-              className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              aria-label={theme === 'dark' ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -235,7 +249,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={t('请输入用户名', 'Enter your username')}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pr-3.5 pl-10 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-blue-500"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2.5 pr-3.5 pl-10 text-xs text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-blue-500"
                 />
               </div>
             </div>
@@ -253,14 +267,13 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t('请输入密码', 'Enter your password')}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pr-10 pl-10 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-blue-500"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2.5 pr-10 pl-10 text-xs text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-blue-500"
                 />
                 <button
                   type="button"
-                  tabIndex={-1}
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')}
-                  className="absolute top-1/2 right-2.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="absolute top-1/2 right-2.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 >
                   {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
@@ -271,7 +284,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
               <div
                 key={errorSeq}
                 role="alert"
-                className="login-shake flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+                className="login-shake flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span className="leading-relaxed">{error}</span>
@@ -281,7 +294,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
             <button
               type="submit"
               disabled={submitting}
-              className="group mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition duration-200 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+              className="group mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition duration-150 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? (
                 <>
@@ -298,7 +311,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onLoggedIn
           </form>
         </div>
 
-        <div className="text-center text-[11px] text-slate-400 dark:text-zinc-500">
+        <div className="text-center text-[11px] text-slate-500 dark:text-zinc-400">
           {brandName}
         </div>
       </section>

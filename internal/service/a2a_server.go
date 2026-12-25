@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/pkg/a2a"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -37,15 +38,26 @@ func (s *HubService) BuildA2AAgentCard(ctx context.Context, baseURL, atespace, t
 		return nil, errInvalid("agent slug is required")
 	}
 	return withTask(ctx, s, atespace, taskName, false, func(ns string) (*a2a.AgentCard, error) {
-		taskMap, err := s.ax.GetTask(ctx, ns, taskName)
-		if err != nil {
-			return nil, pick(isNotFoundError(err), errNotFound("agent %s/%s not found", ns, taskName), errUp(err))
+		var runner, desc, wsName string
+		if s.harness != nil {
+			if ha, err := s.getHarnessAgent(ctx, ns, taskName); err == nil && ha != nil {
+				runner = harness.RunnerName
+				desc = defaultStr(ha.Description, fmt.Sprintf("%s hosted agent (%s runner) in tenant %s", s.BrandName(), runner, ns))
+				wsName = ha.WorkspaceName
+			}
 		}
-		online, liveRunner, _ := s.hub.IsOnline(ns, taskName)
-		runner := defaultStr(pick(online, liveRunner, ""), defaultStr(mapStr(taskMap, "metadata", "labels", "runner"), "agent"))
-		desc := defaultStr(mapStr(taskMap, "spec", "goal", "text"), fmt.Sprintf("%s hosted agent (%s runner) in tenant %s", s.BrandName(), runner, ns))
+		if runner == "" {
+			taskMap, err := s.ax.GetTask(ctx, ns, taskName)
+			if err != nil {
+				return nil, pick(isNotFoundError(err), errNotFound("agent %s/%s not found", ns, taskName), errUp(err))
+			}
+			online, liveRunner, _ := s.hub.IsOnline(ns, taskName)
+			runner = defaultStr(pick(online, liveRunner, ""), defaultStr(mapStr(taskMap, "metadata", "labels", "runner"), "agent"))
+			desc = defaultStr(mapStr(taskMap, "spec", "goal", "text"), fmt.Sprintf("%s hosted agent (%s runner) in tenant %s", s.BrandName(), runner, ns))
+			wsName = mapStr(taskMap, "spec", "workspace", "name")
+		}
 		base, tags := strings.TrimRight(baseURL, "/"), []string{"apex", runner, "tenant:" + ns}
-		if wsName := mapStr(taskMap, "spec", "workspace", "name"); wsName != "" {
+		if wsName != "" {
 			tags = append(tags, "workspace:"+wsName)
 		}
 		return &a2a.AgentCard{
@@ -105,7 +117,7 @@ func (s *HubService) A2ASendMessage(ctx context.Context, baseURL, atespace, task
 		if req.Configuration != nil && req.Configuration.ReturnImmediately {
 			if p, err := s.prepareA2ALiveRun(ctx, ns, taskName, req, cbURL, cbSecret, nil); err != nil {
 				return nil, err
-			} else if err := s.hub.DispatchAsync(ns, taskName, p.downlink); err != nil {
+			} else if err := s.DispatchAsyncRun(ctx, ns, taskName, p.downlink); err != nil {
 				s.failOrphanedRun(ctx, p.runID, err.Error())
 				return nil, errUp(err)
 			} else {
@@ -132,7 +144,7 @@ func (s *HubService) A2AStartStream(ctx context.Context, atespace, taskName stri
 	return withTask(ctx, s, atespace, taskName, false, func(ns string) (*A2AStreamSession, error) {
 		if p, err := s.prepareA2ALiveRun(ctx, ns, taskName, req, "", "", onWaking); err != nil {
 			return nil, err
-		} else if evCh, cleanup, err := s.hub.OpenRequest(ns, taskName, p.downlink); err != nil {
+		} else if evCh, cleanup, err := s.OpenRunRequest(ctx, ns, taskName, p.downlink); err != nil {
 			s.failOrphanedRun(ctx, p.runID, err.Error())
 			return nil, errUp(err)
 		} else {
@@ -141,7 +153,7 @@ func (s *HubService) A2AStartStream(ctx context.Context, atespace, taskName stri
 	})
 }
 func (s *HubService) prepA2ATaskID(ctx context.Context, atespace, taskName, rawID string) (string, string, error) {
-	ns, id := s.normalizeAtespace(atespace), strings.TrimSpace(rawID)
+	ns, id := s.activeTenantOf(ctx, atespace), strings.TrimSpace(rawID)
 	return ns, id, firstErr(s.requireTaskAccess(ctx, ns, taskName), invalidIf(id == "", "id is required"))
 }
 func (s *HubService) A2AGetTask(ctx context.Context, baseURL, atespace, taskName string, req a2a.GetTaskRequest) (*a2a.Task, error) {
@@ -200,13 +212,39 @@ func A2ATaskFromRun(baseURL string, run *domain.AgentRun) *a2a.Task {
 }
 func A2AEventToStreamResponse(baseURL, runID, contextID string, ev protocol.BridgeEvent) (*a2a.StreamResponse, bool) {
 	ts := nonZeroTime(ev.Timestamp, time.Now().UTC())
+	enrichMeta := func(base map[string]any) map[string]any {
+		if base == nil && ev.Phase == "" && ev.Summary == "" && ev.DurationMs <= 0 && (ev.Meta == nil || ev.Meta["step_summary"] == nil) {
+			return nil
+		}
+		m := map[string]any{}
+		for k, v := range base {
+			m[k] = v
+		}
+		if ev.Phase != "" {
+			m["phase"] = ev.Phase
+		}
+		if ev.Summary != "" {
+			m["summary"] = ev.Summary
+		}
+		if ev.DurationMs > 0 {
+			m["duration_ms"] = ev.DurationMs
+		}
+		if sum, ok := ev.Meta["step_summary"].(string); ok && sum != "" {
+			m["step_summary"] = sum
+		}
+		return m
+	}
 	statusFrame := func(state string, msg *a2a.Message, meta map[string]any) *a2a.StreamResponse {
-		return &a2a.StreamResponse{StatusUpdate: &a2a.TaskStatusUpdateEvent{TaskID: runID, ContextID: contextID, Status: a2a.TaskStatus{State: state, Timestamp: ts.UTC().Format(time.RFC3339), Message: msg}, Metadata: meta}}
+		return &a2a.StreamResponse{StatusUpdate: &a2a.TaskStatusUpdateEvent{TaskID: runID, ContextID: contextID, Status: a2a.TaskStatus{State: state, Timestamp: ts.UTC().Format(time.RFC3339), Message: msg}, Metadata: enrichMeta(meta)}}
 	}
 	switch ev.Type {
 	case protocol.EventDelta:
 		if ev.Content != "" {
 			return &a2a.StreamResponse{ArtifactUpdate: &a2a.TaskArtifactUpdateEvent{TaskID: runID, ContextID: contextID, Append: true, Artifact: a2a.Artifact{ArtifactID: "response-" + runID, Name: "response", Parts: []a2a.Part{{Text: ev.Content, MediaType: "text/plain"}}}}}, false
+		}
+	case protocol.EventStatus:
+		if txt := defaultStr(ev.Summary, ev.Content); txt != "" {
+			return statusFrame(a2a.TaskStateWorking, a2aAgentMsg(NewReqID(), runID, contextID, txt, map[string]any{"kind": "status"}), map[string]any{"kind": "status"}), false
 		}
 	case protocol.EventThinking:
 		if strings.TrimSpace(ev.Content) != "" {

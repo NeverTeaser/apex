@@ -56,31 +56,6 @@ func (m *MemMeta) ListEnvProfiles(_ cx, tid string) ([]domain.EnvProfile, error)
 		return tid == "" || p.IsShared || p.TenantID == "" || p.TenantID == tid
 	})
 }
-func (m *MemMeta) GetSmartAgent(_ cx, id string) (*domain.SmartAgent, error) {
-	return gGet(&m.Mu, m.Agents, id)
-}
-func (m *MemMeta) GetSmartAgentsByIDs(_ cx, ids []string) (map[string]domain.SmartAgent, error) {
-	return gGetMany(&m.Mu, m.Agents, ids)
-}
-func (m *MemMeta) DeleteSmartAgent(_ cx, id string) (bool, error) { return gDel(&m.Mu, m.Agents, id) }
-func (m *MemMeta) ListSmartAgents(_ cx, ns string) ([]domain.SmartAgent, error) {
-	return gListSort(&m.Mu, m.Agents, func(a domain.SmartAgent) bool { return ns == "" || a.Atespace == ns }, func(a domain.SmartAgent) string { return a.ID })
-}
-func (m *MemMeta) UpsertSmartAgent(_ cx, a domain.SmartAgent) (domain.SmartAgent, error) {
-	m.Mu.Lock()
-	defer m.Mu.Unlock()
-	if prev, ok := m.Agents[a.ID]; ok {
-		a.ConfigVersion = prev.ConfigVersion + 1
-	} else if a.ConfigVersion == 0 {
-		a.ConfigVersion = 1
-	}
-	if a.CreatedAt.IsZero() {
-		a.CreatedAt = time.Now().UTC()
-	}
-	a.UpdatedAt = time.Now().UTC()
-	m.Agents[a.ID] = a
-	return a, nil
-}
 func (m *MemMeta) CreateToolApproval(_ cx, a domain.ToolApproval) error {
 	m.Mu.Lock()
 	if m.Approvals == nil {
@@ -139,69 +114,6 @@ func (m *MemMeta) CancelPendingApprovalsForRun(_ cx, runID, reason string) (int6
 		}
 	}
 	return n, nil
-}
-func (m *MemMeta) SaveSmartAgentVersion(_ cx, v domain.SmartAgentVersion) error {
-	m.Mu.Lock()
-	if m.AgentVersions == nil {
-		m.AgentVersions = map[string][]domain.SmartAgentVersion{}
-	}
-	if v.CreatedAt.IsZero() {
-		v.CreatedAt = time.Now().UTC()
-	}
-	list := m.AgentVersions[v.AgentID]
-	replaced := false
-	for i := range list {
-		if list[i].Version == v.Version {
-			list[i] = v
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		list = append(list, v)
-	}
-	m.AgentVersions[v.AgentID] = list
-	m.Mu.Unlock()
-	return nil
-}
-func (m *MemMeta) ListSmartAgentVersions(_ cx, agentID string, limit int) ([]domain.SmartAgentVersion, error) {
-	m.Mu.Lock()
-	defer m.Mu.Unlock()
-	list := append([]domain.SmartAgentVersion(nil), m.AgentVersions[agentID]...)
-	sort.Slice(list, func(i, j int) bool { return list[i].Version > list[j].Version })
-	if limit > 0 && len(list) > limit {
-		list = list[:limit]
-	}
-	return list, nil
-}
-func (m *MemMeta) GetSmartAgentVersion(_ cx, agentID string, version int64) (*domain.SmartAgentVersion, error) {
-	m.Mu.Lock()
-	defer m.Mu.Unlock()
-	for _, v := range m.AgentVersions[agentID] {
-		if v.Version == version {
-			cp := v
-			return &cp, nil
-		}
-	}
-	return nil, nil
-}
-func (m *MemMeta) GetAgentApprovalTools(_ cx, agentID string) ([]string, error) {
-	m.Mu.Lock()
-	defer m.Mu.Unlock()
-	return append([]string(nil), m.ApprovalPolicies[agentID]...), nil
-}
-func (m *MemMeta) UpsertAgentApprovalTools(_ cx, agentID string, tools []string) error {
-	m.Mu.Lock()
-	if m.ApprovalPolicies == nil {
-		m.ApprovalPolicies = map[string][]string{}
-	}
-	if len(tools) == 0 {
-		delete(m.ApprovalPolicies, agentID)
-	} else {
-		m.ApprovalPolicies[agentID] = append([]string(nil), tools...)
-	}
-	m.Mu.Unlock()
-	return nil
 }
 func (m *MemMeta) ListMemories(_ cx, tid, eu string) ([]domain.Memory, error) {
 	return gListSort(&m.Mu, m.Memories, func(it domain.Memory) bool {
@@ -387,19 +299,30 @@ func (m *MemMeta) FinishDreamJob(_ cx, j domain.MemoryDreamJob) error {
 	}
 	return nil
 }
+func cloneSessionConfig(c domain.SessionConfig) domain.SessionConfig {
+	cp := c
+	cp.MemoryIDs = append([]string(nil), c.MemoryIDs...)
+	cp.EnvProfileIDs = append([]string(nil), c.EnvProfileIDs...)
+	cp.SkillIDs = append([]string(nil), c.SkillIDs...)
+	cp.MCPBindings = append([]domain.MCPBinding(nil), c.MCPBindings...)
+	cp.CollabAllowedAgents = append([]string(nil), c.CollabAllowedAgents...)
+	if c.CollabEnabled != nil {
+		b := *c.CollabEnabled
+		cp.CollabEnabled = &b
+	}
+	if c.ExtraEnv != nil {
+		cp.ExtraEnv = make(map[string]string, len(c.ExtraEnv))
+		for k, v := range c.ExtraEnv {
+			cp.ExtraEnv[k] = v
+		}
+	}
+	return cp
+}
 func (m *MemMeta) GetSessionConfig(_ cx, ns, task, sid string) (*domain.SessionConfig, error) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
 	if c, ok := m.SessionConfigs[ns+"/"+task+"/"+sid]; ok {
-		cp := c
-		cp.MemoryIDs = append([]string(nil), c.MemoryIDs...)
-		cp.EnvProfileIDs = append([]string(nil), c.EnvProfileIDs...)
-		if c.ExtraEnv != nil {
-			cp.ExtraEnv = make(map[string]string, len(c.ExtraEnv))
-			for k, v := range c.ExtraEnv {
-				cp.ExtraEnv[k] = v
-			}
-		}
+		cp := cloneSessionConfig(c)
 		return &cp, nil
 	}
 	return nil, nil
@@ -410,13 +333,16 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 	if m.SessionConfigs == nil {
 		m.SessionConfigs = map[string]domain.SessionConfig{}
 	}
-	cp := cfg
-	cp.MemoryIDs = append([]string(nil), cfg.MemoryIDs...)
-	cp.EnvProfileIDs = append([]string(nil), cfg.EnvProfileIDs...)
-	if cfg.ExtraEnv != nil {
-		cp.ExtraEnv = make(map[string]string, len(cfg.ExtraEnv))
-		for k, v := range cfg.ExtraEnv {
-			cp.ExtraEnv[k] = v
+	cp := cloneSessionConfig(cfg)
+	if prev, ok := m.SessionConfigs[ns+"/"+task+"/"+sid]; ok {
+		if cp.CompactionSummary == "" {
+			cp.CompactionSummary = prev.CompactionSummary
+		}
+		if cp.CompactedBefore == nil {
+			cp.CompactedBefore = prev.CompactedBefore
+		}
+		if cp.CompactionCount == 0 {
+			cp.CompactionCount = prev.CompactionCount
 		}
 	}
 	m.SessionConfigs[ns+"/"+task+"/"+sid] = cp
@@ -429,6 +355,14 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 			m.Sessions[k][i].MemoryIDs = cp.MemoryIDs
 			m.Sessions[k][i].EnvProfileIDs = cp.EnvProfileIDs
 			m.Sessions[k][i].ExtraEnv = cp.ExtraEnv
+			m.Sessions[k][i].SkillIDs = cp.SkillIDs
+			m.Sessions[k][i].MCPBindings = cp.MCPBindings
+			m.Sessions[k][i].SystemPrompt = cp.SystemPrompt
+			m.Sessions[k][i].SystemPromptMode = cp.SystemPromptMode
+			m.Sessions[k][i].CollabEnabled = cp.CollabEnabled
+			m.Sessions[k][i].CollabAllowedAgents = cp.CollabAllowedAgents
+			m.Sessions[k][i].ModelConfigID = cp.ModelConfigID
+			m.Sessions[k][i].ReasoningEffort = cp.ReasoningEffort
 			m.Sessions[k][i].MaxSteps = cfg.MaxSteps
 			m.Sessions[k][i].LastUpdatedAt = now
 			return nil
@@ -436,7 +370,38 @@ func (m *MemMeta) UpsertSessionConfig(_ cx, ns, task, sid string, cfg domain.Ses
 	}
 	m.Sessions[k] = append(m.Sessions[k], tSess{
 		SessionID: sid, Title: cfg.Title, MemoryIDs: cp.MemoryIDs, EnvProfileIDs: cp.EnvProfileIDs,
-		ExtraEnv: cp.ExtraEnv, MaxSteps: cfg.MaxSteps, LastUpdatedAt: now,
+		ExtraEnv: cp.ExtraEnv, SkillIDs: cp.SkillIDs, MCPBindings: cp.MCPBindings,
+		SystemPrompt: cp.SystemPrompt, SystemPromptMode: cp.SystemPromptMode,
+		CollabEnabled: cp.CollabEnabled, CollabAllowedAgents: cp.CollabAllowedAgents,
+		ModelConfigID: cp.ModelConfigID, ReasoningEffort: cp.ReasoningEffort,
+		MaxSteps: cfg.MaxSteps, LastUpdatedAt: now,
 	})
+	return nil
+}
+func (m *MemMeta) SaveSessionCompaction(_ cx, ns, task, sid, summary string, compactedBefore time.Time) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if m.SessionConfigs == nil {
+		m.SessionConfigs = map[string]domain.SessionConfig{}
+	}
+	k := ns + "/" + task + "/" + sid
+	c := m.SessionConfigs[k]
+	ts := compactedBefore.UTC()
+	c.CompactionSummary = summary
+	c.CompactedBefore = &ts
+	c.CompactionCount++
+	m.SessionConfigs[k] = c
+	return nil
+}
+func (m *MemMeta) ClearSessionCompaction(_ cx, ns, task, sid string) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	k := ns + "/" + task + "/" + sid
+	if c, ok := m.SessionConfigs[k]; ok {
+		c.CompactionSummary = ""
+		c.CompactedBefore = nil
+		c.CompactionCount = 0
+		m.SessionConfigs[k] = c
+	}
 	return nil
 }

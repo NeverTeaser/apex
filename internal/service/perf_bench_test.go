@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -18,7 +17,6 @@ type benchSlowStore struct {
 	events  map[string][]domain.RunEventRecord
 	skills  map[string]domain.Skill
 	mcps    map[string]domain.MCPServer
-	agents  map[string]domain.SmartAgent
 	models  map[string]domain.ModelConfig
 	teams   map[string]domain.AgentTeam
 	tenants map[string]domain.Tenant
@@ -70,21 +68,6 @@ func (s *benchSlowStore) GetMCPServer(_ context.Context, id string) (*domain.MCP
 		return &v, nil
 	}
 	return nil, nil
-}
-func (s *benchSlowStore) GetSmartAgent(_ context.Context, id string) (*domain.SmartAgent, error) {
-	s.delay()
-	if v, ok := s.agents[id]; ok {
-		return &v, nil
-	}
-	return nil, nil
-}
-func (s *benchSlowStore) ListSmartAgents(_ context.Context, _ string) ([]domain.SmartAgent, error) {
-	s.delay()
-	out := make([]domain.SmartAgent, 0, len(s.agents))
-	for _, a := range s.agents {
-		out = append(out, a)
-	}
-	return out, nil
 }
 func (s *benchSlowStore) GetModelConfig(_ context.Context, id string) (*domain.ModelConfig, error) {
 	s.delay()
@@ -205,79 +188,4 @@ func BenchmarkSessionHubPublishEventParallel(b *testing.B) {
 			hub.PublishEvent(ev)
 		}
 	})
-}
-
-func BenchmarkCompileBridgeProfile_10Skills_5MCPs(b *testing.B) {
-	store := &benchSlowStore{
-		latency: 500 * time.Microsecond,
-		skills:  map[string]domain.Skill{},
-		mcps:    map[string]domain.MCPServer{},
-		agents:  map[string]domain.SmartAgent{},
-		models:  map[string]domain.ModelConfig{"m1": {ID: "m1", ModelID: "gpt-5", APIProtocol: "openai-completions"}},
-		teams:   map[string]domain.AgentTeam{},
-	}
-	var skillIDs []string
-	for i := 0; i < 10; i++ {
-		id := fmt.Sprintf("sk-%d", i)
-		skillIDs = append(skillIDs, id)
-		store.skills[id] = domain.Skill{ID: id, TenantID: "default", Slug: id, Name: id, Content: "instructions"}
-	}
-	var bindings []domain.SmartAgentMCPBinding
-	for i := 0; i < 5; i++ {
-		id := fmt.Sprintf("mcp-%d", i)
-		bindings = append(bindings, domain.SmartAgentMCPBinding{MCPID: id})
-		store.mcps[id] = domain.MCPServer{ID: id, TenantID: "default", Slug: id, Name: id, Transport: "http", Endpoint: "https://mcp.example.com", Enabled: true}
-	}
-	store.agents["sa-1"] = domain.SmartAgent{
-		ID: "sa-1", Atespace: "default", Name: "Agent 1", TargetTask: "host-1",
-		ModelConfigID: "m1", SkillIDs: skillIDs, MCPBindings: bindings, ConfigVersion: 1,
-	}
-	svc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(store)
-	if _, err := svc.CompileBridgeProfile(context.Background(), "sa-1", ""); err != nil {
-		b.Fatal(err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		p, err := svc.CompileBridgeProfile(context.Background(), "sa-1", "")
-		if err != nil || len(p.Skills) != 10 {
-			b.Fatalf("CompileBridgeProfile failed: err=%v", err)
-		}
-	}
-}
-
-func BenchmarkListSmartAgents_NonAdmin_50Agents(b *testing.B) {
-	store := &benchSlowStore{
-		latency: 500 * time.Microsecond,
-		agents:  map[string]domain.SmartAgent{},
-		models:  map[string]domain.ModelConfig{},
-		tenants: map[string]domain.Tenant{"t1": {ID: "t1", Name: "T1"}},
-		members: map[string]domain.TenantMember{"t1:u1": {TenantID: "t1", UserID: "u1", Role: "developer"}},
-	}
-	for i := 0; i < 20; i++ {
-		id := fmt.Sprintf("m-%d", i)
-		store.models[id] = domain.ModelConfig{ID: id, TenantID: "t1", ModelID: id}
-	}
-	for i := 0; i < 50; i++ {
-		id := fmt.Sprintf("sa-%02d", i)
-		store.agents[id] = domain.SmartAgent{ID: id, Atespace: "t1", Name: id, OwnerID: "u1", Visibility: "tenant", ModelConfigID: fmt.Sprintf("m-%d", i%20)}
-	}
-	svc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(store)
-	ctx := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{
-		User:          domain.User{ID: "u1", Username: "dev", Role: "member"},
-		AuthType:      "session",
-		Scopes:        []string{"*"},
-		AllowedAgents: []string{"*"},
-	})
-	ctx = domain.WithActiveTenant(ctx, "t1")
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		list, err := svc.ListSmartAgents(ctx, "t1")
-		if err != nil || len(list) != 50 {
-			b.Fatalf("ListSmartAgents failed: err=%v len=%d", err, len(list))
-		}
-	}
 }

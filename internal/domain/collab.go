@@ -6,50 +6,35 @@ import (
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
-type TeamMemberAgent struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	Online      bool   `json:"online,omitempty"`
-}
 type AgentTeam struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description,omitempty"`
-	Mode             string            `json:"mode,omitempty"`
-	Atespace         string            `json:"atespace"`
-	GatewayName      string            `json:"gateway_name"`
-	WorkspaceName    string            `json:"workspace_name,omitempty"`
-	WorkspacePath    string            `json:"workspace_path,omitempty"`
-	LeaderAgentID    string            `json:"leader_agent_id,omitempty"`
-	LeaderAgentName  string            `json:"leader_agent_name,omitempty"`
-	MemberAgentIDs   []string          `json:"member_agent_ids,omitempty"`
-	MemberAgents     []TeamMemberAgent `json:"member_agents,omitempty"`
-	LeaderRunner     string            `json:"leader_runner"`
-	LeaderTask       string            `json:"leader_task"`
-	LeaderModel      string            `json:"leader_model,omitempty"`
-	ModelConfigID    string            `json:"model_config_id,omitempty"`
-	LeaderOnline     bool              `json:"leader_online"`
-	AllowedTemplates []string          `json:"allowed_templates,omitempty"`
-	MaxSubagents     int               `json:"max_subagents"`
-	MaxCalls         int               `json:"max_calls"`
-	BoardCount       int               `json:"board_count,omitempty"`
-	OwnerID          string            `json:"owner_id,omitempty"`
-	OwnerUsername    string            `json:"owner_username,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description,omitempty"`
+	Atespace         string    `json:"atespace"`
+	GatewayName      string    `json:"gateway_name"`
+	WorkspaceName    string    `json:"workspace_name,omitempty"`
+	WorkspacePath    string    `json:"workspace_path,omitempty"`
+	LeaderRunner     string    `json:"leader_runner"`
+	LeaderTask       string    `json:"leader_task"`
+	LeaderModel      string    `json:"leader_model,omitempty"`
+	ModelConfigID    string    `json:"model_config_id,omitempty"`
+	LeaderOnline     bool      `json:"leader_online"`
+	AllowedTemplates []string  `json:"allowed_templates,omitempty"`
+	MaxSubagents     int       `json:"max_subagents"`
+	MaxCalls         int       `json:"max_calls"`
+	BoardCount       int       `json:"board_count,omitempty"`
+	OwnerID          string    `json:"owner_id,omitempty"`
+	OwnerUsername    string    `json:"owner_username,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 type CreateTeamRequest struct {
 	ID               string   `json:"id"`
-	Name             string   `json:"name"`
+	Name             string   `json:"name" required:"true"`
 	Description      string   `json:"description,omitempty"`
-	Mode             string   `json:"mode,omitempty"`
 	Atespace         string   `json:"atespace,omitempty"`
 	GatewayName      string   `json:"gateway_name,omitempty"`
 	WorkspaceName    string   `json:"workspace_name,omitempty"`
 	WorkspacePath    string   `json:"workspace_path,omitempty"`
-	LeaderAgentID    string   `json:"leader_agent_id,omitempty"`
-	MemberAgentIDs   []string `json:"member_agent_ids,omitempty"`
 	LeaderRunner     string   `json:"leader_runner,omitempty"`
 	LeaderModel      string   `json:"leader_model,omitempty"`
 	ModelConfigID    string   `json:"model_config_id,omitempty"`
@@ -63,7 +48,6 @@ type UpdateTeamRequest struct {
 	GatewayName      *string   `json:"gateway_name,omitempty"`
 	WorkspaceName    *string   `json:"workspace_name,omitempty"`
 	WorkspacePath    *string   `json:"workspace_path,omitempty"`
-	MemberAgentIDs   *[]string `json:"member_agent_ids,omitempty"`
 	LeaderModel      *string   `json:"leader_model,omitempty"`
 	ModelConfigID    *string   `json:"model_config_id,omitempty"`
 	AllowedTemplates *[]string `json:"allowed_templates,omitempty"`
@@ -71,7 +55,7 @@ type UpdateTeamRequest struct {
 	MaxCalls         *int      `json:"max_calls,omitempty"`
 }
 type RunTeamRequest struct {
-	Goal            string            `json:"goal"`
+	Goal            string            `json:"goal" required:"true"`
 	SessionID       string            `json:"session_id,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Async           bool              `json:"async,omitempty"`
@@ -112,6 +96,7 @@ type CollabAgentCard struct {
 }
 type CollabCallRequest struct {
 	CallerTask         string   `json:"caller_task"`
+	CallerSessionID    string   `json:"caller_session_id,omitempty"`
 	CallerAgentID      string   `json:"caller_agent_id,omitempty"`
 	CallerAgentName    string   `json:"caller_agent_name,omitempty"`
 	Atespace           string   `json:"atespace,omitempty"`

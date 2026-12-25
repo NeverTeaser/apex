@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Globe, Loader2, Lock, Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
-import { Badge, Btn, CLS, EmptyState, Field, KVEditor, Modal, SearchInput, Spinner, ToggleChip, toggleItem, type KVRow } from '../components/ui';
+import { Badge, Btn, CardSkeletonGrid, CLS, EmptyState, Field, KVEditor, Modal, PageHeader, SearchInput, ToggleChip, toggleItem, type KVRow } from '../components/ui';
 import { hubAPI } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { AgentTemplate, EnvProfile, EnvVarEntry } from '../types/api';
@@ -59,7 +59,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
   };
 
   const handleDelete = async (p: EnvProfile) => {
-    if (!(await confirm({ title: t('删除环境变量配置集', 'Delete Env Profile'), target: p.name, description: t('删除后新建实例将不再注入该配置集中的变量，已运行实例不受影响。', 'New instances will no longer receive these variables. Running instances are unaffected.'), confirmText: t('确认删除', 'Delete') }))) return;
+    if (!(await confirm({ title: t('删除环境变量配置集', 'Delete Env Profile'), target: p.name, description: t('删除后新建 Agent 将不再注入该配置集中的变量，运行中的 Agent 不受影响。', 'New agents will no longer receive these variables. Running agents are unaffected.'), confirmText: t('确认删除', 'Delete') }))) return;
     try { await hubAPI.deleteEnvProfile(p.id); onNotify(t('已删除配置集「{name}」', 'Deleted env profile "{name}"', { name: p.name }), 'ok'); void loadProfiles(); }
     catch (err) { onNotify(t('删除失败: {err}', 'Delete failed: {err}', { err: (err as Error).message }), 'err'); }
   };
@@ -71,23 +71,23 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
   return (
     <div className={embedded ? 'space-y-4' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded ? (
-        <header className={CLS.header}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-[17px] font-semibold tracking-tight">{t('环境变量注入', 'Env Profiles')}</h1>
-                <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
-                {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组全局自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('集中管理租户与全局环境变量，支持敏感值脱敏存储、按运行时自动注入或在部署实例时挂载。', 'Manage tenant and global environment variables with secret masking, runtime-scoped auto-injection, or attach on deploy.')}</p>
-            </div>
-            <div className="flex items-center gap-2">
+        <PageHeader
+          title={t('环境变量', 'Env Profiles')}
+          icon={<SlidersHorizontal className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+          badge={(
+            <>
+              <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
+              {autoCount > 0 && <Badge tone="emerald"><Sparkles className="h-3 w-3" /> {t('{count} 组自动注入', '{count} auto-injected', { count: autoCount })}</Badge>}
+            </>
+          )}
+          actions={(
+            <>
               <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称或变量键...', 'Search by name or variable key...')} className="w-52" />
               <Btn onClick={() => void loadProfiles()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
               {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
-            </div>
-          </div>
-        </header>
+            </>
+          )}
+        />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -103,15 +103,16 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
       )}
 
       <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 py-6'}>
-        {loading && !profiles.length ? <Spinner label={t('正在加载环境变量配置集...', 'Loading env profiles...')} className="py-20" /> : !filtered.length ? (
+        <div className={embedded ? '' : 'w-full'}>
+        {loading && !profiles.length ? <CardSkeletonGrid count={6} cols="xl:grid-cols-2 2xl:grid-cols-3" /> : !filtered.length ? (
           <EmptyState
             icon={<SlidersHorizontal className="h-5 w-5" />}
             title={q ? t('没有匹配的环境变量配置集', 'No matching env profiles') : t('尚未配置环境变量注入集', 'No env profiles yet')}
-            desc={t('将微服务地址、运行开关或敏感令牌沉淀为可复用配置集，支持对敏感字段自动脱敏并在部署 Agent 实例时自动或按需注入沙箱。', 'Bundle service endpoints, feature flags, or secret tokens into reusable profiles with automatic secret masking and auto or on-demand sandbox injection.')}
+            desc={t('将微服务地址、运行开关或敏感令牌沉淀为可复用配置集，支持对敏感字段自动脱敏并在创建 Agent 时自动或按需注入工作环境。', 'Bundle service endpoints, feature flags, or secret tokens into reusable profiles with automatic secret masking and auto or on-demand environment injection.')}
             action={canManage && !q && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
             {filtered.map((p) => {
               const editable = canManage && (!p.is_shared || isAdmin);
               return (
@@ -143,10 +144,10 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
                       </span>
                     ))}
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400 dark:border-zinc-800/80">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-zinc-800/80 dark:text-zinc-400">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span>{t('适用运行时：', 'Target runtimes:')}</span>
-                      {p.target_runners?.length ? p.target_runners.map((r) => <Badge key={r} mono>{r}</Badge>) : <span className="text-slate-500">{t('全部运行时', 'All runtimes')}</span>}
+                      {p.target_runners?.length ? p.target_runners.map((r) => <Badge key={r} mono>{r}</Badge>) : <span>{t('全部运行时', 'All runtimes')}</span>}
                     </div>
                     <span className="font-mono">{p.id}</span>
                   </div>
@@ -155,6 +156,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             })}
           </div>
         )}
+        </div>
       </div>
 
       <Modal open={modalOpen} size="2xl" title={f.id ? t('编辑环境变量配置集', 'Edit Env Profile') : t('新建环境变量配置集', 'New Env Profile')} onClose={() => setModalOpen(false)} footer={<><Btn onClick={() => setModalOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={saving} onClick={() => void handleSave()}>{saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t('保存配置集', 'Save Profile')}</Btn></>}>
@@ -163,12 +165,12 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             <Field label={t('配置集名称', 'Profile Name')}><input value={f.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t('如：生产微服务配置', 'e.g. Prod Microservices')} className={CLS.input} /></Field>
             <Field label={t('说明', 'Description')}><input value={f.description} onChange={(e) => patch({ description: e.target.value })} placeholder={t('用途说明，可选', 'Optional description')} className={CLS.input} /></Field>
           </div>
-          <Field label={t('环境变量键值对', 'Environment Variables')} hint={t('禁止覆盖平台保留键如 AX_*、AI_*、AGENT_*、OPENAI_API_KEY、ANTHROPIC_API_KEY。', 'Reserved platform keys (AX_*, AI_*, AGENT_*, OPENAI_API_KEY, ANTHROPIC_API_KEY) cannot be overridden.')}>
+          <Field label={t('环境变量键值对', 'Environment Variables')} hint={t('禁止覆盖平台保留键如 AX_*、AI_*、AGENT_*、OPENAI_API_KEY、ANTHROPIC_API_KEY。', 'Reserved platform keys such as AX_*, AI_*, AGENT_*, OPENAI_API_KEY, and ANTHROPIC_API_KEY cannot be overridden.')}>
             <KVEditor rows={f.entries} onChange={(entries) => patch({ entries })} keyPlaceholder="ENV_KEY" valPlaceholder={t('变量值', 'Value')} secretToggle addLabel={t('添加变量', 'Add Variable')} />
           </Field>
           <div className={`${CLS.subcard} space-y-2.5 p-3.5`}>
             {[
-              { key: 'autoInject', label: t('新建实例时自动注入', 'Auto-inject on new instances'), desc: t('开启后，符合运行时范围的新建 Agent 实例无需手动勾选即可自动注入本配置集。', 'When enabled, new Agent instances matching the target runtimes automatically receive this profile.'), val: f.autoInject, set: (v: boolean) => patch({ autoInject: v }), show: true },
+              { key: 'autoInject', label: t('新建 Agent 时自动注入', 'Auto-inject on new agents'), desc: t('开启后，符合运行时范围的新建 Agent 无需手动勾选即可自动注入本配置集。', 'When enabled, new agents matching the target runtimes automatically receive this profile.'), val: f.autoInject, set: (v: boolean) => patch({ autoInject: v }), show: true },
               { key: 'enabled', label: t('启用状态', 'Enabled'), desc: '', val: f.enabled, set: (v: boolean) => patch({ enabled: v }), show: true },
               { key: 'isShared', label: t('全局共享给所有租户', 'Share globally across all tenants'), desc: t('仅管理员可设置；未勾选时仅在当前租户内可见。', 'Admin only; otherwise visible only within the current tenant.'), val: f.isShared, set: (v: boolean) => patch({ isShared: v }), show: isAdmin },
             ].filter((x) => x.show).map((row, i) => (
@@ -181,7 +183,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
               </label>
             ))}
           </div>
-          <Field label={t('限定适用运行时，不选表示全部运行时生效', 'Restrict to specific runtimes (leave empty for all)')}>
+          <Field label={t('限定适用运行时，不选表示全部运行时生效', 'Restrict to specific runtimes, leave empty for all')}>
             <div className="flex flex-wrap gap-1.5">
               {templates.map((tpl) => <ToggleChip key={tpl.id} active={f.targetRunners.includes(tpl.id)} label={tpl.name.split(' (')[0]} onClick={() => patch((p) => ({ targetRunners: toggleItem(p.targetRunners, tpl.id) }))} />)}
             </div>

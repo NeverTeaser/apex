@@ -201,16 +201,8 @@ func (s *HubService) tenantScope(ctx context.Context, atespace, minRole string, 
 	}
 	return ns, s.RequireTenantAccess(ctx, ns, minRole)
 }
-func (s *HubService) tenantRoleAtLeast(ctx context.Context, atespace, minRole string) (string, string, error) {
-	if err := s.requireMeta(""); err != nil {
-		return "", "", err
-	}
-	ns := s.activeTenantOf(ctx, atespace)
-	role, err := s.ResolveTenantRole(ctx, ns)
-	return ns, role, firstErr(err, forbidIf(tenantRoleRank(role) < tenantRoleRank(minRole), "需要租户 %s 权限", minRole))
-}
 func (s *HubService) taskScope(ctx context.Context, atespace, taskName string, manage bool) (string, error) {
-	ns := pick(manage, s.activeTenantOf(ctx, atespace), s.normalizeAtespace(atespace))
+	ns := s.activeTenantOf(ctx, atespace)
 	return ns, pick(manage, s.requireTaskManage, s.requireTaskAccess)(ctx, ns, taskName)
 }
 func withTenant[T any](ctx context.Context, s *HubService, ns, role string, needMeta bool, fn func(string) (T, error)) (z T, _ error) {
@@ -235,11 +227,72 @@ func withTimeout(parent context.Context, d time.Duration, fn func(context.Contex
 func (s *HubService) requireAdminMeta(ctx context.Context, msg string) error {
 	return firstErr(s.requireMeta(""), forbidIf(!domain.IsAdmin(ctx), "%s", defaultStr(msg, "需要平台管理员权限")))
 }
-func (s *HubService) putSecret(ctx context.Context, name, key, val string) error {
+func (s *HubService) putScopedSecret(ctx context.Context, tenantScope, name, key, val string) error {
 	if s.secrets == nil {
 		return errUnavail("secret store unavailable")
 	}
+	if sm, ok := s.secrets.(scopedSecretManager); ok {
+		return errUp(sm.UpsertScopedCredentialSecret(ctx, "default", name, key, val, tenantScope))
+	}
 	return errUp(s.secrets.UpsertCredentialSecret(ctx, "default", name, key, val))
+}
+func (s *HubService) ensureSecretScopeLabel(ctx context.Context, name, tenantScope string) error {
+	sm, ok := s.secrets.(scopedSecretManager)
+	if !ok || strings.TrimSpace(name) == "" || strings.TrimSpace(tenantScope) == "" {
+		return nil
+	}
+	err := sm.EnsureCredentialSecretLabel(ctx, "default", strings.TrimSpace(name), tenantScope)
+	if err != nil {
+		s.warnErr("sync credential secret scope label failed", err, "secret", name, "scope", tenantScope)
+		return errForbid("无权绑定凭证 Secret %q：%v", name, err)
+	}
+	return nil
+}
+func (s *HubService) ensureTenantCredentialPolicy(ctx context.Context, atespace string) {
+	sm, ok := s.secrets.(scopedSecretManager)
+	ns := strings.TrimSpace(atespace)
+	if !ok || ns == "" {
+		return
+	}
+	s.warnErr("sync k8s-credential-provider namespace policy failed", sm.EnsureTenantCredentialPolicy(ctx, ns, []string{"ax-system", "default"}), "atespace", ns)
+}
+
+// SyncTenantCredentialPolicies idempotently reconciles scope labels on default/model secrets and
+// ensures every existing tenant atespace is authorized in k8s-credential-provider-namespace-policy.
+func (s *HubService) SyncTenantCredentialPolicies(ctx context.Context) {
+	if _, ok := s.secrets.(scopedSecretManager); !ok {
+		return
+	}
+	if defSec := strings.TrimSpace(s.cfg.DefaultSecret); defSec != "" {
+		_ = s.ensureSecretScopeLabel(ctx, defSec, "shared")
+	}
+	s.ensureTenantCredentialPolicy(ctx, defaultStr(s.cfg.DefaultAtespace, "default"))
+	if s.meta == nil {
+		return
+	}
+	if tenants, err := s.meta.ListTenants(ctx); err == nil {
+		for _, tn := range tenants {
+			s.ensureTenantCredentialPolicy(ctx, tn.Slug)
+		}
+	}
+	if models, err := s.meta.ListModelConfigs(ctx); err == nil {
+		for _, m := range models {
+			if strings.TrimSpace(m.SecretName) == "" {
+				continue
+			}
+			scope := pick(m.IsShared || strings.TrimSpace(m.TenantID) == "", "shared", m.TenantID)
+			_ = s.ensureSecretScopeLabel(ctx, m.SecretName, scope)
+		}
+	}
+}
+
+func (s *HubService) EnsureCoreDNSEgressZone(ctx context.Context) {
+	ensurer, ok := s.secrets.(coreDNSZoneEnsurer)
+	if !ok || ensurer == nil {
+		return
+	}
+	zone := s.EgressAliasDomain()
+	s.warnErr("sync CoreDNS egress alias zone failed", ensurer.EnsureCoreDNSEgressZone(ctx, zone), "zone", zone)
 }
 func mustGet[T any](ctx context.Context, id string, get func(context.Context, string) (*T, error), notFoundMsg string) (*T, error) {
 	if item, err := get(ctx, strings.TrimSpace(id)); err != nil {
@@ -292,4 +345,33 @@ func preserveOwner(ctx context.Context, prevID, prevName string) (string, string
 		return prevID, prevName
 	}
 	return domain.OwnerFromContext(ctx)
+}
+
+func generateUniqueSlugID(primary, fallback, prefix string, exists func(string) bool) string {
+	tail := strings.TrimSpace(primary)
+	if idx := strings.LastIndex(tail, "/"); idx >= 0 && idx+1 < len(tail) {
+		tail = tail[idx+1:]
+	}
+	base := defaultStr(sanitizeSlugOptional(tail, 34), defaultStr(sanitizeSlugOptional(primary, 34), sanitizeSlugOptional(fallback, 34)))
+	base = strings.Trim(base, "-")
+	if !templateIDRegexp.MatchString(base) {
+		h, _ := randomHexBytes(4)
+		base = prefix + "-" + h
+	}
+	if exists == nil || !exists(base) {
+		return base
+	}
+	short := strings.TrimRight(clipStr(base, 36), "-")
+	if len(short) == 0 {
+		short = prefix
+	}
+	for range 8 {
+		h, _ := randomHexBytes(2)
+		cand := short + "-" + h
+		if templateIDRegexp.MatchString(cand) && !exists(cand) {
+			return cand
+		}
+	}
+	h, _ := randomHexBytes(4)
+	return prefix + "-" + h
 }

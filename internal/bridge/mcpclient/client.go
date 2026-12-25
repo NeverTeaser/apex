@@ -71,7 +71,14 @@ type (
 var (
 	mcpPoolMu sync.Mutex
 	mcpPool   = map[string]*poolEntry{}
-	httpCli   = &http.Client{Timeout: 65 * time.Second}
+	httpCli   = &http.Client{
+		Timeout: 65 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        2048,
+			MaxIdleConnsPerHost: 256,
+			IdleConnTimeout:     90 * time.Second,
+		},
+	}
 )
 
 func (e *rpcAppError) Error() string { return e.err.Error() }
@@ -117,7 +124,7 @@ func NewTurnSession(ctx context.Context, workspaceDir string, servers []protocol
 					if key != "" {
 						e := slots[i]
 						runtime.WithLock(&mcpPoolMu, func() {
-							maps.DeleteFunc(mcpPool, func(_ string, v *poolEntry) bool { return time.Since(v.last) > 5*time.Minute || len(mcpPool) >= 64 })
+							maps.DeleteFunc(mcpPool, func(_ string, v *poolEntry) bool { return time.Since(v.last) > 5*time.Minute || len(mcpPool) >= 512 })
 							mcpPool[key] = &e
 						})
 					}

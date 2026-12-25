@@ -102,7 +102,7 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "user.update", Group: "user", Scope: "manage",
 		SummaryZH: "更新用户信息", SummaryEN: "Update a user",
-		Example: map[string]any{"id": "usr-...", "display_name": "Alice Wang", "role": "user"},
+		Example: map[string]any{"id": "usr-...", "display_name": "Alice Wang", "role": "member"},
 	}, func(ctx context.Context, _ string, req rpcUserUpdateReq) (domain.User, error) {
 		if strings.TrimSpace(req.ID) == "" {
 			return domain.User{}, domain.ErrInvalidArgument
@@ -139,7 +139,7 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "tenant.create", Group: "tenant", Scope: "manage",
 		SummaryZH: "创建租户空间", SummaryEN: "Create a tenant",
-		Example: map[string]any{"id": "team-a", "name": "研发团队 A"},
+		Example: map[string]any{"slug": "team-a", "name": "研发团队 A"},
 	}, func(ctx context.Context, _ string, req rpcTenantCreateReq) (domain.Tenant, error) {
 		return svc.CreateTenant(ctx, req.CreateTenantRequest)
 	})
@@ -228,7 +228,7 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 		if strings.TrimSpace(req.TenantID) == "" {
 			return domain.TenantQuota{}, domain.ErrInvalidArgument
 		}
-		return svc.UpsertTenantQuota(ctx, req.TenantID, req.TenantQuota)
+		return svc.UpsertTenantQuota(ctx, req.TenantID, req.toTenantQuota())
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
@@ -241,7 +241,7 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 			return nil, domain.ErrUnauthorized
 		}
 		tf := strings.TrimSpace(req.TenantID)
-		if tf == "" {
+		if tf == "" && !req.All {
 			tf = ns
 		}
 		keys, err := svc.ListAPIKeys(ctx, p, tf, req.All)
@@ -303,7 +303,7 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 		Method: "audit.list", Group: "audit", Scope: "manage",
 		SummaryZH: "查询审计日志", SummaryEN: "List audit logs",
 		Example: map[string]any{"limit": 50},
-	}, func(ctx context.Context, _ string, req rpcAuditListReq) (map[string]any, error) {
+	}, func(ctx context.Context, ns string, req rpcAuditListReq) (map[string]any, error) {
 		limit := req.Limit
 		if limit <= 0 {
 			limit = 50
@@ -311,6 +311,9 @@ func (s *Server) registerAuthAndAdminRPCs(reg *rpcRegistry) {
 		tenantID := strings.TrimSpace(req.Tenant)
 		if tenantID == "" {
 			tenantID = strings.TrimSpace(req.Atespace)
+		}
+		if tenantID == "" && domain.ActiveTenantFrom(ctx) != "" {
+			tenantID = ns
 		}
 		items, err := svc.ListAuditLogs(ctx, domain.AuditLogFilter{
 			TenantID:     tenantID,

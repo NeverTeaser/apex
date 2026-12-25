@@ -22,8 +22,12 @@ export interface SelectProps<V extends string = string> {
   searchPlaceholder?: string;
   emptyText?: string;
   size?: 'xs' | 'sm';
+  variant?: 'default' | 'pill';
+  placement?: 'auto' | 'top' | 'bottom';
   menuMinWidth?: number;
   align?: 'left' | 'right';
+  leading?: ReactNode;
+  renderTriggerLabel?: (selected: SelectOption<V> | null) => ReactNode;
   className?: string;
   triggerClassName?: string;
   ariaLabel?: string;
@@ -49,8 +53,12 @@ export function Select<V extends string = string>({
   searchPlaceholder,
   emptyText,
   size = 'sm',
+  variant = 'default',
+  placement = 'auto',
   menuMinWidth,
   align = 'left',
+  leading,
+  renderTriggerLabel,
   className = '',
   triggerClassName = '',
   ariaLabel,
@@ -96,7 +104,11 @@ export function Select<V extends string = string>({
       const estMenuHeight = measuredH ?? Math.min(256 + searchHeight + 12, filtered.length * 34 + searchHeight + 16);
       const spaceBelow = window.innerHeight - rect.bottom - 10;
       const spaceAbove = rect.top - 10;
-      const placeAbove = spaceBelow < Math.min(estMenuHeight, 200) && spaceAbove > spaceBelow;
+      const placeAbove = placement === 'top'
+        ? spaceAbove >= 120 || spaceAbove >= spaceBelow
+        : placement === 'bottom'
+          ? false
+          : spaceBelow < Math.min(estMenuHeight, 200) && spaceAbove > spaceBelow;
       const avail = Math.max(120, placeAbove ? spaceAbove : spaceBelow);
       const maxListHeight = Math.min(256, Math.max(96, avail - searchHeight - 12));
       const finalMenuH = Math.min(estMenuHeight, maxListHeight + searchHeight + 12);
@@ -114,7 +126,7 @@ export function Select<V extends string = string>({
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [open, align, menuMinWidth, showSearch, filtered.length]);
+  }, [open, align, placement, menuMinWidth, showSearch, filtered.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -191,14 +203,19 @@ export function Select<V extends string = string>({
     }
   };
 
+  const isPill = variant === 'pill';
   const sizeCls = size === 'xs'
-    ? 'rounded-md border-slate-200 px-2 py-1 text-xs'
-    : 'rounded-lg border-slate-300 px-2.5 py-1.5 text-xs';
+    ? 'rounded-lg border-slate-200/90 px-2.5 py-1 text-xs'
+    : 'rounded-lg border-slate-200/90 px-2.5 py-1.5 text-xs';
 
-  const triggerText = selectedOption ? selectedOption.label : (placeholder ?? t('请选择...', 'Select...'));
+  const triggerText = renderTriggerLabel
+    ? renderTriggerLabel(selectedOption)
+    : selectedOption
+      ? selectedOption.label
+      : (placeholder ?? t('请选择...', 'Select...'));
 
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
+    <div ref={rootRef} className={`relative ${isPill ? 'inline-block' : ''} ${className}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -208,34 +225,41 @@ export function Select<V extends string = string>({
         aria-expanded={open}
         onClick={() => { if (!disabled) { setOpen((o) => !o); setSearch(''); } }}
         onKeyDown={handleKeyDown}
-        className={`flex w-full items-center justify-between gap-2 border bg-white text-left transition hover:border-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:opacity-70 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-600 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500 ${sizeCls} ${open ? 'border-blue-500 ring-2 ring-blue-500/15 dark:border-blue-500' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`}
+        className={isPill
+          ? `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-left text-[11.5px] font-medium transition focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${open ? 'border-blue-500 ring-2 ring-blue-500/20 dark:border-blue-500' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
+          : `flex w-full items-center justify-between gap-2 border bg-white text-left transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 disabled:opacity-70 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-600 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500 ${sizeCls} ${open ? 'border-blue-500 ring-2 ring-blue-500/15 dark:border-blue-500' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
+        }
       >
-        <span className={`min-w-0 flex-1 truncate ${selectedOption ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-400 dark:text-zinc-500'}`}>
+        {leading}
+        <span className={isPill
+          ? 'min-w-0 truncate'
+          : `min-w-0 flex-1 truncate ${selectedOption ? 'text-slate-800 dark:text-zinc-100' : 'text-slate-500 dark:text-zinc-400'}`
+        }>
           {triggerText}
         </span>
-        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-zinc-500" />
+        <ChevronsUpDown className={`${isPill ? 'h-3 w-3 opacity-70' : 'h-3.5 w-3.5 text-slate-500 dark:text-zinc-400'} shrink-0`} />
       </button>
 
       {open && menuPos && createPortal(
         <div
           ref={menuRef}
           style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, width: menuPos.width }}
-          className="z-[70] overflow-hidden rounded-xl border border-slate-200/90 bg-white p-1 shadow-lg ring-1 ring-slate-900/5 dark:border-zinc-700 dark:bg-zinc-900 dark:ring-black/40"
+          className="apex-popover-in z-[70] overflow-hidden rounded-lg border border-slate-200/90 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
         >
           {showSearch && (
             <div className="mb-1 border-b border-slate-100 px-1 pt-0.5 pb-1.5 dark:border-zinc-800">
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500 dark:text-zinc-400" />
                 <input
                   ref={inputRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder={searchPlaceholder ?? t('搜索选项...', 'Search options...')}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1 pr-6 pl-7 text-xs text-slate-800 outline-none focus:border-blue-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:bg-zinc-950"
+                  className="w-full rounded-md border border-slate-200 bg-slate-50 py-1 pr-6 pl-7 text-xs text-slate-800 placeholder:text-slate-500 outline-none focus:border-blue-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:bg-zinc-950"
                 />
                 {search && (
-                  <button type="button" onClick={() => setSearch('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">
+                  <button type="button" onClick={() => setSearch('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200">
                     <X className="h-3 w-3" />
                   </button>
                 )}
@@ -244,7 +268,7 @@ export function Select<V extends string = string>({
           )}
           <div role="listbox" style={{ maxHeight: menuPos.maxListHeight }} className="sidebar-scroll space-y-0.5 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="py-5 text-center text-xs text-slate-400 dark:text-zinc-500">
+              <div className="py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
                 {emptyText ?? t('暂无匹配选项', 'No matching options')}
               </div>
             ) : filtered.map((opt, idx) => {
@@ -259,7 +283,7 @@ export function Select<V extends string = string>({
                   aria-selected={selected}
                   onMouseEnter={() => { if (!opt.disabled) setActiveIdx(idx); }}
                   onClick={() => commit(opt)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
                     opt.disabled
                       ? 'cursor-not-allowed text-slate-400 opacity-50 dark:text-zinc-500'
                       : selected
@@ -275,7 +299,7 @@ export function Select<V extends string = string>({
                       {opt.badge}
                     </div>
                     {opt.description && (
-                      <div className="mt-0.5 truncate text-[10.5px] font-normal text-slate-400 dark:text-zinc-500">
+                      <div className="mt-0.5 truncate text-[11px] font-normal text-slate-500 dark:text-zinc-400">
                         {opt.description}
                       </div>
                     )}

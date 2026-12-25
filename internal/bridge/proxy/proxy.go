@@ -25,9 +25,53 @@ import (
 const (
 	NativeWebSearchHint         = "Native server-side web search is already enabled on this model, while the local sandbox has NO direct public internet access (fetching public URLs via read/curl/wget will always fail). For live web information, rely directly on your native web search results and answer without trying to fetch external public URLs locally."
 	HeaderDisableWebSearch      = "X-AX-Disable-Web-Search"
+	HeaderOpenCodeSession       = "x-opencode-session"
+	DefaultUserAgent            = "apex-agent/1.0"
 	DenyAllToolsSentinel        = "__none__"
 	defaultAIProxyHeaderTimeout = 90 * time.Second
 )
+
+// BuildUpstreamSessionID joins non-empty scope segments into a stable, header-safe session ID
+// suitable for upstream gateways (such as OpenCode Go) that require per-conversation routing headers.
+func BuildUpstreamSessionID(parts ...string) string {
+	clean := make([]string, 0, len(parts)+1)
+	clean = append(clean, "apex")
+	for _, raw := range parts {
+		var sb strings.Builder
+		for _, r := range strings.TrimSpace(raw) {
+			switch {
+			case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.':
+				sb.WriteRune(r)
+			default:
+				sb.WriteByte('-')
+			}
+		}
+		if s := strings.Trim(sb.String(), "-"); s != "" {
+			clean = append(clean, s)
+		}
+	}
+	if len(clean) == 1 {
+		clean = append(clean, "default")
+	}
+	out := strings.Join(clean, "-")
+	if len(out) > 128 {
+		return out[:128]
+	}
+	return out
+}
+
+func isGenericUserAgent(ua string) bool {
+	s := strings.ToLower(strings.TrimSpace(ua))
+	if s == "" || s == "node" || s == "undici" {
+		return true
+	}
+	for _, pfx := range []string{"go-http-client/", "node/", "undici/", "bun/", "axios/", "python-"} {
+		if strings.HasPrefix(s, pfx) {
+			return true
+		}
+	}
+	return false
+}
 
 func aiProxyHeaderTimeout() time.Duration {
 	if raw := strings.TrimSpace(os.Getenv("AI_PROXY_HEADER_TIMEOUT_SECONDS")); raw != "" {
@@ -73,14 +117,15 @@ type (
 		emit                     func(protocol.BridgeEvent)
 	}
 	AIWebSearchProxy struct {
-		localBaseURL string
-		baseOrigin   string
-		basePath     string
-		server       *http.Server
-		obsMu        sync.RWMutex
-		observers    map[string]*turnWebSearchObserver
-		defaultObs   *turnWebSearchObserver
-		obsSeq       atomic.Uint64
+		localBaseURL  string
+		baseOrigin    string
+		basePath      string
+		sessionPrefix string
+		server        *http.Server
+		obsMu         sync.RWMutex
+		observers     map[string]*turnWebSearchObserver
+		defaultObs    *turnWebSearchObserver
+		obsSeq        atomic.Uint64
 	}
 )
 
@@ -155,6 +200,21 @@ func startAIProxyWithTimeout(ctx context.Context, upstreamBaseURL string, enable
 					pr.Out.Header.Set("x-api-key", placeholderKey)
 				}
 			}
+			if pr.Out.Method == http.MethodPost {
+				if strings.TrimSpace(pr.Out.Header.Get(HeaderOpenCodeSession)) == "" {
+					sid := "default"
+					if obs != nil && strings.TrimSpace(obs.sessionID) != "" {
+						sid = obs.sessionID
+					}
+					p.obsMu.RLock()
+					pfx := p.sessionPrefix
+					p.obsMu.RUnlock()
+					pr.Out.Header.Set(HeaderOpenCodeSession, BuildUpstreamSessionID(pfx, sid))
+				}
+				if isGenericUserAgent(pr.Out.Header.Get("User-Agent")) {
+					pr.Out.Header.Set("User-Agent", DefaultUserAgent)
+				}
+			}
 			raw := strings.TrimSpace(pr.Out.Header.Get(HeaderDisableWebSearch))
 			pr.Out.Header.Del(HeaderDisableWebSearch)
 			wsDisabled := raw == "1" || strings.EqualFold(raw, "true")
@@ -199,6 +259,21 @@ func (p *AIWebSearchProxy) BaseURL() string {
 		return ""
 	}
 	return p.localBaseURL
+}
+
+func (p *AIWebSearchProxy) SetSessionPrefix(parts ...string) {
+	if p == nil {
+		return
+	}
+	var nonEmpty []string
+	for _, s := range parts {
+		if t := strings.TrimSpace(s); t != "" {
+			nonEmpty = append(nonEmpty, t)
+		}
+	}
+	p.obsMu.Lock()
+	p.sessionPrefix = strings.Join(nonEmpty, "-")
+	p.obsMu.Unlock()
 }
 
 func (p *AIWebSearchProxy) Close() {

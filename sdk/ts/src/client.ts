@@ -164,6 +164,20 @@ export class ApexClient {
   }
 
   listArtifacts(opts?: CallOptions): Promise<ArtifactInfo[]> { return this.rpcField('artifact.list', {}, 'artifacts', opts); }
+  async uploadFile(file: Blob | Uint8Array, filename: string, task?: string, opts?: CallOptions): Promise<ArtifactInfo> {
+    const fd = new FormData();
+    const blob = file instanceof Blob ? file : new Blob([new Uint8Array(file)]);
+    fd.append('file', blob, filename);
+    if (task) fd.append('task', task);
+    const res = await this.fetchImpl(`${this.baseUrl}/rpc/v1/files/upload`, {
+      method: 'POST',
+      headers: this.headers(opts),
+      body: fd,
+      signal: opts?.signal,
+    });
+    if (!res.ok) await this.fail(res);
+    return (await res.json()) as ArtifactInfo;
+  }
   async downloadArtifact(key: string, opts?: CallOptions): Promise<Response> {
     const res = await this.fetchImpl(`${this.baseUrl}/rpc/v1/files/artifacts/download?key=${enc(key)}`, { method: 'GET', headers: this.headers(opts), signal: opts?.signal });
     if (!res.ok) await this.fail(res);
@@ -178,6 +192,25 @@ export class ApexClient {
   listTeams(opts?: CallOptions): Promise<Obj[]> { return this.rpcField('team.list', {}, 'teams', opts); }
   runTeam(teamId: string, req: { goal: string; timeout_seconds?: number }, opts?: CallOptions): Promise<{ team?: Obj; result: InvokeResult; board?: Obj[] }> {
     return this.callRpc('team.run', { team_id: teamId, ...(req as unknown as Obj) }, opts);
+  }
+
+  snapshotSession(task: string, sessionId = 'default', suspend = false, opts?: CallOptions): Promise<Obj> {
+    return this.callRpc('session.snapshot', { task, session_id: sessionId, suspend }, opts);
+  }
+  getWorkspaceTree(task: string, sessionId = 'default', path = '', maxEntries = 500, opts?: CallOptions): Promise<Obj> {
+    return this.callRpc('session.workspaceTree', { task, session_id: sessionId, ...(path ? { path } : {}), max_entries: maxEntries }, opts);
+  }
+  readWorkspaceFile(task: string, sessionId: string, path: string, maxBytes = 262144, opts?: CallOptions): Promise<Obj> {
+    return this.callRpc('session.workspaceFile', { task, session_id: sessionId || 'default', path, max_bytes: maxBytes }, opts);
+  }
+  getWorkspaceDiff(task: string, sessionId = 'default', path = '', opts?: CallOptions): Promise<Obj> {
+    return this.callRpc('session.workspaceDiff', { task, session_id: sessionId, ...(path ? { path } : {}) }, opts);
+  }
+  listTriggers(opts?: CallOptions): Promise<Obj[]> { return this.rpcField('trigger.list', {}, 'triggers', opts); }
+  upsertTrigger(req: Obj, opts?: CallOptions): Promise<Obj> { return this.callRpc('trigger.upsert', req, opts); }
+  deleteTrigger(id: string, opts?: CallOptions): Promise<{ deleted: boolean }> { return this.callRpc('trigger.delete', { id }, opts); }
+  fireTrigger(id: string, event = 'manual', payload?: Obj, opts?: CallOptions): Promise<Obj> {
+    return this.callRpc('trigger.fire', { id, event, ...(payload ? { payload } : {}) }, opts);
   }
 
   async callRpc<T = Obj>(method: string, params: Obj = {}, opts?: CallOptions): Promise<T> {

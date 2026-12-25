@@ -168,6 +168,8 @@ func (s *HubService) lookupWebhookForManage(ctx context.Context, id string) (*do
 		return nil, err
 	} else if w, err := mustGet(ctx, id, s.meta.GetWebhook, "回调配置不存在"); err != nil {
 		return nil, err
+	} else if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(w.TenantID, activeNS) {
+		return nil, errForbid("无权在当前租户空间操作该回调配置")
 	} else {
 		return w, s.RequireTenantAccess(ctx, w.TenantID, "developer")
 	}
@@ -215,6 +217,9 @@ func (s *HubService) ReplayWebhookDelivery(ctx context.Context, deliveryID strin
 	orig, err := mustGet(ctx, deliveryID, dg.GetWebhookDelivery, "投递记录不存在")
 	if err != nil {
 		return domain.WebhookDelivery{}, err
+	}
+	if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(orig.TenantID, activeNS) {
+		return domain.WebhookDelivery{}, errForbid("无权在当前租户空间重放该投递记录")
 	}
 	if err := s.RequireTenantAccess(ctx, orig.TenantID, "developer"); err != nil {
 		return domain.WebhookDelivery{}, err

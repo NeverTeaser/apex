@@ -9,16 +9,34 @@ import (
 	"github.com/NeverTeaser/apex/internal/domain"
 )
 
+func standaloneBoardID(ns string) string {
+	return "global:" + defaultStr(strings.TrimSpace(ns), "default")
+}
+
 func teamBoardKey(teamID string) string {
-	return teamsPrefix + defaultStr(teamID, "global") + "/board.json"
+	return teamsPrefix + defaultStr(teamID, "global:default") + "/board.json"
 }
 
 func (s *HubService) checkTeamBoardAccess(ctx context.Context, teamID string) (string, error) {
-	if teamID = defaultStr(teamID, "global"); teamID != "global" && !domain.IsAdmin(ctx) {
-		_, err := s.requireTeamAccess(ctx, teamID)
-		return teamID, err
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" || teamID == "global" {
+		ns := s.activeTenantOf(ctx, "")
+		return standaloneBoardID(ns), s.RequireTenantAccess(ctx, ns, "caller")
 	}
-	return teamID, nil
+	if rawNS, ok := strings.CutPrefix(teamID, "global:"); ok {
+		ns := s.normalizeAtespace(rawNS)
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(ns, activeNS) {
+			return "", errForbid("禁止跨租户访问消息板")
+		}
+		return standaloneBoardID(ns), s.RequireTenantAccess(ctx, ns, "caller")
+	}
+	_, err := s.requireTeamAccess(ctx, teamID)
+	return teamID, err
+}
+
+func (s *HubService) CheckTeamBoardAccess(ctx context.Context, teamID string) error {
+	_, err := s.checkTeamBoardAccess(ctx, teamID)
+	return err
 }
 
 func (s *HubService) GetTeamBoard(ctx context.Context, teamID string, limit int) []domain.TeamBoardMessage {

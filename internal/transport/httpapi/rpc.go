@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/NeverTeaser/apex/internal/domain"
@@ -22,9 +23,10 @@ type rpcErrorObj struct {
 
 // rpcEnvelope is the uniform JSON response wrapper for non-streaming /rpc/v1/* calls.
 type rpcEnvelope struct {
-	OK    bool         `json:"ok"`
-	Data  any          `json:"data,omitempty"`
-	Error *rpcErrorObj `json:"error,omitempty"`
+	OK        bool         `json:"ok"`
+	RequestID string       `json:"request_id,omitempty"`
+	Data      any          `json:"data,omitempty"`
+	Error     *rpcErrorObj `json:"error,omitempty"`
 }
 
 // rpcScopeMeta allows callers to pass tenant / end_user_id directly inside the JSON body
@@ -55,22 +57,44 @@ type rpcRegistry struct {
 	ordered       []*rpcMethodMeta
 	openAPIEnJSON []byte
 	openAPIZhJSON []byte
-	catalogJSON   []byte
+	catalogZhJSON []byte
+	catalogEnJSON []byte
 }
 
 func newRPCRegistry(s *Server) *rpcRegistry {
 	reg := &rpcRegistry{methods: make(map[string]*rpcMethodMeta)}
 	s.registerRPCMethods(reg)
-	brand := s.svc.BrandName()
+	brand := "Apex"
+	if s != nil && s.svc != nil {
+		brand = s.svc.BrandName()
+	}
 	reg.openAPIEnJSON, _ = json.Marshal(reg.buildOpenAPI("en", brand))
 	reg.openAPIZhJSON, _ = json.Marshal(reg.buildOpenAPI("zh", brand))
-	reg.catalogJSON, _ = json.Marshal(map[string]any{
+	reg.catalogZhJSON, _ = json.Marshal(reg.buildCatalog(true))
+	reg.catalogEnJSON, _ = json.Marshal(reg.buildCatalog(false))
+	return reg
+}
+
+func (reg *rpcRegistry) buildCatalog(isZH bool) map[string]any {
+	methods := make([]rpcMethodMeta, 0, len(reg.ordered))
+	for _, m := range reg.ordered {
+		item := *m
+		item.InputSchema = localizeSchema(m.InputSchema, isZH)
+		if !m.Streaming {
+			outSchema := m.OutputSchema
+			if override := rpcOutputSchemaOverride(m.Method); override != nil {
+				outSchema = override
+			}
+			item.OutputSchema = localizeSchema(outSchema, isZH)
+		}
+		methods = append(methods, item)
+	}
+	return map[string]any{
 		"version":  "v1",
 		"protocol": "action-json-rpc",
 		"base":     "/rpc/v1",
-		"methods":  reg.ordered,
-	})
-	return reg
+		"methods":  methods,
+	}
 }
 
 func (reg *rpcRegistry) isInvokeMethod(path string) bool {
@@ -120,8 +144,9 @@ func rpcErrorCodeAndStatus(err error) (int, string) {
 
 func writeRPCError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, rpcEnvelope{
-		OK:    false,
-		Error: &rpcErrorObj{Code: code, Message: msg},
+		OK:        false,
+		RequestID: w.Header().Get("X-Request-ID"),
+		Error:     &rpcErrorObj{Code: code, Message: msg},
 	})
 }
 
@@ -145,12 +170,25 @@ func (s *Server) applyRPCBodyScope(w http.ResponseWriter, r *http.Request, raw [
 	if tenant == "" {
 		tenant = strings.TrimSpace(scope.Atespace)
 	}
+	prevTenant := domain.ActiveTenantFrom(ctx)
 	if tenant != "" {
 		if p, ok := principalFrom(ctx); ok && p.AuthType == "api_key" && p.TenantID != "" && !strings.EqualFold(tenant, p.TenantID) {
 			writeRPCError(w, http.StatusForbidden, "forbidden", "当前 API Key 仅限租户空间 "+p.TenantID+" 使用")
 			return r, "", false
 		}
 		ctx = domain.WithActiveTenant(ctx, tenant)
+		// Enforce target-tenant rate limit when JSON body overrides the header/query tenant.
+		if s.svc != nil && !strings.EqualFold(tenant, prevTenant) {
+			if lim, rem, retryAfter, rlErr := s.svc.CheckRateLimit(ctx, tenant); lim > 0 {
+				w.Header().Set("X-RateLimit-Limit", strconv.Itoa(lim))
+				w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(rem))
+				if rlErr != nil {
+					w.Header().Set("Retry-After", strconv.Itoa(max(1, retryAfter)))
+					writeRPCDomainError(w, rlErr)
+					return r, "", false
+				}
+			}
+		}
 	}
 	if rawEU := strings.TrimSpace(scope.EndUserID); rawEU != "" {
 		if p, ok := principalFrom(ctx); ok && p.AuthType != "api_key" {
@@ -170,7 +208,10 @@ func (s *Server) applyRPCBodyScope(w http.ResponseWriter, r *http.Request, raw [
 		w.Header().Set("X-End-User-Id", eu)
 	}
 	r = r.WithContext(ctx)
-	ns := s.atespaceOf(r)
+	ns := domain.ActiveTenantFrom(ctx)
+	if ns == "" {
+		ns = s.atespaceOf(r)
+	}
 	if ns == "" {
 		ns = s.svc.Config().DefaultAtespace
 	}
@@ -183,6 +224,11 @@ func readRPCBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024*1024))
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeRPCError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds 8 MiB limit")
+			return nil, false
+		}
 		writeRPCError(w, http.StatusBadRequest, "invalid_argument", "failed to read request body: "+err.Error())
 		return nil, false
 	}
@@ -242,7 +288,7 @@ func rpcRegister[Req any, Resp any](
 			writeRPCDomainError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, rpcEnvelope{OK: true, Data: res})
+		writeJSON(w, http.StatusOK, rpcEnvelope{OK: true, RequestID: w.Header().Get("X-Request-ID"), Data: res})
 	}
 	reg.methods[meta.Method] = entry
 	reg.ordered = append(reg.ordered, entry)
@@ -290,7 +336,7 @@ func rpcRegisterHTTP[Req any, Resp any](
 			writeRPCDomainError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, rpcEnvelope{OK: true, Data: res})
+		writeJSON(w, http.StatusOK, rpcEnvelope{OK: true, RequestID: w.Header().Get("X-Request-ID"), Data: res})
 	}
 	reg.methods[meta.Method] = entry
 	reg.ordered = append(reg.ordered, entry)
@@ -339,11 +385,16 @@ func rpcRegisterStream[Req any](
 }
 
 func (reg *rpcRegistry) mount(mux *http.ServeMux, s *Server) {
-	mux.HandleFunc("GET /rpc/v1/catalog", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /rpc/v1/catalog", func(w http.ResponseWriter, r *http.Request) {
+		lang := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang")))
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=300")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(reg.catalogJSON)
+		if strings.HasPrefix(lang, "en") {
+			_, _ = w.Write(reg.catalogEnJSON)
+			return
+		}
+		_, _ = w.Write(reg.catalogZhJSON)
 	})
 	mux.HandleFunc("GET /rpc/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		lang := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang")))
@@ -359,6 +410,8 @@ func (reg *rpcRegistry) mount(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("GET /rpc/v1/docs", s.handleGetRPCDocs)
 	mux.HandleFunc("GET /rpc/v1/docs/", s.handleGetRPCDocs)
 	mux.HandleFunc("GET /rpc/v1/docs/scalar.js", s.handleGetScalarJS)
+	mux.HandleFunc("GET /rpc/v1/docs/agent-skill.zip", s.handleGetAgentSkillZip)
+	mux.HandleFunc("GET /rpc/v1/docs/agent-skill/SKILL.md", s.handleGetAgentSkillMarkdown)
 	for _, m := range reg.ordered {
 		mux.HandleFunc("POST /rpc/v1/"+m.Method, m.handler)
 	}
@@ -375,7 +428,10 @@ func (s *Server) handleGetRPCDocs(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // relative same-origin redirect to ../docs
 		return
 	}
-	brand := s.svc.BrandName()
+	brand := "Apex"
+	if s != nil && s.svc != nil {
+		brand = s.svc.BrandName()
+	}
 	jsBrand, _ := json.Marshal(brand)
 	page := strings.ReplaceAll(rpcDocsHTML, "__BRAND_HTML__", html.EscapeString(brand))
 	page = strings.ReplaceAll(page, "__BRAND_JS__", string(jsBrand))

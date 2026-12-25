@@ -63,7 +63,14 @@ func withMiddleware(next http.Handler, logger *slog.Logger, metrics *service.Met
 		defer func() {
 			if pv := recover(); pv != nil {
 				logger.Error("http panic recovered", "req_id", reqID, "method", r.Method, "path", r.URL.Path, "panic", pv)
-				writeError(rec, http.StatusInternalServerError, "internal server error")
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/rpc/v1/"):
+					writeRPCError(rec, http.StatusInternalServerError, "internal_error", "internal server error")
+				case strings.HasPrefix(r.URL.Path, "/v1/"):
+					writeOpenAIError(rec, http.StatusInternalServerError, "server_error", "internal_error", "internal server error")
+				default:
+					writeError(rec, http.StatusInternalServerError, "internal server error")
+				}
 			}
 		}()
 

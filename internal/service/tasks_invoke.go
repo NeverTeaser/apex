@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/service/turn"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
 type invokeOpts struct {
-	atespace, taskName, smartAgentID, smartAgentName, teamID, source, parentRunID, traceID, callerType, callerName string
-	configVersion                                                                                                  int64
-	callDepth                                                                                                      int
-	req                                                                                                            domain.InvokeRequest
+	atespace, taskName, teamID, source, parentRunID, traceID, callerType, callerName string
+	callDepth                                                                        int
+	req                                                                              domain.InvokeRequest
 }
 
 func isResourceExhaustedError(err error) bool {
@@ -29,6 +29,9 @@ func (s *HubService) EnsureBridgeOnline(ctx context.Context, atespace, taskName,
 	ns, err := s.taskScope(ctx, atespace, taskName, false)
 	if err != nil {
 		return err
+	}
+	if s.isHarnessAgent(ctx, ns, taskName) {
+		return nil
 	}
 	if err := s.EnsureTaskExists(ctx, ns, taskName); err != nil {
 		return err
@@ -69,7 +72,11 @@ func (s *HubService) EnsureBridgeOnline(ctx context.Context, atespace, taskName,
 }
 
 func (s *HubService) InvokeTask(ctx context.Context, atespace, taskName string, req domain.InvokeRequest) (domain.InvokeResult, error) {
-	return s.invokeTask(ctx, invokeOpts{atespace: atespace, taskName: taskName, source: domain.RunSourceAPIInvoke, req: req})
+	return s.InvokeTaskWithSource(ctx, atespace, taskName, domain.RunSourceAPIInvoke, req)
+}
+
+func (s *HubService) InvokeTaskWithSource(ctx context.Context, atespace, taskName, source string, req domain.InvokeRequest) (domain.InvokeResult, error) {
+	return s.invokeTask(ctx, invokeOpts{atespace: atespace, taskName: taskName, source: defaultStr(strings.TrimSpace(source), domain.RunSourceAPIInvoke), req: req})
 }
 
 func (s *HubService) invokeTaskWithTeam(ctx context.Context, atespace, taskName, teamID string, req domain.InvokeRequest) (domain.InvokeResult, error) {
@@ -78,18 +85,28 @@ func (s *HubService) invokeTaskWithTeam(ctx context.Context, atespace, taskName,
 
 func (s *HubService) invokeTask(ctx context.Context, o invokeOpts) (domain.InvokeResult, error) {
 	cbURL, cbErr := ValidateCallbackURL(o.req.CallbackURL)
+	effort, effErr := normalizeReasoningEffort(o.req.ReasoningEffort)
+	rfErr := ValidateResponseFormat(o.req.ResponseFormat)
 	cleanSID, sid, sidErr := MapEndUserSessionID(ctx, o.req.SessionID)
-	if o.smartAgentID != "" {
-		sid, sidErr = NormalizeSessionID(o.req.SessionID)
-		cleanSID = sid
-	}
-	if err := firstErr(invalidIf(strings.TrimSpace(o.req.Message) == "", "message is required"), cbErr, sidErr); err != nil {
+	if err := firstErr(invalidIf(strings.TrimSpace(o.req.Message) == "" && len(o.req.Attachments) == 0, "message or attachments is required"), cbErr, effErr, rfErr, sidErr); err != nil {
 		return domain.InvokeResult{}, err
 	}
-	endUserID, ns := domain.EndUserIDFrom(ctx), s.normalizeAtespace(o.atespace)
+	endUserID, ns := domain.EndUserIDFrom(ctx), s.activeTenantOf(ctx, o.atespace)
+	if err := s.requireTaskAccess(ctx, ns, o.taskName); err != nil {
+		return domain.InvokeResult{}, err
+	}
 	if err := s.CheckRunQuota(ctx, ns); err != nil {
 		return domain.InvokeResult{}, err
 	}
+	if err := s.ApplyInvokeSessionBindings(ctx, ns, o.taskName, sid, o.req.WorkspaceName, o.req.EnvProfileIDs); err != nil {
+		return domain.InvokeResult{}, err
+	}
+	normAtts, userArts, attKeys, attErr := s.PrepareTurnAttachments(ctx, ns, o.taskName, o.req.Attachments)
+	if attErr != nil {
+		return domain.InvokeResult{}, attErr
+	}
+	mergedInputs := dedupeTrimStrings(append(append([]string{}, o.req.InputArtifacts...), attKeys...))
+	promptText := defaultStr(o.req.Message, FormatAttachmentSummary(userArts, normAtts))
 	idleTimeout := time.Duration(pick(o.req.TimeoutSeconds > 0 && o.req.TimeoutSeconds <= 900, o.req.TimeoutSeconds, 180)) * pick(s.idleTimeoutUnit > 0, s.idleTimeoutUnit, time.Second)
 	hardCap := max(30*time.Minute, idleTimeout)
 	wakeCtx, cancelWake := context.WithTimeout(ctx, 90*time.Second)
@@ -98,18 +115,24 @@ func (s *HubService) invokeTask(ctx context.Context, o invokeOpts) (domain.Invok
 		return domain.InvokeResult{}, err
 	}
 	started, reqID := time.Now(), NewReqID()
-	traceID := s.StartRunWithOptions(ctx, StartRunOptions{RunID: reqID, TraceID: o.traceID, ParentRunID: o.parentRunID, Atespace: ns, TaskName: o.taskName, SmartAgentID: o.smartAgentID, SmartAgentName: o.smartAgentName, TeamID: o.teamID, SessionID: sid, Prompt: o.req.Message, Source: o.source, CallerType: o.callerType, CallerName: o.callerName, Model: o.req.Model, CallbackURL: cbURL, CallbackSecret: o.req.CallbackSecret, CallbackHeaders: o.req.CallbackHeaders})
-	downlink := protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: reqID, TraceID: traceID, ProfileID: o.smartAgentID, ConfigVersion: o.configVersion, TeamID: o.teamID, CallDepth: o.callDepth, SessionID: sid, Content: o.req.Message, Model: o.req.Model, InputArtifacts: o.req.InputArtifacts}
+	traceID := s.StartRunWithOptions(ctx, StartRunOptions{RunID: reqID, TraceID: o.traceID, ParentRunID: o.parentRunID, Atespace: ns, TaskName: o.taskName, TeamID: o.teamID, SessionID: sid, Prompt: promptText, Source: o.source, CallerType: o.callerType, CallerName: o.callerName, Model: o.req.Model, CallbackURL: cbURL, CallbackSecret: o.req.CallbackSecret, CallbackHeaders: o.req.CallbackHeaders, UserAttachments: userArts})
+	if o.parentRunID != "" && o.source == domain.RunSourceCollab {
+		s.notifyParentSubAgentStarted(ns, o.parentRunID, reqID, o.taskName, "", "", "")
+	}
+	downlink := protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: reqID, TraceID: traceID, TeamID: o.teamID, CallDepth: o.callDepth, SessionID: sid, Content: o.req.Message, Model: o.req.Model, ReasoningEffort: effort, Attachments: normAtts, ResponseFormat: o.req.ResponseFormat, InputArtifacts: mergedInputs}
 	s.EnrichDownlinkForSession(ctx, ns, o.taskName, sid, &downlink)
 	if o.req.Async {
-		if err := s.hub.DispatchAsync(ns, o.taskName, downlink); err != nil {
+		if err := s.DispatchAsyncRun(ctx, ns, o.taskName, downlink); err != nil {
 			s.failOrphanedRun(ctx, reqID, err.Error())
 			return domain.InvokeResult{}, errUp(err)
 		}
 		_, runner, _ := s.hub.IsOnline(ns, o.taskName)
-		return domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: "running", Runner: runner, SessionID: cleanSID, EndUserID: endUserID, Steps: []domain.TranscriptStep{}, Artifacts: []protocol.ArtifactInfo{}, CallbackURL: cbURL}, nil
+		if runner == "" && s.isHarnessAgent(ctx, ns, o.taskName) {
+			runner = "builtin-react"
+		}
+		return domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: "running", Runner: runner, SessionID: cleanSID, EndUserID: endUserID, CurrentPhase: "running", CurrentStep: "任务已派发，等待执行", Steps: []domain.TranscriptStep{}, Artifacts: []protocol.ArtifactInfo{}, CallbackURL: cbURL}, nil
 	}
-	evCh, cleanup, err := s.hub.OpenRequest(ns, o.taskName, downlink)
+	evCh, cleanup, err := s.OpenRunRequest(ctx, ns, o.taskName, downlink)
 	if err != nil {
 		s.failOrphanedRun(ctx, reqID, err.Error())
 		return domain.InvokeResult{}, errUp(err)
@@ -131,11 +154,18 @@ func (s *HubService) invokeTask(ctx context.Context, o invokeOpts) (domain.Invok
 			tb.Apply(ev)
 			sessionID = cmp.Or(ev.SessionID, sessionID)
 			if ev.Type == protocol.EventDone || ev.Type == protocol.EventError {
-				turn := tb.Build(time.Now().UTC())
+				turnMsg := tb.Build(time.Now().UTC())
 				if s.meta == nil {
-					s.SaveTurnBackground(ns, o.taskName, sid, o.req.Message, started, turn)
+					s.SaveTurnBackground(ns, o.taskName, sid, o.req.Message, started, turnMsg)
 				}
-				res := domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: pick(ev.Type == protocol.EventError, "failed", "completed"), Error: ev.Error, Runner: turn.Runner, SessionID: pick(endUserID != "" && o.smartAgentID == "", cleanSID, sessionID), EndUserID: endUserID, Content: turn.Content, Steps: nonNil(turn.Steps), Artifacts: nonNil(turn.Artifacts), DurationMs: time.Since(started).Milliseconds(), CallbackURL: cbURL}
+				durMs := time.Since(started).Milliseconds()
+				stepSum := turn.SummarizeTurn(turnMsg.Steps, turnMsg.Artifacts, durMs)
+				stepCnt := max(ev.Step, deriveStepCountFromSteps(turnMsg.Steps))
+				if sc := int(anyInt64(ev.Meta["step_count"])); sc > stepCnt {
+					stepCnt = sc
+				}
+				statusStr := pick(ev.Type == protocol.EventError, "failed", "completed")
+				res := domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: statusStr, Error: ev.Error, Runner: turnMsg.Runner, SessionID: pick(endUserID != "", cleanSID, sessionID), EndUserID: endUserID, Content: turnMsg.Content, CurrentPhase: statusStr, CurrentStep: turnMsg.CurrentStep, StepCount: stepCnt, StepSummary: stepSum, Steps: nonNil(turnMsg.Steps), Artifacts: nonNil(turnMsg.Artifacts), DurationMs: durMs, CallbackURL: cbURL}
 				if s.meta != nil {
 					if p, gerr := s.meta.GetRun(ctx, reqID); gerr == nil && p != nil {
 						res.Model, res.FirstTokenMs, res.InputTokens, res.OutputTokens, res.EstimatedCost, res.CostCurrency = p.Model, p.FirstTokenMs, p.InputTokens, p.OutputTokens, p.EstimatedCost, p.CostCurrency

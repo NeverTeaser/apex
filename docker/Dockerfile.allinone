@@ -7,6 +7,8 @@ ARG PI_VERSION=1.10.0
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS bridge-builder
 ARG TARGETARCH
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -40,6 +42,11 @@ RUN mkdir -p /opt/pi-coding-agent \
  && test -x /opt/pi-coding-agent/node_modules/.bin/pi
 
 FROM ${BASE_IMAGE}
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    UV_DEFAULT_INDEX=${PIP_INDEX_URL} \
+    NPM_CONFIG_REGISTRY=${NPM_CONFIG_REGISTRY}
 LABEL org.opencontainers.image.title="Apex All-in-One Workspace Runner" \
       org.opencontainers.image.description="AX gVisor workspace runner with builtin agent-bridge, oh-my-pi (omp), and Pi Coding Agent" \
       org.opencontainers.image.source="https://github.com/NeverTeaser/apex" \
@@ -47,6 +54,17 @@ LABEL org.opencontainers.image.title="Apex All-in-One Workspace Runner" \
 
 COPY --from=omp-fetcher --chmod=0755 /out-omp /usr/local/bin/omp
 COPY --from=pi-builder --chmod=0755 /usr/local/bin/node /usr/local/bin/node
+COPY --from=pi-builder /usr/local/lib/node_modules /usr/local/lib/node_modules
 COPY --from=pi-builder /opt/pi-coding-agent /opt/pi-coding-agent
 COPY --from=bridge-builder --chmod=0755 /out/agent-bridge /usr/local/bin/agent-bridge
-RUN ln -sf /opt/pi-coding-agent/node_modules/.bin/pi /usr/local/bin/pi
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && ln -sf /opt/pi-coding-agent/node_modules/.bin/pi /usr/local/bin/pi \
+ && if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's|http://deb.debian.org|https://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; fi \
+ && pip_host="$(printf '%s' "${PIP_INDEX_URL}" | sed -E 's|^https?://([^/:]+).*|\1|')" \
+ && printf '[global]\nindex-url = %s\ntrusted-host = %s\ndisable-pip-version-check = true\nroot-user-action = ignore\ntimeout = 60\n' "${PIP_INDEX_URL}" "${pip_host}" > /etc/pip.conf \
+ && printf 'registry=%s\n' "${NPM_CONFIG_REGISTRY}" > /etc/npmrc \
+ && pip install --no-cache-dir \
+      reportlab pillow pypdf python-docx python-pptx openpyxl \
+      pandas matplotlib requests httpx beautifulsoup4 lxml pyyaml \
+ && node --version && npm --version && python3 -c "import reportlab, pandas, openpyxl, docx, pptx, pypdf, PIL, matplotlib, requests"

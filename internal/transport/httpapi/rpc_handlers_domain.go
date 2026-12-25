@@ -134,7 +134,7 @@ func (s *Server) registerMemoryAndCollabRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "team.create", Group: "team", Scope: "manage",
 		SummaryZH: "创建协作团队", SummaryEN: "Create a multi-agent team",
-		Example: map[string]any{"name": "研报小组", "members": []map[string]string{{"task": "researcher", "role": "研究员"}}},
+		Example: map[string]any{"id": "research-team", "name": "研报小组", "leader_runner": "builtin-react", "allowed_templates": []string{"builtin-react"}, "max_subagents": 3},
 	}, func(ctx context.Context, ns string, req rpcTeamCreateReq) (domain.AgentTeam, error) {
 		in := req.CreateTeamRequest
 		if strings.TrimSpace(in.Atespace) == "" {
@@ -202,7 +202,7 @@ func (s *Server) registerMemoryAndCollabRPCs(reg *rpcRegistry) {
 		if strings.TrimSpace(req.TeamID) == "" {
 			return nil, domain.ErrInvalidArgument
 		}
-		if err := svc.CheckTeamAccess(ctx, req.TeamID); err != nil {
+		if err := svc.CheckTeamBoardAccess(ctx, req.TeamID); err != nil {
 			return nil, err
 		}
 		limit := req.Limit

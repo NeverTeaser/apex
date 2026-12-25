@@ -18,30 +18,28 @@ import (
 
 const denyAllToolSentinel = "__none__"
 
-type (
-	batchStudioStore interface {
-		GetSkillsByIDs(ctx context.Context, ids []string) (map[string]domain.Skill, error)
-		GetMCPServersByIDs(ctx context.Context, ids []string) (map[string]domain.MCPServer, error)
-		GetSmartAgentsByIDs(ctx context.Context, ids []string) (map[string]domain.SmartAgent, error)
-	}
-	PreparedSmartAgentChat struct {
-		SmartAgent                            domain.SmartAgent
-		UserSessionID, MappedSessionID, Model string
-		ExecCtx                               context.Context
-	}
-)
+type batchStudioStore interface {
+	GetSkillsByIDs(ctx context.Context, ids []string) (map[string]domain.Skill, error)
+	GetMCPServersByIDs(ctx context.Context, ids []string) (map[string]domain.MCPServer, error)
+}
 
 func (s *HubService) canEditTenantOwned(ctx context.Context, tenantID, ownerID string, isShared bool) bool {
+	resTenant := defaultStr(tenantID, s.cfg.DefaultAtespace)
+	if !isShared {
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(resTenant, activeNS) {
+			return false
+		}
+	}
 	if domain.IsAdmin(ctx) {
 		return true
-	} else if isShared || (tenantID != "" && s.RequireTenantAccess(ctx, tenantID, "developer") != nil) {
+	} else if isShared || s.RequireTenantAccess(ctx, resTenant, "developer") != nil {
 		return false
 	}
 	// INV-07c: Require active tenant membership even for owner matches.
 	return (ownerID != "" && domain.CanAccessOwner(ctx, ownerID)) || tenantID != ""
 }
 func (s *HubService) canBindTenantResource(agentNS, resTenantID string, isShared bool) bool {
-	return isShared || resTenantID == "" || strings.EqualFold(resTenantID, agentNS)
+	return isShared || strings.EqualFold(defaultStr(resTenantID, s.cfg.DefaultAtespace), defaultStr(agentNS, s.cfg.DefaultAtespace))
 }
 func batchFetchMap[V any](ctx context.Context, ids []string, batch func(context.Context, []string) (map[string]V, error), single func(context.Context, string) (*V, error)) map[string]V {
 	uniq := dedupeTrimStrings(ids)
@@ -88,13 +86,6 @@ func (s *HubService) fetchMCPServersByIDs(ctx context.Context, ids []string) map
 	}
 	return batchFetchMap(ctx, ids, fn, s.meta.GetMCPServer)
 }
-func (s *HubService) fetchSmartAgentsByIDs(ctx context.Context, ids []string) map[string]domain.SmartAgent {
-	var fn func(context.Context, []string) (map[string]domain.SmartAgent, error)
-	if bs, ok := s.meta.(batchStudioStore); ok {
-		fn = bs.GetSmartAgentsByIDs
-	}
-	return batchFetchMap(ctx, ids, fn, s.meta.GetSmartAgent)
-}
 func resolveAdminShare(ctx context.Context, isCreate bool, reqShared *bool, prevShared bool, prevTenant, ns, defaultNS string) (bool, string) {
 	tenantID := preserveResourceTenant(isCreate, prevTenant, ns, defaultNS)
 	// INV-07d: Only platform admins may publish shared skills/MCP servers.
@@ -128,6 +119,9 @@ func (s *HubService) UpsertSkill(ctx context.Context, req domain.UpsertSkillRequ
 		id, existing, err := prepareUpsert(ctx, req.ID, "skl-", 6, s.meta.GetSkill, s.canEditSkill, "无权修改该 Skill")
 		if err != nil {
 			return domain.Skill{}, err
+		}
+		if existing != nil && !existing.IsShared && !strings.EqualFold(defaultStr(existing.TenantID, s.cfg.DefaultAtespace), ns) {
+			return domain.Skill{}, errForbid("Skill %q 属于其他租户，请在所属租户空间下修改", id)
 		}
 		prev := ptrOr(existing, domain.Skill{})
 		ownerID, ownerUsername := preserveOwner(ctx, prev.OwnerID, prev.OwnerUsername)
@@ -165,20 +159,25 @@ func (s *HubService) UpsertMCPServer(ctx context.Context, req domain.UpsertMCPSe
 		if err != nil {
 			return domain.MCPServer{}, err
 		}
+		if existing != nil && !existing.IsShared && !strings.EqualFold(defaultStr(existing.TenantID, s.cfg.DefaultAtespace), ns) {
+			return domain.MCPServer{}, errForbid("MCP 服务 %q 属于其他租户，请在所属租户空间下修改", id)
+		}
 		prev := ptrOr(existing, domain.MCPServer{})
+		ownerID, ownerUsername := preserveOwner(ctx, prev.OwnerID, prev.OwnerUsername)
+		isShared, tenantID := resolveAdminShare(ctx, existing == nil, req.IsShared, prev.IsShared, prev.TenantID, ns, s.cfg.DefaultAtespace)
+		effectiveNS := defaultStr(tenantID, ns)
 		authHeaderName, authHeaderPrefix := resolveAuthHeader(req.AuthHeaderMode, req.AuthHeaderName, req.AuthHeaderPrefix, false)
 		gwName, secretName := defaultStr(req.GatewayName, s.DefaultGatewayName()), prev.SecretName
 		if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" && isHTTP {
-			secretName = defaultStr(secretName, "mcp-"+sanitizeSlug(ns, 12)+"-"+sanitizeSlug(slug, 24)+"-creds")
-			if err := s.putSecret(ctx, secretName, "api-key", apiKey); err != nil {
+			secretName = defaultStr(secretName, "mcp-"+sanitizeSlug(effectiveNS, 12)+"-"+sanitizeSlug(slug, 24)+"-creds")
+			if err := s.putScopedSecret(ctx, pick(isShared, "shared", effectiveNS), secretName, "api-key", apiKey); err != nil {
 				return domain.MCPServer{}, err
 			}
+			s.ensureTenantCredentialPolicy(ctx, effectiveNS)
 		}
 		if isHTTP && gwName != "" && s.ax != nil {
-			s.warnErr("upsert gateway egress rule for mcp server failed", s.upsertGatewayEgressForEndpoint(ctx, ns, gwName, endpoint, authHeaderName, authHeaderPrefix, secretName, "api-key"), "mcp", slug, "endpoint", endpoint)
+			s.warnErr("upsert gateway egress rule for mcp server failed", s.upsertGatewayEgressForEndpoint(ctx, effectiveNS, gwName, endpoint, authHeaderName, authHeaderPrefix, secretName, "api-key"), "mcp", slug, "endpoint", endpoint)
 		}
-		ownerID, ownerUsername := preserveOwner(ctx, prev.OwnerID, prev.OwnerUsername)
-		isShared, tenantID := resolveAdminShare(ctx, existing == nil, req.IsShared, prev.IsShared, prev.TenantID, ns, s.cfg.DefaultAtespace)
 		return saveAndReload(ctx, id, domain.MCPServer{ID: id, TenantID: tenantID, Slug: slug, Name: name, Description: strings.TrimSpace(req.Description), Transport: transport, Endpoint: endpoint, Command: command, Args: trimNonEmptyStrings(req.Args), Env: req.Env, Headers: req.Headers, SecretName: secretName, HasSecret: secretName != "", AuthHeaderName: authHeaderName, AuthHeaderPrefix: authHeaderPrefix, GatewayName: gwName, CachedTools: prev.CachedTools, DefaultAllowedTools: dedupeTrimStrings(req.DefaultAllowedTools), SourceType: strings.ToLower(defaultStr(req.SourceType, "local")), ExternalID: strings.TrimSpace(req.ExternalID), SourceURL: strings.TrimSpace(req.SourceURL), Version: defaultStr(req.Version, "1.0.0"), IsShared: isShared, Enabled: ptrOr(req.Enabled, existing == nil || prev.Enabled), OwnerID: ownerID, OwnerUsername: ownerUsername}, s.meta.UpsertMCPServer, s.meta.GetMCPServer, nil)
 	})
 }

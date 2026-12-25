@@ -10,9 +10,9 @@ import (
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/service"
 	"github.com/NeverTeaser/apex/internal/testutil"
-	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
 type studioTestEnv struct {
@@ -30,7 +30,7 @@ func newStudioTestEnv(t *testing.T) *studioTestEnv {
 	store.AddKey(adminKey, domain.APIKey{ID: "k-admin", UserID: "u-admin", Name: "AdminKey", Scopes: []string{"*"}, AllowedAgents: []string{"*"}})
 	store.AddKey(invokeKey, domain.APIKey{ID: "k-invoke", UserID: "u-caller", Name: "InvokeKey", TenantID: "default", Scopes: []string{"invoke"}, AllowedAgents: []string{"*"}})
 	ax.Tasks["default/shared-runtime"] = map[string]any{"metadata": map[string]any{"name": "shared-runtime"}, "status": map[string]any{"phase": "Running"}}
-	svc := service.NewHubService(config.Config{DefaultAtespace: "default", BridgeToken: bridgeTok}, ax, nil, nil, service.NewSessionHub(), nil, "# Spec").WithMetadataStore(store)
+	svc := service.NewHubService(config.Config{DefaultAtespace: "default", BridgeToken: bridgeTok}, ax, nil, nil, service.NewSessionHub(), nil, "# Spec").WithMetadataStore(store).WithHarnessEngine(harness.NewEngine(16, nil))
 	return &studioTestEnv{handler: NewServer(svc, nil, nil).Handler(), store: store, adminKey: adminKey, invokeKey: invokeKey, bridgeTok: bridgeTok}
 }
 
@@ -85,23 +85,6 @@ func TestStudioSkillsAndMCPServersCRUD(t *testing.T) {
 	env.handler.ServeHTTP(badRec, req)
 	if badRec.Code != 400 {
 		t.Fatalf("bad JSON: %d", badRec.Code)
-	}
-}
-
-func TestStudioBridgeProfileAuthAndResolution(t *testing.T) {
-	env := newStudioTestEnv(t)
-	if env.doJSON("POST", "/rpc/v1/skill.upsert", env.adminKey, "", map[string]any{"id": "sk-audit", "name": "security-audit", "content": "Check auth boundaries."}).Code != 200 {
-		t.Fatal("seed skill failed")
-	}
-	env.store.Agents["agt-worker"] = domain.SmartAgent{ID: "agt-worker", Atespace: "default", Name: "代码工程师", Description: "负责编写代码", Visibility: "tenant", TargetTask: "shared-runtime", SystemPrompt: "Write clean Go."}
-	env.store.Agents["agt-leader"] = domain.SmartAgent{ID: "agt-leader", Atespace: "default", Name: "架构统筹", Visibility: "tenant", TargetTask: "shared-runtime", SystemPrompt: "Coordinate specialists.", SkillIDs: []string{"sk-audit"}, CallableAgents: []domain.SmartAgentCallableAgent{{AgentID: "agt-worker"}}}
-
-	if env.doJSON("GET", "/internal/bridge/profile?id=agt-leader", "", "wrong-token", nil).Code != 401 || env.doJSON("GET", "/internal/bridge/profile", "", env.bridgeTok, nil).Code != 400 {
-		t.Fatal("bridge profile auth/validation failed")
-	}
-	var prof protocol.BridgeRuntimeProfile
-	if rec := env.doJSON("GET", "/internal/bridge/profile?id=agt-leader", "", env.bridgeTok, nil); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &prof) != nil || prof.ProfileID != "agt-leader" || prof.AgentName != "架构统筹" || len(prof.Skills) != 1 || len(prof.CallableAgents) != 1 || prof.CallableAgents[0].AgentID != "agt-worker" {
-		t.Fatalf("profile=%+v code=%d", prof, rec.Code)
 	}
 }
 

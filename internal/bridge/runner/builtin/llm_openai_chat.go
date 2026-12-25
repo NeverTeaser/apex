@@ -42,7 +42,9 @@ func buildOpenAIWireMessages(msgs []chatMessage) []map[string]any {
 	}
 	for i, m := range msgs {
 		item := map[string]any{"role": m.Role}
-		if m.Content != "" || m.Role != "assistant" || len(m.ToolCalls) == 0 {
+		if m.Role == "user" && len(m.Attachments) > 0 {
+			item["content"] = buildOpenAIUserContent(m)
+		} else if m.Content != "" || m.Role != "assistant" || len(m.ToolCalls) == 0 {
 			item["content"] = m.Content
 		}
 		if len(m.ToolCalls) > 0 {
@@ -88,29 +90,92 @@ func collectOpenAISearchSources(dst *[]oaSearchResult, seen map[string]struct{},
 	}
 }
 
-func (r *Runner) callOpenAICompletionsStream(ctx context.Context, reqID string, sess *persistedSession, rt *turnRuntime, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, includeUsage, includeSearchSource bool) (chatMessage, error) {
-	reqBody := map[string]any{"model": rt.model, "messages": buildOpenAIWireMessages(sess.Messages), "stream": true}
-	if includeUsage {
+type oaChatStreamFlags struct {
+	includeUsage          bool
+	includeSearchSource   bool
+	includeReasoning      bool
+	includeEnableThinking bool
+	includeResponseFormat bool
+}
+
+func isEnableThinkingCompat(baseURL, model string) bool {
+	s := strings.ToLower(baseURL + " " + model)
+	for _, kw := range []string{"dashscope", "bailian", "aliyun", "deepseek", "qwen", "glm"} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *llmClient) callOpenAICompletionsStream(ctx context.Context, reqID string, msgs []chatMessage, opts *llmTurnOpts, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, flags oaChatStreamFlags) (chatMessage, error) {
+	wireMsgs := buildOpenAIWireMessages(msgs)
+	if hint := formatResponseFormatPrompt(opts.responseFormat); hint != "" {
+		if len(wireMsgs) > 0 && wireMsgs[0]["role"] == "system" {
+			if cur, _ := wireMsgs[0]["content"].(string); cur != "" {
+				wireMsgs[0]["content"] = cur + "\n\n" + hint
+			} else {
+				wireMsgs[0]["content"] = hint
+			}
+		} else {
+			wireMsgs = append([]map[string]any{{"role": "system", "content": hint}}, wireMsgs...)
+		}
+	}
+	reqBody := map[string]any{"model": opts.model, "messages": wireMsgs, "stream": true}
+	if flags.includeResponseFormat {
+		if rf := buildOpenAIResponseFormat(opts.responseFormat); rf != nil {
+			reqBody["response_format"] = rf
+		}
+	}
+	if flags.includeUsage {
 		reqBody["stream_options"] = map[string]any{"include_usage": true}
 	}
-	if len(rt.openAITools) > 0 {
-		reqBody["tools"] = rt.openAITools
+	if len(opts.openAITools) > 0 {
+		reqBody["tools"] = opts.openAITools
 	}
-	if rt.webSearchForced || rt.webSearch {
-		reqBody["enable_search"] = rt.webSearch
-		if rt.webSearch && includeSearchSource {
+	if opts.webSearchForced || opts.webSearch {
+		reqBody["enable_search"] = opts.webSearch
+		if opts.webSearch && flags.includeSearchSource {
 			reqBody["search_options"] = map[string]any{"enable_source": true}
 		}
 	}
-	resp, err := r.doLLMPost(ctx, r.cfg.Model.EffectiveBaseURLForWebSearch(rt.webSearch)+"/chat/completions", reqBody, rt, false)
+	eff := strings.TrimSpace(c.modelCfg.ReasoningEffort)
+	if eff != "" {
+		if flags.includeReasoning {
+			reqBody["reasoning_effort"] = eff
+		}
+		if eff == "none" && flags.includeEnableThinking && isEnableThinkingCompat(c.modelCfg.BaseURL, opts.model) {
+			reqBody["enable_thinking"] = false
+		}
+	}
+	resp, err := c.doLLMPost(ctx, c.modelCfg.EffectiveBaseURLForWebSearch(opts.webSearch)+"/chat/completions", reqBody, opts, false)
 	if err != nil {
 		if strings.Contains(err.Error(), "HTTP 400:") {
 			lowErr := strings.ToLower(err.Error())
-			if includeUsage && strings.Contains(lowErr, "stream_options") {
-				return r.callOpenAICompletionsStream(ctx, reqID, sess, rt, usage, emit, false, includeSearchSource)
+			if flags.includeUsage && strings.Contains(lowErr, "stream_options") {
+				next := flags
+				next.includeUsage = false
+				return c.callOpenAICompletionsStream(ctx, reqID, msgs, opts, usage, emit, next)
 			}
-			if includeSearchSource && (strings.Contains(lowErr, "search_options") || strings.Contains(lowErr, "enable_source") || strings.Contains(lowErr, "unknown") || strings.Contains(lowErr, "unrecognized") || strings.Contains(lowErr, "invalid")) {
-				return r.callOpenAICompletionsStream(ctx, reqID, sess, rt, usage, emit, includeUsage, false)
+			if eff == "none" && flags.includeEnableThinking && isEnableThinkingCompat(c.modelCfg.BaseURL, opts.model) && (strings.Contains(lowErr, "enable_thinking") || strings.Contains(lowErr, "extra_forbidden") || strings.Contains(lowErr, "unknown")) {
+				next := flags
+				next.includeEnableThinking = false
+				return c.callOpenAICompletionsStream(ctx, reqID, msgs, opts, usage, emit, next)
+			}
+			if eff != "" && flags.includeReasoning && isReasoningParamErr(err) {
+				next := flags
+				next.includeReasoning = false
+				return c.callOpenAICompletionsStream(ctx, reqID, msgs, opts, usage, emit, next)
+			}
+			if flags.includeResponseFormat && isResponseFormatParamErr(err) {
+				next := flags
+				next.includeResponseFormat = false
+				return c.callOpenAICompletionsStream(ctx, reqID, msgs, opts, usage, emit, next)
+			}
+			if flags.includeSearchSource && (strings.Contains(lowErr, "search_options") || strings.Contains(lowErr, "enable_source") || strings.Contains(lowErr, "unknown") || strings.Contains(lowErr, "unrecognized") || strings.Contains(lowErr, "invalid")) {
+				next := flags
+				next.includeSearchSource = false
+				return c.callOpenAICompletionsStream(ctx, reqID, msgs, opts, usage, emit, next)
 			}
 		}
 		return chatMessage{}, err
@@ -119,23 +184,28 @@ func (r *Runner) callOpenAICompletionsStream(ctx context.Context, reqID string, 
 	var fullText, fullThink strings.Builder
 	var searchSources []oaSearchResult
 	seenSources, searchEmitted := map[string]struct{}{}, false
-	fl, toolMap := runtime.NewStreamCoalescer(reqID, sess.SessionID, r.Name(), emit), map[int]*blockAcc{}
+	fl, toolMap := runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}
+	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
 	emitNativeSearch := func() {
 		if searchEmitted || len(searchSources) == 0 {
 			return
 		}
 		searchEmitted = true
+		gate.DemotePending()
 		fl.FlushAll()
-		inp, _ := json.Marshal(map[string]any{"query": lastUserQuery(sess.Messages), "source": "ai_gateway"})
-		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search", ToolInput: string(inp), SessionID: sess.SessionID, Runner: r.Name()})
+		inp, _ := json.Marshal(map[string]any{"query": lastUserQuery(msgs), "source": "ai_gateway"})
+		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search", ToolInput: string(inp), SessionID: opts.sessionID, Runner: c.runner()})
 		zero := 0
-		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", Content: formatWebSearchSources(searchSources), ExitCode: &zero, SessionID: sess.SessionID, Runner: r.Name()})
+		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", Content: formatWebSearchSources(searchSources), ExitCode: &zero, SessionID: opts.sessionID, Runner: c.runner()})
 	}
-	feed := func(p *oaPayload, fb string, m oaMsg) {
+	feed := func(p *oaPayload, fb string, m oaMsg, isStream bool) {
 		p.Usage.Record(usage, cmp.Or(p.Model, fb))
 		collectOpenAISearchSources(&searchSources, seenSources, p, m)
 		if !searchEmitted && len(searchSources) > 0 && fullText.Len() == 0 && fullThink.Len() == 0 {
 			emitNativeSearch()
+		}
+		if len(m.ToolCalls) > 0 {
+			gate.MarkToolCall()
 		}
 		if think := cmp.Or(m.ReasoningContent, m.Reasoning, m.chatMessage.ReasoningContent); think != "" {
 			fullThink.WriteString(think)
@@ -143,7 +213,7 @@ func (r *Runner) callOpenAICompletionsStream(ctx context.Context, reqID string, 
 		}
 		if m.Content != "" {
 			fullText.WriteString(m.Content)
-			fl.Push(true, []byte(m.Content))
+			gate.PushText([]byte(m.Content), isStream)
 		}
 		for i, tc := range m.ToolCalls {
 			idx := runtime.If(tc.Index == 0 && i > 0, i, tc.Index)
@@ -161,7 +231,7 @@ func (r *Runner) callOpenAICompletionsStream(ctx context.Context, reqID string, 
 		if err = json.NewDecoder(resp.Body).Decode(&res); err != nil || len(res.Choices) == 0 {
 			return chatMessage{}, fmt.Errorf("decode AI response: %w", err)
 		}
-		feed(&res, rt.model, res.Choices[0].Message)
+		feed(&res, opts.model, res.Choices[0].Message, false)
 	} else {
 		err = runtime.ScanSSE(resp.Body, func(_, payload []byte) bool {
 			if bytes.Equal(payload, []byte("[DONE]")) {
@@ -173,12 +243,15 @@ func (r *Runner) callOpenAICompletionsStream(ctx context.Context, reqID string, 
 				if len(chunk.Choices) > 0 {
 					m = chunk.Choices[0].Delta
 				}
-				feed(&chunk, "", m)
+				feed(&chunk, "", m, true)
 			}
 			return true
 		})
 	}
-	fl.FlushAll()
+	if len(toolMap) > 0 {
+		gate.MarkToolCall()
+	}
+	gate.FlushFinal()
 	emitNativeSearch()
 	if err != nil {
 		return chatMessage{}, fmt.Errorf("read AI stream: %w", err)

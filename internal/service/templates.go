@@ -18,13 +18,18 @@ func (s *HubService) runnerImage(baseRunner, explicit string) string {
 	return cmp.Or(explicit, map[string]string{"omp": s.cfg.OMPImage, "pi": s.cfg.PiImage}[baseRunner], s.cfg.DefaultImage)
 }
 
+func isExternalRuntime(baseRunner string) bool {
+	r := strings.ToLower(strings.TrimSpace(baseRunner))
+	return r != "" && r != "builtin-react"
+}
+
 func (s *HubService) builtinTemplates() []domain.AgentTemplate {
 	return []domain.AgentTemplate{
-		{ID: "builtin-react", Name: "默认运行时", Badge: "默认", Description: "内置纯 Go 默认运行时，极低内存占用，支持代码读写检索、Skill、MCP、联网搜索与多智能体协作。", Protocol: "OpenAI / Anthropic SSE + Tool Calling + MCP", Session: "自动持久化", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true},
-		{ID: "omp", Name: "OMP", Badge: "Coding Agent", Description: "预装 omp，支持 MCP 与 Skills（v19+ 自动启用常驻 ACP 模式，旧版自动回退 JSONL）。", Protocol: "omp --mode=acp / json (MCP + Skills)", Session: "自动持久化", BaseRunner: "omp", DefaultWorkspace: "platform-omp-ws", DefaultImage: s.cfg.OMPImage, Builtin: true},
-		{ID: "pi", Name: "Pi", Badge: "Coding Agent", Description: "预装 pi-coding-agent + Node 22，支持 Skills。", Protocol: "pi --mode json (JSONL Stream)", Session: "自动持久化", BaseRunner: "pi", DefaultWorkspace: "platform-pi-ws", DefaultImage: s.cfg.PiImage, Builtin: true},
-		{ID: "acp", Name: "ACP Agent", Badge: "标准协议", Description: "通用 Agent Client Protocol (ACP v1) 运行时，免改 Bridge 直连 OpenCode (`opencode acp`)、Gemini CLI、Claude Code ACP 等所有标准 ACP Coding Agent，原生支持流式输出、会话恢复、MCP 与 HITL 审批。", Protocol: "ACP v1 (stdio JSON-RPC 2.0 + MCP + HITL)", Session: "自动持久化", BaseRunner: "acp", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true},
-		{ID: "cli-json", Name: "Custom CLI", Badge: "自定义", Description: "支持自定义 CLI 命令或脚本（JSONL 输出）。", Protocol: "Headless JSONL Stdout Stream", Session: "自动持久化", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true},
+		{ID: "builtin-react", Name: "默认运行时", Badge: "默认", Description: "内置纯 Go 引擎，支持无状态对话、按需隔离沙箱、自动上下文压缩、Skill、MCP、联网搜索与多智能体协作。", Protocol: "OpenAI / Anthropic SSE + Tool Calling + MCP", Session: "自动持久化 + 自动压缩", BaseRunner: "builtin-react", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true, DeveloperOnly: false},
+		{ID: "omp", Name: "OMP", Badge: "开发者", Description: "预装 omp，支持 MCP 与 Skills，面向开发者使用。", Protocol: "omp --mode=acp / json (MCP + Skills)", Session: "自动持久化", BaseRunner: "omp", DefaultWorkspace: "platform-omp-ws", DefaultImage: s.cfg.OMPImage, Builtin: true, DeveloperOnly: true},
+		{ID: "pi", Name: "Pi", Badge: "开发者", Description: "预装 pi-coding-agent + Node 22，支持 Skills，面向开发者使用。", Protocol: "pi --mode json (JSONL Stream)", Session: "自动持久化", BaseRunner: "pi", DefaultWorkspace: "platform-pi-ws", DefaultImage: s.cfg.PiImage, Builtin: true, DeveloperOnly: true},
+		{ID: "acp", Name: "ACP Agent", Badge: "开发者", Description: "通用 Agent Client Protocol (ACP v1) 运行时，可直连 OpenCode、Gemini CLI、Claude Code ACP 等外部编码 Agent，面向开发者使用。", Protocol: "ACP v1 (stdio JSON-RPC 2.0 + MCP + HITL)", Session: "自动持久化", BaseRunner: "acp", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true, DeveloperOnly: true},
+		{ID: "cli-json", Name: "Custom CLI", Badge: "开发者", Description: "支持自定义 CLI 命令或脚本（JSONL 输出），面向开发者使用。", Protocol: "Headless JSONL Stdout Stream", Session: "自动持久化", BaseRunner: "cli-json", DefaultWorkspace: "platform-go-ws", DefaultImage: s.cfg.DefaultImage, Builtin: true, DeveloperOnly: true},
 	}
 }
 
@@ -39,17 +44,30 @@ func (s *HubService) loadCustomTemplates(ctx context.Context) (out []domain.Agen
 }
 
 func (s *HubService) ListTemplates(ctx context.Context) []domain.AgentTemplate {
-	list, activeTenant := s.builtinTemplates(), s.activeTenantOf(ctx, "")
+	allBuiltins, activeTenant := s.builtinTemplates(), s.activeTenantOf(ctx, "")
+	allowDev := domain.IsAdmin(ctx) || s.RequireTenantAccess(ctx, activeTenant, "developer") == nil
+	list := make([]domain.AgentTemplate, 0, len(allBuiltins))
+	for _, bt := range allBuiltins {
+		if bt.DeveloperOnly && !allowDev {
+			continue
+		}
+		list = append(list, bt)
+	}
 	protoMeta := map[string][3]string{
-		"omp": {"定制 OMP", "omp --mode=acp / json (MCP + Skills)", "自动持久化（休眠可恢复）"},
-		"pi":  {"定制 Pi", "pi --mode json (Skills)", "自动持久化（休眠可恢复）"},
-		"acp": {"定制 ACP", "ACP v1 (stdio JSON-RPC 2.0 + MCP + HITL)", "自动持久化（休眠可恢复）"},
+		"omp": {"定制 OMP", "omp --mode=acp / json (MCP + Skills)", "自动持久化"},
+		"pi":  {"定制 Pi", "pi --mode json (Skills)", "自动持久化"},
+		"acp": {"定制 ACP", "ACP v1 (stdio JSON-RPC 2.0 + MCP + HITL)", "自动持久化"},
 	}
 	for _, ct := range s.loadCustomTemplates(ctx) {
-		if !ct.IsShared && ct.TenantID != "" && (!strings.EqualFold(ct.TenantID, activeTenant) || s.RequireTenantAccess(ctx, ct.TenantID, "caller") != nil) {
+		resTenant := defaultStr(ct.TenantID, s.cfg.DefaultAtespace)
+		if !ct.IsShared && (!strings.EqualFold(resTenant, activeTenant) || s.RequireTenantAccess(ctx, resTenant, "caller") != nil) {
 			continue
 		}
 		ct.BaseRunner = defaultStr(ct.BaseRunner, "cli-json")
+		ct.DeveloperOnly = isExternalRuntime(ct.BaseRunner)
+		if ct.DeveloperOnly && !allowDev {
+			continue
+		}
 		pm := protoMeta[ct.BaseRunner]
 		ct.DefaultImage, ct.FilesCount, ct.SkillsCount, ct.Builtin = defaultStr(ct.DefaultImage, s.runnerImage(ct.BaseRunner, ct.Image)), len(ct.Files), len(ct.Skills), false
 		ct.Badge, ct.Protocol, ct.Session = defaultStr(ct.Badge, cmp.Or(pm[0], pick(len(ct.Files) > 0, "自定义脚本", "自定义镜像"))), cmp.Or(pm[1], "AX Agent Hub JSONL Spec v1"), cmp.Or(pm[2], "自动持久化 (/workspace/.state/)")
@@ -67,21 +85,36 @@ func (s *HubService) findCustomTemplate(ctx context.Context, id string) *domain.
 }
 
 func (s *HubService) canEditCustomTemplate(ctx context.Context, ex *domain.AgentTemplate) bool {
-	return ex == nil || domain.IsAdmin(ctx) || (!ex.IsShared && ex.TenantID != "" && s.RequireTenantAccess(ctx, ex.TenantID, "developer") == nil)
+	if ex == nil {
+		return true
+	}
+	resTenant := defaultStr(ex.TenantID, s.cfg.DefaultAtespace)
+	if !ex.IsShared {
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(resTenant, activeNS) {
+			return false
+		}
+	}
+	return domain.IsAdmin(ctx) || (!ex.IsShared && s.RequireTenantAccess(ctx, resTenant, "developer") == nil)
 }
 
 func (s *HubService) RegisterTemplate(ctx context.Context, req domain.AgentTemplate) (domain.AgentTemplate, error) {
 	req.ID, req.Name, req.BaseRunner, req.Command, req.Image, req.MCPJSON, req.SystemPrompt = strings.TrimSpace(req.ID), strings.TrimSpace(req.Name), defaultStr(req.BaseRunner, "cli-json"), strings.TrimSpace(req.Command), strings.TrimSpace(req.Image), strings.TrimSpace(req.MCPJSON), strings.TrimSpace(req.SystemPrompt)
 	var mcpObj map[string]any
 	if err := firstErr(
-		invalidIf(!templateIDRegexp.MatchString(req.ID), "模板 ID 仅允许小写字母、数字和连字符（长度 2-41）"),
-		invalidIf(slices.Contains(builtinTemplateIDs, req.ID), "模板 ID %q 为内置保留名", req.ID),
-		invalidIf(!slices.Contains(builtinTemplateIDs, req.BaseRunner), "不支持的底层 Runner %q（仅支持 builtin-react / omp / pi / acp / cli-json）", req.BaseRunner),
-		invalidIf(req.BaseRunner == "cli-json" && req.Command == "", "请填写启动命令（例如 python3 /workspace/agent.py）"),
-		invalidIf(req.BaseRunner == "acp" && req.Command == "", "请填写 ACP 启动命令（例如 opencode acp 或 gemini --experimental-acp）"),
+		invalidIf(req.ID == "" && req.Name == "", "请填写运行时名称"),
+		invalidIf(req.ID != "" && !templateIDRegexp.MatchString(req.ID), "模板 ID 仅允许小写字母、数字和连字符，长度 2 到 41 位"),
+		invalidIf(req.ID != "" && slices.Contains(builtinTemplateIDs, req.ID), "模板 ID %q 为内置保留名", req.ID),
+		invalidIf(!slices.Contains(builtinTemplateIDs, req.BaseRunner), "不支持的底层 Runner %q", req.BaseRunner),
+		invalidIf(req.BaseRunner == "cli-json" && req.Command == "", "请填写启动命令"),
+		invalidIf(req.BaseRunner == "acp" && req.Command == "", "请填写 ACP 启动命令"),
 		invalidIf(req.MCPJSON != "" && json.Unmarshal([]byte(req.MCPJSON), &mcpObj) != nil, "mcp_json 不是合法的 JSON 对象"),
 	); err != nil {
 		return domain.AgentTemplate{}, err
+	}
+	if req.ID == "" {
+		req.ID = generateUniqueSlugID(req.Name, req.BaseRunner, "rt", func(cand string) bool {
+			return slices.Contains(builtinTemplateIDs, cand) || s.findCustomTemplate(ctx, cand) != nil
+		})
 	}
 	if req.Image != "" {
 		resolvedImg, err := s.resolveImageRef(ctx, req.Image)
@@ -129,7 +162,7 @@ func (s *HubService) RegisterTemplate(ctx context.Context, req domain.AgentTempl
 			err = s.saveJSON(ctx, customTemplatesKey, list)
 		}
 		if err == nil {
-			s.deleteTemplateWorkspaces(ctx, defaultStr(activeTenant, s.cfg.DefaultAtespace), req.ID, req.DefaultWorkspace)
+			s.deleteTemplateWorkspaces(ctx, defaultStr(req.TenantID, s.cfg.DefaultAtespace), req.ID, req.DefaultWorkspace)
 		}
 		return req, err
 	})
@@ -213,7 +246,7 @@ func (s *HubService) resolveSkillsByIDs(ctx context.Context, tenant string, skil
 	return merged, resolvedIDs
 }
 
-func (s *HubService) resolveMCPBindingsToJSON(ctx context.Context, tenant string, bindings []domain.SmartAgentMCPBinding, baseMCPJSON string) (string, []domain.SmartAgentMCPBinding, error) {
+func (s *HubService) resolveMCPBindingsToJSON(ctx context.Context, tenant string, bindings []domain.MCPBinding, baseMCPJSON string) (string, []domain.MCPBinding, error) {
 	if len(bindings) == 0 {
 		return baseMCPJSON, nil, nil
 	}
@@ -225,7 +258,7 @@ func (s *HubService) resolveMCPBindingsToJSON(ctx context.Context, tenant string
 		}
 		maps.Copy(merged, pick(asMap(raw["mcpServers"]) != nil, asMap(raw["mcpServers"]), raw))
 	}
-	var resolved []domain.SmartAgentMCPBinding
+	var resolved []domain.MCPBinding
 	if s.meta != nil {
 		mcpIDs := make([]string, 0, len(bindings))
 		for _, bind := range bindings {
@@ -238,7 +271,7 @@ func (s *HubService) resolveMCPBindingsToJSON(ctx context.Context, tenant string
 					seenID[m.ID] = true
 					cleanAllowed := dedupeTrimStrings(bind.AllowedTools)
 					srv := s.buildSandboxMCPServer(ctx, m, intersectAllowlists(m.DefaultAllowedTools, cleanAllowed))
-					resolved = append(resolved, domain.SmartAgentMCPBinding{MCPID: m.ID, AllowedTools: cleanAllowed})
+					resolved = append(resolved, domain.MCPBinding{MCPID: m.ID, AllowedTools: cleanAllowed})
 					entry := map[string]any{"type": srv.Transport}
 					mapSetIf(entry, "command", srv.Transport == "stdio", srv.Command)
 					mapSetIf(entry, "args", srv.Transport == "stdio" && len(srv.Args) > 0, srv.Args)

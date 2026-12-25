@@ -1,21 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Bell, CheckCircle2, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, XCircle, Zap } from 'lucide-react';
 import { hubAPI } from '../lib/api';
+import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import type { AXTask, Webhook, WebhookDelivery } from '../types/api';
+import type { AXTask, AXWorkspace, Webhook, WebhookDelivery } from '../types/api';
 import { useConfirm } from '../components/ConfirmDialog';
-import { Badge, Btn, CLS, Field, Modal, Select, toggleItem } from '../components/ui';
+import { TriggersPanel } from '../components/TriggersPanel';
+import { Badge, Btn, CLS, EmptyState, Field, Modal, PageHeader, Select, Tabs, toggleItem } from '../components/ui';
 
 const DEF_EVENTS = ['run.completed', 'run.failed', 'run.canceled', 'approval.requested'] as const;
 const EMPTY_FORM = { id: undefined as string | undefined, name: '', taskName: '*', url: '', secret: '', events: [...DEF_EVENTS] as string[], enabled: true };
 
-export function WebhooksPage({ tasks, canManage, onNotify }: {
-  tasks: AXTask[]; canManage: boolean; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+export function WebhooksPage({ tasks, workspaces = [], canManage, onCopy, onNotify }: {
+  tasks: AXTask[]; workspaces?: AXWorkspace[]; canManage: boolean; onCopy?: (text: string) => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const confirm = useConfirm();
+  const [activeTab, setActiveTab] = useState<'triggers' | 'outbound'>('triggers');
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
+  const [deliverySortDesc, setDeliverySortDesc] = useState(true);
   const [loading, setLoading] = useState(false);
   const [testingID, setTestingID] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -29,6 +33,17 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
     ['approval.requested', t('人工审批请求', 'Approval Requested')],
   ];
   const eventLabel = Object.fromEntries(eventOptions) as Record<string, string>;
+  const deliveryEventLabel: Record<string, string> = {
+    ...eventLabel,
+    'webhook.ping': t('连通性测试', 'Test Ping'),
+  };
+  const sortedDeliveries = useMemo(() => {
+    const parseTs = (iso?: string) => (iso ? Date.parse(iso) || 0 : 0);
+    return [...deliveries].sort((a, b) => {
+      const diff = parseTs(a.created_at) - parseTs(b.created_at);
+      return deliverySortDesc ? -diff : diff;
+    });
+  }, [deliveries, deliverySortDesc]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -78,7 +93,7 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
       const d = await hubAPI.testWebhook(w.id);
       onNotify(
         d.status === 'succeeded'
-          ? t('测试推送成功：HTTP {status} ({ms}ms)', 'Test delivery succeeded: HTTP {status} ({ms}ms)', { status: d.http_status, ms: d.duration_ms })
+          ? t('测试推送成功：HTTP {status} · {ms}ms', 'Test delivery succeeded: HTTP {status} · {ms}ms', { status: d.http_status, ms: d.duration_ms })
           : t('测试推送失败：{err}', 'Test delivery failed: {err}', { err: d.error_message || `HTTP ${d.http_status}` }),
         d.status === 'succeeded' ? 'ok' : 'err',
       );
@@ -100,14 +115,41 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-3`}>
-        <h1 className="text-[17px] font-semibold tracking-tight">{t('回调通知', 'Webhooks')}</h1>
-        <div className="flex items-center gap-2">
-          <Btn disabled={loading} onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
-          {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新增回调', 'Add Webhook')}</Btn>}
+      <PageHeader
+        title={t('自动化与回调', 'Automations & Webhooks')}
+        icon={<Bell className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        actions={activeTab === 'outbound' ? (
+          <>
+            <Btn disabled={loading} onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>
+            {canManage && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新增回调', 'Add Webhook')}</Btn>}
+          </>
+        ) : undefined}
+        tabs={(
+          <Tabs
+            variant="underline"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { id: 'triggers', label: t('入站触发器', 'Triggers'), icon: Zap },
+              { id: 'outbound', label: t('出站回调', 'Webhooks'), badge: webhooks.length || undefined, icon: Bell },
+            ]}
+          />
+        )}
+      />
+      {activeTab === 'triggers' ? (
+        <div className="flex-1 overflow-y-auto p-6">
+          <TriggersPanel
+            tasks={tasks}
+            workspaces={workspaces}
+            canManage={canManage}
+            onCopy={onCopy || ((txt) => { void navigator.clipboard?.writeText(txt); onNotify(t('已复制', 'Copied'), 'ok'); })}
+            onNotify={onNotify}
+          />
         </div>
-      </header>
-      <div className="flex-1 space-y-6 overflow-y-auto px-7 py-6">
+      ) : (
+        <>
+      <div className="flex-1 overflow-y-auto px-7 py-6">
+        <div className="w-full space-y-6">
         <div className="space-y-3">
           <div>
             <h2 className="text-sm font-semibold">{t('事件订阅', 'Event subscriptions')}</h2>
@@ -117,13 +159,18 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
             </p>
           </div>
 
-          <div className={`${CLS.card} overflow-hidden`}>
-            {!webhooks.length ? (
-              <div className="flex flex-col items-center gap-2 py-12 text-center text-xs text-slate-400">
-                <Bell className="h-6 w-6 text-slate-300 dark:text-zinc-700" />
-                <span>{t('当前租户暂无事件订阅', 'No event subscriptions for this tenant.')}</span>
-              </div>
-            ) : (
+          {!webhooks.length ? (
+            <EmptyState
+              compact
+              icon={<Bell className="h-5 w-5" />}
+              title={t('当前租户暂无事件订阅', 'No event subscriptions yet')}
+              desc={t('配置出站 Webhook，在任务完成、失败或需要人工审批时即时推送通知。', 'Add an outbound webhook to receive notifications on run completion, failure, or approval requests.')}
+              action={canManage ? (
+                <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新增回调', 'Add Webhook')}</Btn>
+              ) : undefined}
+            />
+          ) : (
+            <div className={`${CLS.card} overflow-hidden`}>
               <div className="divide-y divide-slate-100 dark:divide-zinc-800">
                 {webhooks.map((w) => (
                   <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
@@ -150,8 +197,8 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2.5">
@@ -161,29 +208,45 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
                   <tr>
-                    <th className={CLS.th}>{t('状态', 'Status')}</th>
-                    <th className={CLS.th}>{t('事件', 'Event')}</th>
-                    <th className={CLS.th}>Agent / Run</th>
+                    <th className={`${CLS.th} text-center`}>
+                      <button
+                        type="button"
+                        onClick={() => setDeliverySortDesc((v) => !v)}
+                        className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-zinc-200"
+                      >
+                        {t('时间', 'Time')}
+                        {deliverySortDesc ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />}
+                      </button>
+                    </th>
+                    <th className={`${CLS.th} text-center`}>{t('状态', 'Status')}</th>
+                    <th className={`${CLS.th} text-center`}>{t('动作', 'Action')}</th>
+                    <th className={CLS.th}>Agent</th>
+                    <th className={CLS.th}>Run ID</th>
                     <th className={CLS.th}>{t('目标地址', 'Target URL')}</th>
-                    <th className={CLS.th}>{t('HTTP / 重试 / 耗时', 'HTTP / Retries / Latency')}</th>
+                    <th className={`${CLS.th} text-center`}>HTTP</th>
+                    <th className={`${CLS.th} text-center`}>{t('重试', 'Retries')}</th>
+                    <th className={`${CLS.th} text-center`}>{t('耗时', 'Latency')}</th>
                     <th className={CLS.th}>{t('详情', 'Details')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                  {deliveries.map((d) => (
+                  {sortedDeliveries.map((d) => (
                     <tr key={d.id} className={CLS.tr}>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500" title={d.created_at ? new Date(d.created_at).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN') : ''}>
+                        {formatTime(d.created_at, lang)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
                         <Badge tone={d.status === 'succeeded' ? 'emerald' : 'red'}>
                           {d.status === 'succeeded' ? <><CheckCircle2 className="h-3 w-3" /> {t('成功', 'Succeeded')}</> : <><XCircle className="h-3 w-3" /> {t('失败', 'Failed')}</>}
                         </Badge>
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px]">{d.event}</td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
-                        <div>{d.task_name || '-'}</div>
-                        {d.run_id && <div className="text-[10.5px] text-slate-400">{d.run_id}</div>}
-                      </td>
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap text-xs font-medium text-slate-700 dark:text-zinc-200" title={d.event}>{deliveryEventLabel[d.event] || d.event}</td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-zinc-300">{d.task_name || '—'}</td>
+                      <td className="max-w-[160px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-400" title={d.run_id || undefined}>{d.run_id || '—'}</td>
                       <td className="max-w-[240px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.url}>{d.url}</td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-500">HTTP {d.http_status || '-'} · {d.attempts === 1 ? t('{n}次', '{n} attempt', { n: d.attempts }) : t('{n}次', '{n} attempts', { n: d.attempts })} · {d.duration_ms}ms</td>
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500">{d.http_status || '—'}</td>
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500">{d.attempts}</td>
+                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500">{d.duration_ms}ms</td>
                       <td className="max-w-[220px] truncate px-3.5 py-2.5 font-mono text-[11px] text-slate-500" title={d.error_message || d.response_body}>{d.error_message || d.response_body || 'OK'}</td>
                     </tr>
                   ))}
@@ -193,6 +256,7 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
           </div>
         </div>
 
+        </div>
       </div>
       <Modal open={modalOpen} size="lg" title={f.id ? t('编辑回调通知', 'Edit Webhook') : t('新增回调通知', 'Add Webhook')} onClose={() => setModalOpen(false)} footer={<><Btn onClick={() => setModalOpen(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={saving} onClick={() => void handleSave()}>{saving ? t('保存中...', 'Saving...') : t('保存配置', 'Save')}</Btn></>}>
         <div className="space-y-3.5">
@@ -231,6 +295,8 @@ export function WebhooksPage({ tasks, canManage, onNotify }: {
           </label>
         </div>
       </Modal>
+      </>
+      )}
     </div>
   );
 }

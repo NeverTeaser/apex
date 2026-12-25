@@ -30,15 +30,24 @@ func maskEnvProfile(p domain.EnvProfile) domain.EnvProfile {
 	return p
 }
 func (s *HubService) canEditEnvProfile(ctx context.Context, p domain.EnvProfile) bool {
-	if !s.AuthEnabled() || domain.IsAdmin(ctx) {
+	if !s.AuthEnabled() {
+		return true
+	}
+	resTenant := defaultStr(p.TenantID, s.cfg.DefaultAtespace)
+	if !p.IsShared {
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(resTenant, activeNS) {
+			return false
+		}
+	}
+	if domain.IsAdmin(ctx) {
 		return true
 	}
 	pr, ok := domain.AuthPrincipalFrom(ctx)
-	if !ok || p.IsShared || (p.TenantID != "" && s.RequireTenantAccess(ctx, p.TenantID, "developer") != nil) {
+	if !ok || p.IsShared || s.RequireTenantAccess(ctx, resTenant, "developer") != nil {
 		return false
 	}
 	// INV-07c: Require tenant membership & ownership (no blank-OwnerID bypass).
-	return (p.OwnerID != "" && p.OwnerID == pr.User.ID) || (p.TenantID != "" && s.RequireTenantAccess(ctx, p.TenantID, "admin") == nil)
+	return (p.OwnerID != "" && p.OwnerID == pr.User.ID) || s.RequireTenantAccess(ctx, resTenant, "admin") == nil
 }
 func (s *HubService) ListEnvProfiles(ctx context.Context, atespace string) ([]domain.EnvProfile, error) {
 	return withTenant(ctx, s, atespace, "caller", false, func(ns string) ([]domain.EnvProfile, error) {

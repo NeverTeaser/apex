@@ -1,7 +1,0 @@
-web/node_modules/
-web/dist/
-cmd/portal-server/webdist/*
-!cmd/portal-server/webdist/.gitkeep
-bin/
-*.tsbuildinfo
-.env*

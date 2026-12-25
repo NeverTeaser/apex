@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/NeverTeaser/apex/internal/domain"
 	"github.com/NeverTeaser/apex/pkg/protocol"
@@ -30,8 +29,8 @@ func mapEUSession(ctx context.Context, eu, sid string) string {
 	}
 	return sid
 }
-func allowRunVisible(allowed map[string]bool, taskName, smartAgentID string) bool {
-	return allowed[strings.ToLower(taskName)] || (smartAgentID != "" && allowed[strings.ToLower(smartAgentID)])
+func allowRunVisible(allowed map[string]bool, taskName string) bool {
+	return allowed[strings.ToLower(taskName)]
 }
 func (s *HubService) allowedTaskSetForCaller(ctx context.Context, atespace string) (map[string]bool, bool) {
 	if domain.IsAdmin(ctx) {
@@ -49,20 +48,16 @@ func (s *HubService) allowedTaskSetForCaller(ctx context.Context, atespace strin
 	ok := s.RequireTenantAccess(ctx, atespace, "caller") == nil
 	return pick(ok, map[string]bool(nil), map[string]bool{}), ok
 }
-func (s *HubService) authorizeObsScope(ctx context.Context, atespace, taskName, smartAgentID string) (string, bool, error) {
-	ns := s.normalizeAtespace(atespace)
+func (s *HubService) authorizeObsScope(ctx context.Context, atespace, taskName string) (string, error) {
+	ns := s.activeTenantOf(ctx, atespace)
 	if err := firstErr(s.requireMeta("PostgreSQL run store not enabled"), s.requireTaskAccess(ctx, ns, taskName)); err != nil {
-		return "", false, err
+		return "", err
 	}
-	if smartAgentID != "" {
-		_, err := s.GetSmartAgent(ctx, smartAgentID)
-		return ns, err == nil, err
-	}
-	return ns, false, nil
+	return ns, nil
 }
 func (s *HubService) ListRuns(ctx context.Context, filter domain.RunFilter) (domain.RunListResult, error) {
-	filter.TaskName, filter.SmartAgentID = strings.TrimSpace(filter.TaskName), strings.TrimSpace(filter.SmartAgentID)
-	ns, saAuth, err := s.authorizeObsScope(ctx, filter.Atespace, filter.TaskName, filter.SmartAgentID)
+	filter.TaskName = strings.TrimSpace(filter.TaskName)
+	ns, err := s.authorizeObsScope(ctx, filter.Atespace, filter.TaskName)
 	if err != nil {
 		return domain.RunListResult{}, err
 	}
@@ -74,25 +69,26 @@ func (s *HubService) ListRuns(ctx context.Context, filter domain.RunFilter) (dom
 	}
 	for i := range res.Runs {
 		res.Runs[i].SessionID = stripEndUserPrefix(eu, res.Runs[i].SessionID)
+		s.enrichRunStepSummary(ctx, &res.Runs[i])
 	}
-	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll && !saAuth {
-		res.Runs = slices.DeleteFunc(res.Runs, func(r domain.AgentRun) bool { return !allowRunVisible(allowed, r.TaskName, r.SmartAgentID) })
+	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll {
+		res.Runs = slices.DeleteFunc(res.Runs, func(r domain.AgentRun) bool { return !allowRunVisible(allowed, r.TaskName) })
 		res.Total = len(res.Runs)
 	}
 	return res, nil
 }
-func (s *HubService) GetRunStats(ctx context.Context, atespace, taskName, smartAgentID, rangeStr string) (domain.RunStats, error) {
-	taskName, smartAgentID = strings.TrimSpace(taskName), strings.TrimSpace(smartAgentID)
-	ns, saAuth, err := s.authorizeObsScope(ctx, atespace, taskName, smartAgentID)
+func (s *HubService) GetRunStats(ctx context.Context, atespace, taskName, rangeStr string) (domain.RunStats, error) {
+	taskName = strings.TrimSpace(taskName)
+	ns, err := s.authorizeObsScope(ctx, atespace, taskName)
 	if err != nil {
 		return domain.RunStats{}, err
 	}
 	r, from := observationRange(rangeStr)
-	stats, err := wrapUp(s.meta.GetRunStats(ctx, ns, taskName, smartAgentID, r, from))
+	stats, err := wrapUp(s.meta.GetRunStats(ctx, ns, taskName, r, from))
 	if err != nil {
 		return domain.RunStats{}, err
 	}
-	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll && !saAuth && taskName == "" {
+	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll && taskName == "" {
 		var totRuns, okRuns, failRuns int
 		var inTok, outTok int64
 		var estCost float64
@@ -103,19 +99,6 @@ func (s *HubService) GetRunStats(ctx context.Context, atespace, taskName, smartA
 			totRuns, okRuns, failRuns, inTok, outTok, estCost = totRuns+a.TotalRuns, okRuns+a.CompletedRuns, failRuns+a.FailedRuns, inTok+a.InputTokens, outTok+a.OutputTokens, estCost+a.EstimatedCost
 			return false
 		})
-		var saTot, saOk, saFail int
-		var saIn, saOut int64
-		var saCost float64
-		stats.BySmartAgent = slices.DeleteFunc(stats.BySmartAgent, func(a domain.SmartAgentStatsBreakdown) bool {
-			if !allowed[strings.ToLower(a.SmartAgentID)] {
-				return true
-			}
-			saTot, saOk, saFail, saIn, saOut, saCost = saTot+a.TotalRuns, saOk+a.CompletedRuns, saFail+a.FailedRuns, saIn+a.InputTokens, saOut+a.OutputTokens, saCost+a.EstimatedCost
-			return false
-		})
-		if len(stats.ByAgent) == 0 && len(stats.BySmartAgent) > 0 {
-			totRuns, okRuns, failRuns, inTok, outTok, estCost = saTot, saOk, saFail, saIn, saOut, saCost
-		}
 		// INV-35: Reconcile top-level aggregates so restricted API keys never see unauthorized tenant spend/end-users/latencies.
 		finished := okRuns + failRuns
 		stats.TotalRuns, stats.CompletedRuns, stats.FailedRuns, stats.CanceledRuns, stats.RunningRuns = totRuns, okRuns, failRuns, 0, 0
@@ -126,32 +109,58 @@ func (s *HubService) GetRunStats(ctx context.Context, atespace, taskName, smartA
 	}
 	return stats, nil
 }
-func (s *HubService) ListGlobalSessions(ctx context.Context, atespace, taskName, smartAgentID, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, error) {
-	taskName, smartAgentID = strings.TrimSpace(taskName), strings.TrimSpace(smartAgentID)
-	ns, saAuth, err := s.authorizeObsScope(ctx, atespace, taskName, smartAgentID)
+func (s *HubService) ListGlobalSessions(ctx context.Context, atespace, taskName, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, error) {
+	items, _, err := s.ListGlobalSessionsPage(ctx, atespace, taskName, sessionID, query, limit, offset)
+	return items, err
+}
+
+type globalSessionsWithTotalStore interface {
+	ListGlobalSessionsWithTotal(ctx context.Context, atespace, taskName, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, int, error)
+}
+
+func (s *HubService) ListGlobalSessionsPage(ctx context.Context, atespace, taskName, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, int, error) {
+	taskName = strings.TrimSpace(taskName)
+	ns, err := s.authorizeObsScope(ctx, atespace, taskName)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	eu := domain.EndUserIDFrom(ctx)
-	items, err := wrapUp(s.meta.ListGlobalSessions(ctx, ns, taskName, smartAgentID, mapEUSession(ctx, eu, sessionID), query, limit, offset))
-	if err != nil {
-		return nil, err
+	mappedSID := mapEUSession(ctx, eu, sessionID)
+	var (
+		items []domain.GlobalSessionSummary
+		total int
+	)
+	if paged, ok := s.meta.(globalSessionsWithTotalStore); ok {
+		items, total, err = paged.ListGlobalSessionsWithTotal(ctx, ns, taskName, mappedSID, query, limit, offset)
+		if err != nil {
+			return nil, 0, errUp(err)
+		}
+	} else {
+		items, err = wrapUp(s.meta.ListGlobalSessions(ctx, ns, taskName, mappedSID, query, limit, offset))
+		if err != nil {
+			return nil, 0, err
+		}
+		total = max(0, offset) + len(items)
 	}
 	for i := range items {
 		items[i].ExtraEnv = maskSessionExtraEnv(items[i].ExtraEnv)
 		items[i].SessionID = stripEndUserPrefix(eu, items[i].SessionID)
-		if items[i].SmartAgentID != "" {
-			if sid, ok := strings.CutPrefix(items[i].SessionID, callerSessionPrefix(ctx, items[i].SmartAgentID)); ok {
-				items[i].AgentSessionID = sid
-			}
-		}
 	}
-	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll && !saAuth {
+	beforeFilter := len(items)
+	if sessionID == "" {
 		items = slices.DeleteFunc(items, func(it domain.GlobalSessionSummary) bool {
-			return !allowRunVisible(allowed, it.TaskName, it.SmartAgentID)
+			return len(it.Sources) == 1 && it.Sources[0] == domain.RunSourceCollab
 		})
 	}
-	return items, nil
+	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll {
+		items = slices.DeleteFunc(items, func(it domain.GlobalSessionSummary) bool {
+			return !allowRunVisible(allowed, it.TaskName)
+		})
+	}
+	if removed := beforeFilter - len(items); removed > 0 {
+		total = max(len(items), total-removed)
+	}
+	return items, total, nil
 }
 func (s *HubService) GetRunTrace(ctx context.Context, runID string) (domain.RunTraceDetail, error) {
 	focus, err := s.GetRun(ctx, runID)
@@ -168,7 +177,7 @@ func (s *HubService) GetRunTrace(ctx context.Context, runID string) (domain.RunT
 	allowed, allowAll = s.allowedTaskSetForCaller(ctx, focus.Atespace)
 	allRuns, hasFocus := make([]domain.AgentRun, 0, len(rawRuns)), false
 	for _, r := range rawRuns {
-		if strings.EqualFold(r.Atespace, focus.Atespace) && (eu == "" || r.EndUserID == eu) && (allowAll || allowRunVisible(allowed, r.TaskName, r.SmartAgentID)) {
+		if strings.EqualFold(r.Atespace, focus.Atespace) && (eu == "" || r.EndUserID == eu) && (allowAll || allowRunVisible(allowed, r.TaskName)) {
 			hasFocus, allRuns = hasFocus || r.ID == focus.ID, append(allRuns, r)
 		}
 	}
@@ -181,8 +190,11 @@ func (s *HubService) GetRunTrace(ctx context.Context, runID string) (domain.RunT
 	costCurrency, minStart, maxEnd := defaultStr(focus.CostCurrency, "CNY"), time.Time{}, time.Time{}
 	for _, r := range allRuns {
 		events, _ := s.meta.ListRunEvents(ctx, r.ID, 0)
+		var extraSpans []domain.TraceSpan
+		events, extraSpans = s.enrichLiveRunForTrace(ctx, &r, events)
 		deliveries, _ := s.meta.ListWebhookDeliveries(ctx, r.Atespace, r.ID, 20)
-		nodes[r.ID], order = &domain.TraceRunNode{Run: r, Spans: buildTraceSpans(r, events, deliveries), Deliveries: deliveries}, append(order, r.ID)
+		spans := append(buildTraceSpans(r, events, deliveries), extraSpans...)
+		nodes[r.ID], order = &domain.TraceRunNode{Run: r, Spans: spans, Deliveries: deliveries}, append(order, r.ID)
 		totalTokens, totalCost, costCurrency = totalTokens+r.InputTokens+r.OutputTokens, totalCost+r.EstimatedCost, pick(r.CostCurrency != "" && r.EstimatedCost > 0, r.CostCurrency, costCurrency)
 		minStart = pick(minStart.IsZero() || r.CreatedAt.Before(minStart), r.CreatedAt, minStart)
 		end := ptrOr(r.FinishedAt, time.Now().UTC())
@@ -219,112 +231,6 @@ func (s *HubService) GetRunTrace(ctx context.Context, runID string) (domain.RunT
 	totalDur := pick(!minStart.IsZero() && maxEnd.After(minStart), maxEnd.Sub(minStart).Milliseconds(), focus.DurationMs)
 	return domain.RunTraceDetail{TraceID: traceID, FocusRunID: focus.ID, Root: rootNode, TotalRuns: len(allRuns), TotalTokens: totalTokens, EstimatedCost: roundCost(totalCost), CostCurrency: costCurrency, TotalDuration: max(int64(0), totalDur)}, nil
 }
-func truncateRunes(s string, maxRunes int) (string, int) {
-	count := utf8.RuneCountInString(s)
-	if count > maxRunes {
-		for i, n := 0, 0; i < len(s); n++ {
-			if n == maxRunes {
-				return s[:i] + "…", count
-			}
-			_, w := utf8.DecodeRuneInString(s[i:])
-			i += w
-		}
-	}
-	return s, count
-}
-func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, deliveries []domain.WebhookDelivery) []domain.TraceSpan {
-	type burst struct {
-		buf        strings.Builder
-		start, end time.Time
-	}
-	type openTool struct {
-		idx     int
-		name    string
-		startAt time.Time
-	}
-	spans, base, spanIdx := make([]domain.TraceSpan, 0, 8), run.CreatedAt, 0
-	addSpan := func(id, kind, name, status string, start, end time.Time, dur int64, in, out string, meta map[string]any) {
-		if !strings.HasPrefix(id, "wh-") {
-			spanIdx++
-			id = fmt.Sprintf("%s-%s-%d", run.ID, id, spanIdx)
-		}
-		spans = append(spans, domain.TraceSpan{ID: id, Kind: kind, Name: name, Status: status, StartAt: start, EndAt: end, OffsetMs: max(int64(0), start.Sub(base).Milliseconds()), DurationMs: dur, Input: in, Output: out, Meta: meta})
-	}
-	if len(events) > 0 {
-		if waitMs := events[0].CreatedAt.Sub(base).Milliseconds(); waitMs >= 50 {
-			addSpan("queue", "queue", "调度与首响等待", "ok", base, events[0].CreatedAt, waitMs, "", "", nil)
-		}
-	}
-	var think, delta burst
-	addBurst := func(b *burst, ts time.Time, text string) {
-		b.start, b.end = nonZeroTime(b.start, ts), ts
-		b.buf.WriteString(text)
-	}
-	flushBurst := func(b *burst, prefix, kind string, isResp bool) {
-		if b.start.IsZero() {
-			return
-		}
-		raw := b.buf.String()
-		if !isResp {
-			raw = strings.TrimSpace(raw)
-		}
-		preview, charLen := truncateRunes(raw, 2000)
-		addSpan(prefix, kind, pick(isResp, fmt.Sprintf("生成回复（%d 字）", charLen), "模型思考"), "ok", b.start, b.end, max(int64(1), b.end.Sub(b.start).Milliseconds()), "", preview, nil)
-		b.buf.Reset()
-		b.start, b.end = time.Time{}, time.Time{}
-	}
-	flushAll := func() { flushBurst(&think, "think", "thinking", false); flushBurst(&delta, "resp", "response", true) }
-	var openTools []openTool
-	for _, rec := range events {
-		ev, ts := rec.Event, nonZeroTime(rec.CreatedAt, nonZeroTime(rec.Event.Timestamp, base))
-		switch ev.Type {
-		case protocol.EventThinking:
-			flushBurst(&delta, "resp", "response", true)
-			addBurst(&think, ts, ev.Content)
-		case protocol.EventDelta:
-			flushBurst(&think, "think", "thinking", false)
-			addBurst(&delta, ts, ev.Content)
-		case protocol.EventToolCall:
-			flushAll()
-			tName := defaultStr(ev.Tool, "tool")
-			openTools = append(openTools, openTool{len(spans), tName, ts})
-			addSpan("tool", "tool_call", tName, "running", ts, ts, 0, ev.ToolInput, "", nil)
-		case protocol.EventToolResult:
-			flushAll()
-			// INV-34b: Match FIFO so parallel same-name tool calls pair with their true outputs.
-			if m := slices.IndexFunc(openTools, func(ot openTool) bool { return ot.name == ev.Tool || ev.Tool == "" }); m >= 0 || len(openTools) > 0 {
-				m = max(0, m)
-				ot := openTools[m]
-				openTools = slices.Delete(openTools, m, m+1)
-				sp := &spans[ot.idx]
-				sp.EndAt, sp.DurationMs, sp.ExitCode, sp.Status = ts, max(int64(1), ts.Sub(ot.startAt).Milliseconds()), ev.ExitCode, pick(ev.ExitCode != nil && *ev.ExitCode != 0, "error", "ok")
-				sp.Output, _ = truncateRunes(ev.Content, 4000)
-			}
-		case protocol.EventArtifact:
-			flushAll()
-			if ev.Artifact != nil {
-				addSpan("art", "artifact", "产出文件: "+ev.Artifact.Filename, "ok", ts, ts, 1, "", ev.Artifact.Key, map[string]any{"size": ev.Artifact.Size, "download_path": ev.Artifact.DownloadPath})
-			}
-		case protocol.EventError:
-			flushAll()
-			addSpan("err", "error", "执行异常", "error", ts, ts, 1, "", ev.Error, nil)
-		case protocol.EventDone:
-			flushAll()
-		}
-	}
-	flushAll()
-	endTs := ptrOr(run.FinishedAt, time.Now().UTC())
-	for _, ot := range openTools {
-		sp := &spans[ot.idx]
-		sp.EndAt, sp.DurationMs = endTs, max(sp.DurationMs, endTs.Sub(ot.startAt).Milliseconds())
-		sp.Status = pick(run.Status == "failed" || run.Status == "canceled", "error", pick(run.Status == "completed", "ok", sp.Status))
-	}
-	for _, d := range deliveries {
-		start := pick(d.DurationMs > 0, d.CreatedAt.Add(-time.Duration(d.DurationMs)*time.Millisecond), d.CreatedAt)
-		addSpan("wh-"+d.ID, "webhook", fmt.Sprintf("回调通知 (%s)", d.Event), pick(d.Status == "succeeded", "ok", "error"), start, d.CreatedAt, d.DurationMs, d.URL, firstNonEmpty(d.ErrorMessage, d.ResponseBody, fmt.Sprintf("HTTP %d", d.HTTPStatus)), map[string]any{"http_status": d.HTTPStatus, "attempts": d.Attempts, "webhook_id": d.WebhookID})
-	}
-	return spans
-}
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
@@ -358,10 +264,13 @@ func (s *HubService) computeRunMetrics(ctx context.Context, run *domain.AgentRun
 		if m.ModelConfigID != "" {
 			mc, _ = s.meta.GetModelConfig(ctx, m.ModelConfigID)
 		}
+		if mc != nil && !s.canBindTenantResource(run.Atespace, mc.TenantID, mc.IsShared) {
+			mc = nil
+		}
 		if mc == nil && m.Model != "" {
 			if list, err := s.meta.ListModelConfigs(ctx); err == nil {
 				if i := slices.IndexFunc(list, func(c domain.ModelConfig) bool {
-					return strings.EqualFold(c.ModelID, m.Model) || strings.EqualFold(c.Name, m.Model)
+					return s.canBindTenantResource(run.Atespace, c.TenantID, c.IsShared) && (strings.EqualFold(c.ModelID, m.Model) || strings.EqualFold(c.Name, m.Model))
 				}); i >= 0 {
 					mc = &list[i]
 				}

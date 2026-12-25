@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,14 +20,24 @@ type (
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
+	openAIStreamOptions struct {
+		IncludeUsage bool `json:"include_usage,omitempty"`
+	}
+	openAIReasoningOption struct {
+		Effort string `json:"effort,omitempty"`
+	}
 	openAIChatRequest struct {
-		Model          string              `json:"model"`
-		Messages       []openAIChatMessage `json:"messages"`
-		Stream         bool                `json:"stream,omitempty"`
-		User           string              `json:"user,omitempty"`
-		SessionID      string              `json:"session_id,omitempty"`
-		TimeoutSeconds int                 `json:"timeout_seconds,omitempty"`
-		Metadata       map[string]any      `json:"metadata,omitempty"`
+		Model           string                   `json:"model"`
+		Messages        []openAIChatMessage      `json:"messages"`
+		Stream          bool                     `json:"stream,omitempty"`
+		StreamOptions   *openAIStreamOptions     `json:"stream_options,omitempty"`
+		ReasoningEffort string                   `json:"reasoning_effort,omitempty"`
+		Reasoning       *openAIReasoningOption   `json:"reasoning,omitempty"`
+		ResponseFormat  *protocol.ResponseFormat `json:"response_format,omitempty"`
+		User            string                   `json:"user,omitempty"`
+		SessionID       string                   `json:"session_id,omitempty"`
+		TimeoutSeconds  int                      `json:"timeout_seconds,omitempty"`
+		Metadata        map[string]any           `json:"metadata,omitempty"`
 	}
 	openAIModelEntry struct {
 		ID       string `json:"id"`
@@ -38,62 +49,126 @@ type (
 	}
 )
 
-func extractOpenAIMessageText(raw json.RawMessage) string {
+func extractOpenAIMessageParts(raw json.RawMessage) (string, []protocol.Attachment) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
-		return ""
+		return "", nil
 	}
 	var plain string
 	if json.Unmarshal(raw, &plain) == nil {
-		return plain
+		return plain, nil
 	}
 	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		ImageURL json.RawMessage `json:"image_url"`
+		File     *struct {
+			Filename    string `json:"filename"`
+			FileData    string `json:"file_data"`
+			FileURL     string `json:"file_url"`
+			ArtifactKey string `json:"artifact_key"`
+			MimeType    string `json:"mime_type"`
+		} `json:"file"`
+		FileData    string `json:"file_data"`
+		FileURL     string `json:"file_url"`
+		Filename    string `json:"filename"`
+		ArtifactKey string `json:"artifact_key"`
+		MimeType    string `json:"mime_type"`
 	}
 	if json.Unmarshal(raw, &parts) == nil {
 		var sb strings.Builder
+		var atts []protocol.Attachment
+		extractURL := func(rawVal json.RawMessage) string {
+			var s string
+			if json.Unmarshal(rawVal, &s) == nil {
+				return strings.TrimSpace(s)
+			}
+			var obj struct {
+				URL string `json:"url"`
+			}
+			if json.Unmarshal(rawVal, &obj) == nil {
+				return strings.TrimSpace(obj.URL)
+			}
+			return ""
+		}
 		for _, p := range parts {
-			if strings.TrimSpace(p.Text) != "" {
-				if sb.Len() > 0 {
-					sb.WriteByte('\n')
+			switch strings.ToLower(strings.TrimSpace(p.Type)) {
+			case "image_url", "input_image":
+				if u := extractURL(p.ImageURL); u != "" {
+					atts = append(atts, protocol.Attachment{URL: u, MimeType: strings.TrimSpace(p.MimeType), Filename: strings.TrimSpace(p.Filename)})
 				}
-				sb.WriteString(p.Text)
+			case "file", "input_file":
+				fData, fURL, fName, aKey, mType := strings.TrimSpace(p.FileData), strings.TrimSpace(p.FileURL), strings.TrimSpace(p.Filename), strings.TrimSpace(p.ArtifactKey), strings.TrimSpace(p.MimeType)
+				if p.File != nil {
+					fData = cmp.Or(strings.TrimSpace(p.File.FileData), fData)
+					fURL = cmp.Or(strings.TrimSpace(p.File.FileURL), fURL)
+					fName = cmp.Or(strings.TrimSpace(p.File.Filename), fName)
+					aKey = cmp.Or(strings.TrimSpace(p.File.ArtifactKey), aKey)
+					mType = cmp.Or(strings.TrimSpace(p.File.MimeType), mType)
+				}
+				if aKey != "" || fData != "" || fURL != "" {
+					atts = append(atts, protocol.Attachment{ArtifactKey: aKey, DataBase64: fData, URL: fURL, Filename: fName, MimeType: mType})
+				}
+			case "artifact":
+				if k := strings.TrimSpace(p.ArtifactKey); k != "" {
+					atts = append(atts, protocol.Attachment{ArtifactKey: k, Filename: strings.TrimSpace(p.Filename), MimeType: strings.TrimSpace(p.MimeType)})
+				}
+			default:
+				if strings.TrimSpace(p.Text) != "" {
+					if sb.Len() > 0 {
+						sb.WriteByte('\n')
+					}
+					sb.WriteString(p.Text)
+				}
 			}
 		}
-		return sb.String()
+		return sb.String(), atts
 	}
-	return trimmed
+	return trimmed, nil
 }
 
-func buildPromptFromOpenAIMessages(msgs []openAIChatMessage, statefulSession bool) string {
-	type parsedMsg struct{ role, text string }
+func buildTurnFromOpenAIMessages(msgs []openAIChatMessage, statefulSession bool) (string, []protocol.Attachment) {
+	type parsedMsg struct {
+		role, text string
+		atts       []protocol.Attachment
+	}
 	var cleaned []parsedMsg
 	for _, m := range msgs {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
-		text := strings.TrimSpace(extractOpenAIMessageText(m.Content))
-		if text != "" {
-			cleaned = append(cleaned, parsedMsg{role: role, text: text})
+		text, atts := extractOpenAIMessageParts(m.Content)
+		text = strings.TrimSpace(text)
+		if text != "" || len(atts) > 0 {
+			cleaned = append(cleaned, parsedMsg{role: role, text: text, atts: atts})
 		}
 	}
 	if len(cleaned) == 0 {
-		return ""
+		return "", nil
 	}
 	if statefulSession {
 		for i := len(cleaned) - 1; i >= 0; i-- {
 			if cleaned[i].role == "user" {
-				return cleaned[i].text
+				return cleaned[i].text, cleaned[i].atts
 			}
 		}
-		return cleaned[len(cleaned)-1].text
+		last := cleaned[len(cleaned)-1]
+		return last.text, last.atts
 	}
 	if len(cleaned) == 1 {
-		return cleaned[0].text
+		return cleaned[0].text, cleaned[0].atts
 	}
-	// Stateless OpenAI client passing multi-turn messages[]: preserve context clearly.
+	var lastAtts []protocol.Attachment
+	for i := len(cleaned) - 1; i >= 0; i-- {
+		if cleaned[i].role == "user" && len(cleaned[i].atts) > 0 {
+			lastAtts = cleaned[i].atts
+			break
+		}
+	}
 	var sb strings.Builder
-	for i, m := range cleaned {
-		if i > 0 {
+	for _, m := range cleaned {
+		if m.text == "" {
+			continue
+		}
+		if sb.Len() > 0 {
 			sb.WriteString("\n\n")
 		}
 		switch m.role {
@@ -106,29 +181,13 @@ func buildPromptFromOpenAIMessages(msgs []openAIChatMessage, statefulSession boo
 		}
 		sb.WriteString(m.text)
 	}
-	return sb.String()
+	return sb.String(), lastAtts
 }
 
 func (s *Server) handleOpenAIListModels(w http.ResponseWriter, r *http.Request) {
 	ns := s.atespaceOf(r)
 	data := make([]openAIModelEntry, 0, 16)
 
-	if agents, err := s.svc.ListSmartAgents(r.Context(), ns); err == nil {
-		for _, a := range agents {
-			created := a.CreatedAt.Unix()
-			if created <= 0 {
-				created = time.Now().UTC().Unix()
-			}
-			data = append(data, openAIModelEntry{
-				ID:       "apex/" + a.ID,
-				Object:   "model",
-				Created:  created,
-				OwnedBy:  "apex",
-				ApexKind: "smart_agent",
-				Name:     a.Name,
-			})
-		}
-	}
 	if resp, err := s.svc.ListTasks(r.Context(), ns); err == nil {
 		if items, ok := resp["tasks"].([]any); ok {
 			nowUnix := time.Now().UTC().Unix()
@@ -152,27 +211,38 @@ func (s *Server) handleOpenAIListModels(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
-func (s *Server) resolveOpenAITarget(ctx context.Context, rawModel string) (isSmartAgent bool, targetID string) {
+func resolveOpenAITarget(rawModel string) string {
 	m := strings.TrimSpace(rawModel)
 	if name, ok := strings.CutPrefix(m, "task:"); ok {
-		return false, strings.TrimSpace(name)
+		return strings.TrimSpace(name)
 	}
-	cand := strings.TrimPrefix(m, "apex/")
-	cand = strings.TrimSpace(cand)
-	if cand == "" {
-		return false, ""
+	return strings.TrimSpace(strings.TrimPrefix(m, "apex/"))
+}
+
+func writeOpenAIError(w http.ResponseWriter, status int, errType, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]any{
+			"message": msg,
+			"type":    errType,
+			"code":    code,
+		},
+	})
+}
+
+func writeOpenAIDomainError(w http.ResponseWriter, err error) {
+	status, code := rpcErrorCodeAndStatus(err)
+	errType := "invalid_request_error"
+	switch {
+	case status == http.StatusUnauthorized:
+		errType = "authentication_error"
+	case status == http.StatusForbidden:
+		errType = "permission_error"
+	case status == http.StatusTooManyRequests:
+		errType = "rate_limit_error"
+	case status >= 500:
+		errType = "server_error"
 	}
-	if s.svc.HasMetadataStore() {
-		if sa, err := s.svc.GetSmartAgent(ctx, cand); err == nil && sa != nil {
-			return true, sa.ID
-		} else if err != nil && !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrUnavailable) {
-			// If explicitly prefixed with apex/, treat as Smart Agent so RBAC errors surface.
-			if strings.HasPrefix(m, "apex/") {
-				return true, cand
-			}
-		}
-	}
-	return false, cand
+	writeOpenAIError(w, status, errType, code, err.Error())
 }
 
 func writeOpenAISSEChunk(w http.ResponseWriter, flusher http.Flusher, payload any) {
@@ -182,13 +252,19 @@ func writeOpenAISSEChunk(w http.ResponseWriter, flusher http.Flusher, payload an
 }
 
 func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeBody[openAIChatRequest](w, r)
-	if !ok {
+	var req openAIChatRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024*1024)).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "payload_too_large", "request body exceeds limit")
+			return
+		}
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_json", "invalid JSON: "+err.Error())
 		return
 	}
 	modelName := strings.TrimSpace(req.Model)
 	if modelName == "" {
-		writeError(w, http.StatusBadRequest, "model is required (e.g. apex/<agent-id> or task:<task-name>)")
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "missing_model", "model is required (e.g. apex/<agent-id> or task:<task-name>)")
 		return
 	}
 
@@ -212,9 +288,13 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	stateful := explicitSID != ""
-	prompt := buildPromptFromOpenAIMessages(req.Messages, stateful)
-	if prompt == "" {
-		writeError(w, http.StatusBadRequest, "messages must contain at least one non-empty message")
+	prompt, atts := buildTurnFromOpenAIMessages(req.Messages, stateful)
+	if prompt == "" && len(atts) == 0 {
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "empty_messages", "messages must contain at least one non-empty message")
+		return
+	}
+	if err := service.ValidateResponseFormat(req.ResponseFormat); err != nil {
+		writeOpenAIDomainError(w, err)
 		return
 	}
 	sessionID := explicitSID
@@ -222,9 +302,9 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 		sessionID = "oai-" + strings.TrimPrefix(service.NewReqID(), "req-")[:8]
 	}
 
-	isSA, targetID := s.resolveOpenAITarget(ctx, modelName)
+	targetID := resolveOpenAITarget(modelName)
 	if targetID == "" {
-		writeError(w, http.StatusBadRequest, "invalid model identifier")
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_model", "invalid model identifier")
 		return
 	}
 	ns := s.atespaceOf(r)
@@ -232,37 +312,48 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 		ns = s.svc.Config().DefaultAtespace
 	}
 
-	if !req.Stream {
-		s.handleOpenAINonStreaming(ctx, w, ns, modelName, isSA, targetID, sessionID, prompt, req.TimeoutSeconds)
+	rawEffort := strings.TrimSpace(req.ReasoningEffort)
+	if rawEffort == "" && req.Reasoning != nil {
+		rawEffort = strings.TrimSpace(req.Reasoning.Effort)
+	}
+	effort, effErr := service.NormalizeReasoningEffort(rawEffort)
+	if effErr != nil {
+		writeOpenAIDomainError(w, effErr)
 		return
 	}
-	s.handleOpenAIStreaming(ctx, w, r, ns, modelName, isSA, targetID, sessionID, prompt)
+
+	if !req.Stream {
+		s.handleOpenAINonStreaming(ctx, w, ns, modelName, targetID, sessionID, prompt, effort, req.TimeoutSeconds, atts, req.ResponseFormat)
+		return
+	}
+	includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
+	s.handleOpenAIStreaming(ctx, w, r, ns, modelName, targetID, sessionID, prompt, effort, includeUsage, atts, req.ResponseFormat)
 }
 
-func (s *Server) handleOpenAINonStreaming(ctx context.Context, w http.ResponseWriter, ns, modelName string, isSA bool, targetID, sessionID, prompt string, timeoutSec int) {
-	invReq := domain.InvokeRequest{Message: prompt, SessionID: sessionID, TimeoutSeconds: timeoutSec}
-	var runID, traceID, outSID, content string
-	var inTok, outTok int64
-	if isSA {
-		res, err := s.svc.InvokeSmartAgent(ctx, targetID, invReq)
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		runID, traceID, outSID, content, inTok, outTok = res.RunID, res.TraceID, res.SessionID, res.Content, res.InputTokens, res.OutputTokens
-	} else {
-		res, err := s.svc.InvokeTask(ctx, ns, targetID, invReq)
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		runID, traceID, outSID, content, inTok, outTok = res.RunID, res.TraceID, res.SessionID, res.Content, res.InputTokens, res.OutputTokens
+func (s *Server) handleOpenAINonStreaming(ctx context.Context, w http.ResponseWriter, ns, modelName, targetID, sessionID, prompt, effort string, timeoutSec int, atts []protocol.Attachment, rf *protocol.ResponseFormat) {
+	invReq := domain.InvokeRequest{Message: prompt, SessionID: sessionID, ReasoningEffort: effort, TimeoutSeconds: timeoutSec, Attachments: atts, ResponseFormat: rf}
+	res, err := s.svc.InvokeTaskWithSource(ctx, ns, targetID, domain.RunSourceOpenAI, invReq)
+	if err != nil {
+		writeOpenAIDomainError(w, err)
+		return
+	}
+	runID, traceID, outSID, content, stepSummary, inTok, outTok, stepCount := res.RunID, res.TraceID, res.SessionID, res.Content, res.StepSummary, res.InputTokens, res.OutputTokens, res.StepCount
+	apexExt := map[string]any{
+		"run_id":     runID,
+		"trace_id":   traceID,
+		"session_id": outSID,
+	}
+	if stepSummary != "" {
+		apexExt["step_summary"] = stepSummary
+	}
+	if stepCount > 0 {
+		apexExt["step_count"] = stepCount
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":      "chatcmpl-" + runID,
 		"object":  "chat.completion",
 		"created": time.Now().UTC().Unix(),
-		"model":   modelName,
+		"model":   cmp.Or(modelName, targetID),
 		"choices": []map[string]any{
 			{
 				"index":         0,
@@ -275,136 +366,6 @@ func (s *Server) handleOpenAINonStreaming(ctx context.Context, w http.ResponseWr
 			"completion_tokens": outTok,
 			"total_tokens":      inTok + outTok,
 		},
-		"apex": map[string]any{
-			"run_id":     runID,
-			"trace_id":   traceID,
-			"session_id": outSID,
-		},
+		"apex": apexExt,
 	})
-}
-
-func (s *Server) handleOpenAIStreaming(ctx context.Context, w http.ResponseWriter, r *http.Request, ns, modelName string, isSA bool, targetID, sessionID, prompt string) {
-	var (
-		execCtx   = ctx
-		taskNS    = ns
-		taskName  = targetID
-		mappedSID string
-		startOpts service.StartRunOptions
-		downlink  protocol.DownlinkMessage
-	)
-	if isSA {
-		prep, err := s.svc.PrepareSmartAgentChat(ctx, targetID, sessionID, "")
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		sa := prep.SmartAgent
-		execCtx, taskNS, taskName, mappedSID = prep.ExecCtx, sa.Atespace, sa.TargetTask, prep.MappedSessionID
-		startOpts = service.StartRunOptions{
-			Atespace: sa.Atespace, TaskName: sa.TargetTask, SmartAgentID: sa.ID, SmartAgentName: sa.Name,
-			SessionID: mappedSID, Prompt: prompt, Source: domain.RunSourceOpenAI, Model: prep.Model, ModelConfigID: sa.ModelConfigID,
-		}
-		downlink = protocol.DownlinkMessage{
-			Type: protocol.DownlinkUserMsg, ProfileID: sa.ID, ConfigVersion: sa.ConfigVersion,
-			SessionID: mappedSID, Content: prompt, Model: prep.Model,
-		}
-	} else {
-		if err := s.svc.CheckTaskAccess(ctx, ns, targetID); err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		_, sid, err := service.MapEndUserSessionID(ctx, sessionID)
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		mappedSID = sid
-		startOpts = service.StartRunOptions{
-			Atespace: ns, TaskName: targetID, SessionID: mappedSID, Prompt: prompt, Source: domain.RunSourceOpenAI,
-		}
-		downlink = protocol.DownlinkMessage{
-			Type: protocol.DownlinkUserMsg, SessionID: mappedSID, Content: prompt,
-		}
-	}
-
-	if err := s.svc.CheckRunQuota(execCtx, taskNS); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	if err := s.svc.EnsureBridgeOnline(execCtx, taskNS, taskName, mappedSID, true, nil); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-
-	reqID := service.NewReqID()
-	startOpts.RunID = reqID
-	s.svc.EnrichDownlinkForSession(execCtx, taskNS, taskName, mappedSID, &downlink)
-	traceID := s.svc.StartRunWithOptions(execCtx, startOpts)
-	downlink.ReqID, downlink.TraceID = reqID, traceID
-
-	evCh, cleanup, err := s.svc.Hub().OpenRequest(taskNS, taskName, downlink)
-	if err != nil {
-		s.svc.FailOrphanedRun(execCtx, reqID, err.Error())
-		writeDomainError(w, err)
-		return
-	}
-	defer cleanup()
-
-	w.Header().Set("X-Apex-Run-Id", reqID)
-	w.Header().Set("X-Apex-Trace-Id", traceID)
-	flusher, ok := initSSE(w)
-	if !ok {
-		return
-	}
-
-	cmplID := "chatcmpl-" + reqID
-	created := time.Now().UTC().Unix()
-	makeChunk := func(delta map[string]any, finishReason any) map[string]any {
-		return map[string]any{
-			"id":      cmplID,
-			"object":  "chat.completion.chunk",
-			"created": created,
-			"model":   modelName,
-			"choices": []map[string]any{
-				{"index": 0, "delta": delta, "finish_reason": finishReason},
-			},
-		}
-	}
-	writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"role": "assistant", "content": ""}, nil))
-
-	ping := time.NewTicker(15 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
-		case ev := <-evCh:
-			switch ev.Type {
-			case protocol.EventThinking:
-				if ev.Content != "" {
-					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"reasoning_content": ev.Content}, nil))
-				}
-			case protocol.EventDelta:
-				if ev.Content != "" {
-					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"content": ev.Content}, nil))
-				}
-			case protocol.EventDone:
-				writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{}, "stop"))
-				fmt.Fprint(w, "data: [DONE]\n\n")
-				flusher.Flush()
-				return
-			case protocol.EventError:
-				if ev.Error != "" {
-					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"content": "\n\n[Error]: " + ev.Error}, nil))
-				}
-				writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{}, "stop"))
-				fmt.Fprint(w, "data: [DONE]\n\n")
-				flusher.Flush()
-				return
-			}
-		}
-	}
 }

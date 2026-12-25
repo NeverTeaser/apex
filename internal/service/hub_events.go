@@ -10,18 +10,19 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/service/turn"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
 type (
 	RunProgress struct {
-		EventCount, LastSeq         int
-		FirstActivity, LastActivity time.Time
-		LastStep, Status            string
+		EventCount, LastSeq, StepCount int
+		FirstActivity, LastActivity    time.Time
+		LastPhase, LastStep, Status    string
 	}
 	runProgressEntry struct {
-		eventCount, firstActNs, lastActNs, lastSeq atomic.Int64
-		lastStep, status                           atomic.Value
+		eventCount, firstActNs, lastActNs, lastSeq, stepCount atomic.Int64
+		lastPhase, lastStep, status                           atomic.Value
 	}
 )
 
@@ -34,6 +35,7 @@ var eventStepLabels = map[string]string{
 }
 
 func (e *runProgressEntry) snapshot() RunProgress {
+	phase, _ := e.lastPhase.Load().(string)
 	step, _ := e.lastStep.Load().(string)
 	st, _ := e.status.Load().(string)
 	fns, ns := e.firstActNs.Load(), e.lastActNs.Load()
@@ -41,7 +43,9 @@ func (e *runProgressEntry) snapshot() RunProgress {
 		EventCount:    int(e.eventCount.Load()),
 		FirstActivity: pick(fns > 0, time.Unix(0, fns), time.Time{}),
 		LastActivity:  pick(ns > 0, time.Unix(0, ns), time.Time{}),
+		LastPhase:     phase,
 		LastStep:      step,
+		StepCount:     int(e.stepCount.Load()),
 		Status:        st,
 		LastSeq:       int(e.lastSeq.Load()),
 	}
@@ -76,6 +80,18 @@ func sendGuaranteed[T any](ch chan T, v T, guaranteed bool, attempts int) {
 
 func (h *SessionHub) publishEventLocal(ev protocol.BridgeEvent) {
 	key, now, isTerminal := sessionKey(ev.Atespace, ev.Task), time.Now(), ev.Type == protocol.EventDone || ev.Type == protocol.EventError
+	if (ev.Type == protocol.EventToolExecDone || ev.Type == protocol.EventToolOutput) && ev.ExecID != "" {
+		h.mu.RLock()
+		s, ch := h.bridges[key], h.requests[ev.ExecID]
+		if s != nil {
+			s.lastActiveNano.Store(now.UnixNano())
+		}
+		h.mu.RUnlock()
+		if ch != nil {
+			sendGuaranteed(ch, ev, ev.Type == protocol.EventToolExecDone, 4)
+		}
+		return
+	}
 	h.mu.RLock()
 	s, ch := h.bridges[key], h.requests[ev.ReqID]
 	if s != nil {
@@ -106,10 +122,8 @@ func (h *SessionHub) PublishEvent(ev protocol.BridgeEvent) {
 }
 
 func stepLabelForEvent(ev protocol.BridgeEvent) string {
-	if ev.Type == protocol.EventToolCall {
-		return pick(ev.Tool != "", "calling tool "+ev.Tool, "calling tool")
-	} else if ev.Type == protocol.EventToolResult {
-		return pick(ev.Tool != "", "finished tool "+ev.Tool, "tool result")
+	if _, sum := turn.SummarizeEvent(ev); sum != "" {
+		return sum
 	}
 	return cmp.Or(eventStepLabels[ev.Type], ev.Type)
 }
@@ -142,7 +156,18 @@ func (h *SessionHub) recordProgress(ev protocol.BridgeEvent, now time.Time) {
 	p.eventCount.Add(1)
 	p.firstActNs.CompareAndSwap(0, ts.UnixNano())
 	p.lastActNs.Store(ts.UnixNano())
-	p.lastStep.Store(stepLabelForEvent(ev))
+	phase, sum := turn.SummarizeEvent(ev)
+	if phase != "" {
+		p.lastPhase.Store(phase)
+	}
+	p.lastStep.Store(cmp.Or(sum, stepLabelForEvent(ev)))
+	if ev.Step > 0 {
+		for cur := p.stepCount.Load(); int64(ev.Step) > cur; cur = p.stepCount.Load() {
+			if p.stepCount.CompareAndSwap(cur, int64(ev.Step)) {
+				break
+			}
+		}
+	}
 	if int64(seq) > p.lastSeq.Load() {
 		p.lastSeq.Store(int64(seq))
 	}

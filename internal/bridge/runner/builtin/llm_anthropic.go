@@ -95,7 +95,7 @@ func buildAnthropicWire(msgs []chatMessage) (sysPrompt string, out []map[string]
 		case "system":
 			sysPrompt += runtime.If(sysPrompt != "", "\n\n", "") + m.Content
 		case "user":
-			pushUser(m.Content)
+			pushUser(buildAnthropicUserContent(m))
 		case "assistant":
 			blocks := make([]map[string]any, 0, len(m.ThinkingBlocks)+1+len(m.ToolCalls))
 			for _, tb := range m.ThinkingBlocks {
@@ -150,50 +150,86 @@ func parseAnthropicDeltaFast(b []byte) (idx int, kind byte, val []byte, ok bool)
 	return
 }
 
-func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, sess *persistedSession, rt *turnRuntime, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc) (chatMessage, error) {
-	tools := make([]map[string]any, 0, len(rt.openAITools)+1)
-	for _, t := range rt.openAITools {
+func anthropicThinkingBudget(effort string) int {
+	switch strings.ToLower(strings.TrimSpace(effort)) {
+	case "minimal":
+		return 1024
+	case "low":
+		return 2048
+	case "medium":
+		return 4096
+	case "high":
+		return 8192
+	case "xhigh":
+		return 16384
+	default:
+		return 0
+	}
+}
+
+func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID string, msgs []chatMessage, opts *llmTurnOpts, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, includeReasoning bool) (chatMessage, error) {
+	tools := make([]map[string]any, 0, len(opts.openAITools)+1)
+	for _, t := range opts.openAITools {
 		if fn, _ := t["function"].(map[string]any); fn != nil {
 			tools = append(tools, map[string]any{"name": fn["name"], "description": fn["description"], "input_schema": fn["parameters"]})
 		}
 	}
-	if rt.webSearch {
+	if opts.webSearch {
 		tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
 	}
-	sysPrompt, messages := buildAnthropicWire(sess.Messages)
-	reqBody := map[string]any{"model": rt.model, "max_tokens": runtime.If(r.cfg.Model.MaxTokens > 0 && r.cfg.Model.MaxTokens <= 16384, r.cfg.Model.MaxTokens, 8192), "messages": messages, "stream": true}
+	sysPrompt, messages := buildAnthropicWire(msgs)
+	if hint := formatResponseFormatPrompt(opts.responseFormat); hint != "" {
+		sysPrompt += runtime.If(sysPrompt != "", "\n\n", "") + hint
+	}
+	maxTok := runtime.If(c.modelCfg.MaxTokens > 0 && c.modelCfg.MaxTokens <= 16384, c.modelCfg.MaxTokens, 8192)
+	reqBody := map[string]any{"model": opts.model, "max_tokens": maxTok, "messages": messages, "stream": true}
+	if eff := strings.TrimSpace(c.modelCfg.ReasoningEffort); eff != "" && includeReasoning {
+		if eff == "none" {
+			reqBody["thinking"] = map[string]any{"type": "disabled"}
+		} else if budget := anthropicThinkingBudget(eff); budget > 0 {
+			if maxTok <= budget {
+				reqBody["max_tokens"] = min(budget+2048, 32768)
+			}
+			reqBody["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+		}
+	}
 	if len(tools) > 0 {
 		reqBody["tools"] = tools
 	}
 	if sysPrompt != "" {
 		reqBody["system"] = sysPrompt
 	}
-	resp, err := r.doLLMPost(ctx, runtime.EffectiveBaseURL(r.cfg.Model.EffectiveBaseURLForWebSearch(rt.webSearch), "anthropic-messages")+"/v1/messages", reqBody, rt, true)
+	resp, err := c.doLLMPost(ctx, runtime.EffectiveBaseURL(c.modelCfg.EffectiveBaseURLForWebSearch(opts.webSearch), "anthropic-messages")+"/v1/messages", reqBody, opts, true)
 	if err != nil {
+		if includeReasoning && strings.TrimSpace(c.modelCfg.ReasoningEffort) != "" && isReasoningParamErr(err) {
+			return c.callAnthropicMessagesStream(ctx, reqID, msgs, opts, usage, emit, false)
+		}
 		return chatMessage{}, err
 	}
 	defer resp.Body.Close()
 	var fullText, fullThink strings.Builder
 	var st runtime.WireUsage
-	stepModel, fl, toolMap, serverToolMap, thinkMap := "", runtime.NewStreamCoalescer(reqID, sess.SessionID, r.Name(), emit), map[int]*blockAcc{}, map[int]*blockAcc{}, map[int]*blockAcc{}
+	stepModel, fl, toolMap, serverToolMap, thinkMap := "", runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}, map[int]*blockAcc{}, map[int]*blockAcc{}
+	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
 	emitServerToolCall := func(st *blockAcc) {
 		if st == nil || st.emitted {
 			return
 		}
 		st.emitted = true
+		gate.DemotePending()
 		fl.FlushAll()
 		emit(protocol.BridgeEvent{
 			ReqID: reqID, Type: protocol.EventToolCall, Tool: cmp.Or(st.typ, "web_search"),
-			ToolInput: cmp.Or(strings.TrimSpace(st.b.String()), "{}"), SessionID: sess.SessionID, Runner: r.Name(),
+			ToolInput: cmp.Or(strings.TrimSpace(st.b.String()), "{}"), SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}
-	apply := func(idx int, kind byte, val []byte) {
+	apply := func(idx int, kind byte, val []byte, allowEarlyRelease bool) {
 		if len(val) == 0 {
 			return
 		}
 		if kind == 't' {
 			fullText.Write(val)
-			fl.Push(true, val)
+			gate.PushText(val, allowEarlyRelease)
 		} else if kind == 'j' {
 			if toolMap[idx] != nil {
 				toolMap[idx].b.Write(val)
@@ -216,13 +252,14 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 		switch cb.Type {
 		case "thinking":
 			thinkMap[idx] = &blockAcc{typ: "thinking"}
-			apply(idx, 'k', []byte(cb.Thinking))
-			apply(idx, 's', []byte(cb.Signature))
+			apply(idx, 'k', []byte(cb.Thinking), isStream)
+			apply(idx, 's', []byte(cb.Signature), isStream)
 		case "redacted_thinking":
 			thinkMap[idx] = &blockAcc{typ: "redacted_thinking", data: cb.Data}
 		case "text":
-			apply(idx, 't', []byte(cb.Text))
+			apply(idx, 't', []byte(cb.Text), isStream)
 		case "tool_use":
+			gate.MarkToolCall()
 			tc := &blockAcc{id: cb.ID, typ: "function"}
 			tc.a.WriteString(cb.Name)
 			// Anthropic streaming content_block_start sends placeholder "input":{}, while real args arrive via input_json_delta.
@@ -231,6 +268,7 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 			}
 			toolMap[idx] = tc
 		case "server_tool_use":
+			gate.DemotePending()
 			st := &blockAcc{id: cb.ID, typ: cmp.Or(cb.Name, "web_search")}
 			if !isStream {
 				st.b.Write(cb.Input)
@@ -238,11 +276,12 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 			}
 			serverToolMap[idx] = st
 		case "web_search_tool_result":
+			gate.DemotePending()
 			fl.FlushAll()
 			body, code := formatAnthropicWebSearchResult(cb.Content)
 			emit(protocol.BridgeEvent{
 				ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search",
-				Content: body, ExitCode: &code, SessionID: sess.SessionID, Runner: r.Name(),
+				Content: body, ExitCode: &code, SessionID: opts.sessionID, Runner: c.runner(),
 			})
 		}
 	}
@@ -263,7 +302,7 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 				return false
 			}
 			if idx, kind, val, ok := parseAnthropicDeltaFast(payload); ok {
-				apply(idx, kind, val)
+				apply(idx, kind, val, true)
 				return true
 			}
 			var ev anthEvent
@@ -286,7 +325,7 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 				addBlock(ev.Index, ev.ContentBlock, true)
 			case "content_block_delta":
 				d := ev.Delta
-				apply(ev.Index, map[string]byte{"text_delta": 't', "thinking_delta": 'k', "signature_delta": 's', "input_json_delta": 'j'}[d.Type], []byte(cmp.Or(d.Text, d.Thinking, d.Signature, d.PartialJSON)))
+				apply(ev.Index, map[string]byte{"text_delta": 't', "thinking_delta": 'k', "signature_delta": 's', "input_json_delta": 'j'}[d.Type], []byte(cmp.Or(d.Text, d.Thinking, d.Signature, d.PartialJSON)), true)
 			case "content_block_stop":
 				emitServerToolCall(serverToolMap[ev.Index])
 			}
@@ -296,8 +335,11 @@ func (r *Runner) callAnthropicMessagesStream(ctx context.Context, reqID string, 
 	for _, idx := range slices.Sorted(maps.Keys(serverToolMap)) {
 		emitServerToolCall(serverToolMap[idx])
 	}
-	fl.FlushAll()
-	st.Record(usage, cmp.Or(stepModel, rt.model))
+	if len(toolMap) > 0 {
+		gate.MarkToolCall()
+	}
+	gate.FlushFinal()
+	st.Record(usage, cmp.Or(stepModel, opts.model))
 	if err != nil {
 		return chatMessage{}, fmt.Errorf("read Anthropic stream: %w", err)
 	}

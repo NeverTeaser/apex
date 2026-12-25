@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,14 +46,39 @@ func (s *Server) handleGetScalarJS(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(scalarJSRaw)
 }
 
+func (s *Server) handleUploadInputFile(w http.ResponseWriter, r *http.Request) {
+	up, err := readMultipartUpload(w, r, service.MaxInputFileUploadBytes+(2<<20), service.MaxInputFileUploadBytes)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeRPCError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "上传文件超过 20 MiB 限制")
+			return
+		}
+		writeRPCError(w, http.StatusBadRequest, "invalid_argument", "解析上传文件失败: "+err.Error())
+		return
+	}
+	files := up.Files["file"]
+	if len(files) == 0 {
+		writeRPCError(w, http.StatusBadRequest, "invalid_argument", "请上传文件，字段名为 file")
+		return
+	}
+	art, err := s.svc.UploadInputFile(r.Context(), s.atespaceOf(r), strings.TrimSpace(up.FormValue("task")), files[0].Filename, files[0].ContentType, files[0].Data)
+	respond(w, art, err)
+}
+
 func (s *Server) handleUploadWorkspaceBundle(w http.ResponseWriter, r *http.Request) {
 	if err := s.svc.RequireTenantAccess(r.Context(), s.atespaceOf(r), "developer"); err != nil {
-		writeDomainError(w, err)
+		writeRPCDomainError(w, err)
 		return
 	}
 	up, err := readMultipartUpload(w, r, service.MaxWSBundleBytes+(4<<20), service.MaxWSBundleBytes)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "解析上传文件失败，单次最大 100 MiB: "+err.Error())
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeRPCError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "上传文件超过 100 MiB 限制")
+			return
+		}
+		writeRPCError(w, http.StatusBadRequest, "invalid_argument", "解析上传文件失败，单次最大 100 MiB: "+err.Error())
 		return
 	}
 	files := up.Files["files"]
@@ -78,7 +104,7 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	data, ct, err := s.svc.DownloadArtifact(r.Context(), key)
 	if err != nil {
-		writeDomainError(w, err)
+		writeRPCDomainError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", ct)
@@ -101,6 +127,11 @@ func (s *Server) handleBridgeUploadArtifact(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	q := r.URL.Query()
-	art, err := s.svc.StoreArtifact(r.Context(), q.Get("atespace"), strings.TrimSpace(q.Get("task")), strings.TrimSpace(q.Get("req_id")), q.Get("filename"), r.Header.Get("Content-Type"), data)
+	task := strings.TrimSpace(q.Get("task"))
+	emitReqID := strings.TrimSpace(q.Get("req_id"))
+	if q.Get("emit") == "0" || (emitReqID != "" && s.svc.IsHarnessAgent(r.Context(), q.Get("atespace"), task)) {
+		emitReqID = ""
+	}
+	art, err := s.svc.StoreArtifact(r.Context(), q.Get("atespace"), task, emitReqID, q.Get("filename"), r.Header.Get("Content-Type"), data)
 	respond(w, art, err)
 }

@@ -81,7 +81,7 @@ func collectStructFields(t reflect.Type, depth int, seen map[reflect.Type]bool, 
 		if tag == "-" {
 			continue
 		}
-		name, opts, _ := strings.Cut(tag, ",")
+		name, _, _ := strings.Cut(tag, ",")
 		if f.Anonymous && name == "" {
 			ft := f.Type
 			for ft.Kind() == reflect.Pointer {
@@ -97,7 +97,15 @@ func collectStructFields(t reflect.Type, depth int, seen map[reflect.Type]bool, 
 		}
 		fieldSchema := buildJSONSchemaDepth(f.Type, depth+1, seen)
 		if desc := strings.TrimSpace(f.Tag.Get("doc")); desc != "" {
+			if containsCJK(desc) {
+				fieldSchema["x-doc-zh"] = desc
+			} else {
+				fieldSchema["x-doc-en"] = desc
+			}
 			fieldSchema["description"] = desc
+		}
+		if descEN := strings.TrimSpace(f.Tag.Get("doc_en")); descEN != "" {
+			fieldSchema["x-doc-en"] = descEN
 		}
 		if enumRaw := strings.TrimSpace(f.Tag.Get("enum")); enumRaw != "" {
 			parts := strings.Split(enumRaw, ",")
@@ -112,22 +120,18 @@ func collectStructFields(t reflect.Type, depth int, seen map[reflect.Type]bool, 
 			}
 		}
 		props[name] = fieldSchema
-		isOmitEmpty := strings.Contains(opts, "omitempty")
-		isExplicitReq := strings.EqualFold(f.Tag.Get("required"), "true")
-		if isExplicitReq || (!isOmitEmpty && f.Type.Kind() != reflect.Pointer && f.Type.Kind() != reflect.Slice && f.Type.Kind() != reflect.Map && f.Type.Kind() != reflect.Bool) {
-			if isExplicitReq {
-				*required = append(*required, name)
-			}
+		if strings.EqualFold(f.Tag.Get("required"), "true") {
+			*required = append(*required, name)
 		}
 	}
 }
 
 func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
+	isZH := strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "zh")
 	brand = strings.TrimSpace(brand)
 	if brand == "" {
 		brand = "Apex"
 	}
-	isZH := strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "zh")
 	paths := map[string]any{}
 	tagSeen := map[string]bool{}
 	var tags []map[string]any
@@ -150,7 +154,7 @@ func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
 			"required": false,
 			"content": map[string]any{
 				"application/json": map[string]any{
-					"schema":  m.InputSchema,
+					"schema":  localizeSchema(m.InputSchema, isZH),
 					"example": m.Example,
 				},
 			},
@@ -159,42 +163,61 @@ func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
 		if m.Streaming {
 			okContent = map[string]any{
 				"text/event-stream": map[string]any{
-					"schema": map[string]any{"type": "string", "description": "Server-Sent Events stream (run_started, delta, thinking, tool_call, tool_result, artifact, done, error)"},
+					"schema": map[string]any{
+						"type":        "string",
+						"description": pickStr(isZH, "Server-Sent Events 事件流，包含 run_started、status、thinking、delta、tool_call、tool_result、approval_req、artifact、done、error 事件；每个步骤事件均附带 phase、summary、duration_ms，done 附带 step_summary", "Server-Sent Events stream emitting run_started, status, thinking, delta, tool_call, tool_result, approval_req, artifact, done, and error events with phase, summary, duration_ms, and final step_summary"),
+					},
 				},
 			}
 		} else {
+			outSchema := m.OutputSchema
+			if override := rpcOutputSchemaOverride(m.Method); override != nil {
+				outSchema = override
+			}
+			dataSchema := localizeSchema(outSchema, isZH)
+			if _, hasDesc := dataSchema["description"]; !hasDesc {
+				dataSchema["description"] = pickStr(isZH, "业务返回数据对象", "Response data payload")
+			}
 			okContent = map[string]any{
 				"application/json": map[string]any{
 					"schema": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"ok":   map[string]any{"type": "boolean", "example": true},
-							"data": m.OutputSchema,
+							"ok":         map[string]any{"type": "boolean", "example": true, "description": pickStr(isZH, "请求是否成功", "Whether the request succeeded")},
+							"request_id": map[string]any{"type": "string", "description": pickStr(isZH, "请求唯一追踪 ID", "Unique HTTP request ID")},
+							"data":       dataSchema,
 						},
 						"required": []string{"ok", "data"},
 					},
 				},
 			}
 		}
-		paths["/rpc/v1/"+m.Method] = map[string]any{
-			"post": map[string]any{
-				"operationId": m.Method,
-				"tags":        []string{m.Group},
-				"summary":     summary,
-				"description": desc,
-				"requestBody": reqBody,
-				"responses": map[string]any{
-					"200": map[string]any{
-						"description": pickStr(isZH, "成功", "OK"),
-						"content":     okContent,
-					},
-					"400": map[string]any{"$ref": "#/components/responses/RPCError"},
-					"401": map[string]any{"$ref": "#/components/responses/RPCError"},
-					"403": map[string]any{"$ref": "#/components/responses/RPCError"},
-					"404": map[string]any{"$ref": "#/components/responses/RPCError"},
+		op := map[string]any{
+			"operationId":  m.Method,
+			"x-apex-scope": m.Scope,
+			"tags":         []string{m.Group},
+			"summary":      summary,
+			"description":  desc,
+			"requestBody":  reqBody,
+			"responses": map[string]any{
+				"200": map[string]any{
+					"description": pickStr(isZH, "成功", "OK"),
+					"content":     okContent,
 				},
+				"400": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"401": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"403": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"404": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"409": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"429": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"500": map[string]any{"$ref": "#/components/responses/RPCError"},
+				"503": map[string]any{"$ref": "#/components/responses/RPCError"},
 			},
 		}
+		if m.Scope == "public" {
+			op["security"] = []any{}
+		}
+		paths["/rpc/v1/"+m.Method] = map[string]any{"post": op}
 	}
 
 	title := brand + " Action JSON-RPC v1"
@@ -224,7 +247,7 @@ func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
 				schemeName: {
 					Type:   "http",
 					Scheme: "bearer",
-					Format: "API Key (kak_...)",
+					Format: "kak_...",
 				},
 			},
 			"responses": map[string]any{
@@ -235,12 +258,13 @@ func (reg *rpcRegistry) buildOpenAPI(lang, brand string) map[string]any {
 							"schema": map[string]any{
 								"type": "object",
 								"properties": map[string]any{
-									"ok": map[string]any{"type": "boolean", "example": false},
+									"ok": map[string]any{"type": "boolean", "example": false, "description": pickStr(isZH, "固定为 false 表示调用失败", "Always false on error")},
 									"error": map[string]any{
-										"type": "object",
+										"type":        "object",
+										"description": pickStr(isZH, "错误详情对象", "Error detail object"),
 										"properties": map[string]any{
-											"code":    map[string]any{"type": "string", "example": "invalid_argument"},
-											"message": map[string]any{"type": "string"},
+											"code":    map[string]any{"type": "string", "example": "invalid_argument", "description": pickStr(isZH, "机器可读错误码", "Machine-readable error code")},
+											"message": map[string]any{"type": "string", "description": pickStr(isZH, "可读错误提示", "Human-readable error message")},
 										},
 										"required": []string{"code", "message"},
 									},
@@ -299,6 +323,10 @@ func rpcGroupLabel(group string, zh bool) string {
 		return pickStr(zh, "环境变量配置组", "Environment Profiles")
 	case "webhook":
 		return pickStr(zh, "Webhook 订阅", "Webhooks")
+	case "trigger":
+		return pickStr(zh, "入站触发器与自动化", "Inbound Triggers & Automations")
+	case "copilot":
+		return pickStr(zh, "平台助手", "Platform Copilot")
 	default:
 		return group
 	}

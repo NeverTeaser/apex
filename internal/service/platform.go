@@ -3,8 +3,11 @@ package service
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,8 +17,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/bridge/runtime"
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/infra/minio"
 	"github.com/NeverTeaser/apex/internal/service/sessionid"
 	"github.com/NeverTeaser/apex/internal/service/turn"
@@ -59,6 +64,14 @@ type (
 		UpsertCredentialSecret(ctx context.Context, namespace, name, key, value string) error
 		GetCredentialSecret(ctx context.Context, namespace, name, key string) (string, error)
 	}
+	scopedSecretManager interface {
+		UpsertScopedCredentialSecret(ctx context.Context, namespace, name, key, value, tenantScope string) error
+		EnsureCredentialSecretLabel(ctx context.Context, namespace, name, tenantScope string) error
+		EnsureTenantCredentialPolicy(ctx context.Context, atespace string, allowedNamespaces []string) error
+	}
+	coreDNSZoneEnsurer interface {
+		EnsureCoreDNSEgressZone(ctx context.Context, aliasZone string) error
+	}
 	ObjectStore interface {
 		Bucket() string
 		Endpoint() string
@@ -92,8 +105,24 @@ type (
 		collabWorkers        map[string]map[string]struct{}
 		keyTouchCache        *ttlCache[string, struct{}]
 		activeTurnCache      *ttlCache[string, *cachedRunTurn]
+		runUserArtifacts     *ttlCache[string, []protocol.ArtifactInfo]
 		quotaCache           *ttlCache[string, domain.TenantQuota]
 		resourceCache        *ttlCache[string, domain.SystemResourceStatus]
+		harnessAgentCache    *ttlCache[string, domain.HarnessAgent]
+		harness              *harness.Engine
+		redis                redisHotStore
+		harnessMu            sync.Mutex
+		harnessCancels       map[string]context.CancelFunc
+		harnessApprovals     *runtime.ApprovalBroker
+		lazyAcquireLocks     runtime.SessionLockMap
+		warmPoolMu           sync.Mutex
+		warmReplenishMu      sync.Mutex
+		warmPool             map[string][]string
+		bridgeHashMu         sync.Mutex
+		bridgeHashPath       string
+		bridgeHashHex        string
+		bridgeHashSize       int64
+		bridgeHashModNano    int64
 		startedAt            time.Time
 		limiter              *slidingWindowLimiter
 		metrics              *Metrics
@@ -109,23 +138,41 @@ type (
 		httpClient, whClient *http.Client
 		webhookBackoffs      []time.Duration
 		idleTimeoutUnit      time.Duration
+		ephemeralSignKey     string
 	}
 	TurnBuilder = turn.Builder
 )
 
 func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store ObjectStore, hub *SessionHub, logger *slog.Logger, specMD string) *HubService {
+	ephKey, _ := randomHexBytes(16)
 	return &HubService{
 		cfg: cfg, ax: ax, secrets: secrets, store: store, hub: hub, log: cmp.Or(logger, slog.Default()), specMD: specMD,
 		collabCalls: map[string]int{}, collabWorkers: map[string]map[string]struct{}{},
 		keyTouchCache: newTTLCache[string, struct{}](4096), activeTurnCache: newTTLCache[string, *cachedRunTurn](512),
-		quotaCache: newTTLCache[string, domain.TenantQuota](1024), resourceCache: newTTLCache[string, domain.SystemResourceStatus](8), startedAt: time.Now(),
-		limiter: newSlidingWindowLimiter(), metrics: NewMetrics(),
-		outboxWake: make(chan struct{}, 1),
-		dreamWake:  make(chan struct{}, 1),
-		shutdownCh: make(chan struct{}),
-		httpClient: &http.Client{Timeout: 20 * time.Second},
-		whClient:   &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		runUserArtifacts: newTTLCache[string, []protocol.ArtifactInfo](1024),
+		quotaCache:       newTTLCache[string, domain.TenantQuota](1024), resourceCache: newTTLCache[string, domain.SystemResourceStatus](8),
+		harnessAgentCache: newTTLCache[string, domain.HarnessAgent](2048),
+		harnessCancels:    map[string]context.CancelFunc{},
+		harnessApprovals:  runtime.NewApprovalBroker(),
+		warmPool:          map[string][]string{},
+		startedAt:         time.Now(),
+		limiter:           newSlidingWindowLimiter(), metrics: NewMetrics(),
+		outboxWake:       make(chan struct{}, 1),
+		dreamWake:        make(chan struct{}, 1),
+		shutdownCh:       make(chan struct{}),
+		httpClient:       &http.Client{Timeout: 20 * time.Second},
+		whClient:         &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		ephemeralSignKey: ephKey,
 	}
+}
+
+// controlPlaneSigningKey derives an HMAC key using control-plane-only secrets that never enter sandbox pods.
+func (s *HubService) controlPlaneSigningKey(purpose string) string {
+	material := strings.Join([]string{s.cfg.MinIOSecretKey, s.cfg.PostgresDSN, s.cfg.RedisURL, s.cfg.AdminPassword}, "|")
+	if strings.Trim(material, "|") == "" {
+		material = s.ephemeralSignKey
+	}
+	return hmacHex32(material+"|"+s.cfg.BridgeToken, "cp-sign|"+purpose)
 }
 
 func (s *HubService) requireMeta(msg string) error {
@@ -136,7 +183,7 @@ func (s *HubService) Hub() *SessionHub      { return s.hub }
 func (s *HubService) Metrics() *Metrics     { return s.metrics }
 func (s *HubService) SpecMarkdown() string {
 	brand := s.BrandName()
-	if brand == "Apex" {
+	if brand == "" || brand == "Apex" {
 		return s.specMD
 	}
 	return strings.ReplaceAll(s.specMD, "Apex", brand)
@@ -147,12 +194,54 @@ func (s *HubService) DefaultGatewayName() string {
 }
 func (s *HubService) EgressAliasDomain() string                     { return normalizeAliasDomain(s.cfg.EgressAliasDomain) }
 func (s *HubService) WithMetadataStore(m MetadataStore) *HubService { s.meta = m; return s }
-func (s *HubService) HasMetadataStore() bool                        { return s.meta != nil }
+func (s *HubService) WithHarnessEngine(e *harness.Engine) *HubService {
+	s.harness = e
+	return s
+}
+func (s *HubService) WithRedisStore(r redisHotStore) *HubService {
+	s.redis = r
+	return s
+}
+func (s *HubService) HasMetadataStore() bool { return s.meta != nil }
 func (s *HubService) normalizeAtespace(ns string) string {
 	return defaultStr(ns, s.cfg.DefaultAtespace)
 }
-func (s *HubService) defaultTaskCPU() string    { return defaultStr(s.cfg.DefaultTaskCPU, "500m") }
-func (s *HubService) defaultTaskMemory() string { return defaultStr(s.cfg.DefaultTaskMemory, "1Gi") }
+func (s *HubService) defaultTaskCPU() string    { return defaultStr(s.cfg.DefaultTaskCPU, "2") }
+func (s *HubService) defaultTaskMemory() string { return defaultStr(s.cfg.DefaultTaskMemory, "2Gi") }
+
+func (s *HubService) bridgeBinarySHA256() string {
+	p := strings.TrimSpace(s.cfg.BridgeBinaryPath)
+	if p == "" {
+		return ""
+	}
+	info, err := os.Stat(p)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	sz, mod := info.Size(), info.ModTime().UnixNano()
+	s.bridgeHashMu.Lock()
+	if s.bridgeHashPath == p && s.bridgeHashSize == sz && s.bridgeHashModNano == mod && s.bridgeHashHex != "" {
+		h := s.bridgeHashHex
+		s.bridgeHashMu.Unlock()
+		return h
+	}
+	s.bridgeHashMu.Unlock()
+
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	s.bridgeHashMu.Lock()
+	s.bridgeHashPath, s.bridgeHashSize, s.bridgeHashModNano, s.bridgeHashHex = p, sz, mod, sum
+	s.bridgeHashMu.Unlock()
+	return sum
+}
 
 func (s *HubService) EnableClusterBus(verifyCtx, runCtx context.Context, bus ClusterBus) error {
 	if bus == nil || s.hub == nil {
@@ -164,6 +253,7 @@ func (s *HubService) EnableClusterBus(verifyCtx, runCtx context.Context, bus Clu
 		}
 	}
 	var loader runEventLoader
+	var saver runEventSaver
 	if s.meta != nil {
 		loader = func(lctx context.Context, runID string, seq int) (*domain.RunEventRecord, error) {
 			events, err := s.meta.ListRunEvents(lctx, runID, max(0, seq-1))
@@ -177,8 +267,16 @@ func (s *HubService) EnableClusterBus(verifyCtx, runCtx context.Context, bus Clu
 			}
 			return nil, nil
 		}
+		saver = func(sctx context.Context, runID string, ev protocol.BridgeEvent) (int, error) {
+			return s.meta.AppendRunEvent(sctx, runID, ev)
+		}
 	}
 	s.hub.WithClusterBus(bus, loader)
+	s.hub.WithClusterHooks(saver, func(approvalID string, approved bool, reason string) {
+		if s.harnessApprovals != nil {
+			s.harnessApprovals.Resolve(approvalID, runtime.ApprovalDecision{Approved: approved, Reason: reason})
+		}
+	})
 	go s.hub.StartClusterSync(runCtx)
 	return nil
 }
@@ -200,14 +298,22 @@ func (s *HubService) ReadyCheck(ctx context.Context) (bool, map[string]any) {
 			pgReady = s.meta.Ping(c) == nil
 		})
 	}
+	redisReady := true
+	if s.redis != nil {
+		redisReady = false
+		withTimeout(ctx, 2*time.Second, func(c context.Context) {
+			redisReady = s.redis.Ping(c) == nil
+		})
+	}
 	haMode := defaultStr(s.cfg.HAMode, "local")
 	haStatus := s.hub.ClusterBusStatus(haMode)
 	haReady := haMode == "local" || (haStatus.Enabled && haStatus.Ready)
-	ok := pgReady && haReady
+	ok := pgReady && redisReady && haReady
 	return ok, map[string]any{
 		"status":   pick(ok, "ready", "not_ready"),
 		"time":     time.Now().UTC().Format(time.RFC3339),
 		"postgres": map[string]any{"enabled": s.meta != nil, "ready": pgReady},
+		"redis":    map[string]any{"enabled": s.redis != nil, "ready": redisReady},
 		"ha_bus":   haStatus,
 	}
 }
@@ -302,7 +408,7 @@ func (s *HubService) SystemInfo(ctx context.Context) map[string]any {
 	return map[string]any{
 		"brand_name": s.BrandName(), "ax_server": s.cfg.AXServerAddr, "platform_bridge_url": s.cfg.BridgeBaseURL(), "bridge_binary_ready": binErr == nil, "default_atespace": s.cfg.DefaultAtespace, "default_gateway_name": s.DefaultGatewayName(), "egress_alias_domain": s.EgressAliasDomain(), "extra_default_egress_hosts": s.cfg.ExtraDefaultEgressHosts, "default_image": s.cfg.DefaultImage, "default_task_cpu": s.defaultTaskCPU(), "default_task_memory": s.defaultTaskMemory(), "default_secret": s.cfg.DefaultSecret, "default_ai_base_url": s.cfg.DefaultAIBaseURL, "default_model": s.cfg.DefaultModel, "auto_suspend_seconds": int(s.cfg.AutoSuspendIdle.Seconds()), "ha_mode": defaultStr(s.cfg.HAMode, "local"), "ha_bus": s.hub.ClusterBusStatus(defaultStr(s.cfg.HAMode, "local")),
 		"postgres": map[string]any{"enabled": s.meta != nil, "ready": pgReady, "migration_version": pgVer}, "minio": map[string]any{"enabled": s.store != nil, "ready": minioReady, "endpoint": s.cfg.MinIOEndpoint, "bucket": s.cfg.MinIOBucket},
-		"new_api": map[string]any{"status": "reserved", "base_url": s.cfg.NewAPIBaseURL, "secret": s.cfg.DefaultSecret, "note": "已预留 new-api 令牌/渠道/模型同步适配位，当前默认复用 K8s Secret " + s.cfg.DefaultSecret + "（由 AX Gateway 零明文注入）。"}, "templates": templates, "models": models,
+		"templates": templates, "models": models,
 	}
 }
 
@@ -315,9 +421,6 @@ func ApplyEventToTurn(msg *domain.TranscriptMessage, ev protocol.BridgeEvent) {
 }
 func NormalizeSessionID(raw string) (string, error) { return sessionid.Normalize(raw) }
 func EndUserSessionPrefix(endUserID string) string  { return sessionid.EndUserPrefix(endUserID) }
-func prefixSessionID(prefix, cleanSID string, minTail int) string {
-	return sessionid.Prefix(prefix, cleanSID, minTail)
-}
 func MapEndUserSessionID(ctx context.Context, rawSessionID string) (string, string, error) {
 	return sessionid.MapEndUser(ctx, rawSessionID)
 }

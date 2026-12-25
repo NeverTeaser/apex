@@ -1,0 +1,490 @@
+package service
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/NeverTeaser/apex/internal/bridge/runner/builtin"
+	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
+	"github.com/NeverTeaser/apex/pkg/protocol"
+)
+
+const (
+	lazySandboxLabelKey = "apex.io/lazy-sandbox"
+	lazySandboxLabelVal = "true"
+)
+
+type lazySandboxStore interface {
+	GetHarnessAgent(ctx context.Context, atespace, name string) (*domain.HarnessAgent, error)
+	UpdateHarnessSandboxState(ctx context.Context, atespace, name, sandboxTask, state string, lastUsed *time.Time) error
+	ListIdleHarnessSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.HarnessAgent, error)
+	ClaimIdleHarnessSandbox(ctx context.Context, atespace, name, sandboxTask string, idleBefore time.Time) (bool, error)
+	GetSessionSandbox(ctx context.Context, atespace, taskName, sessionID string) (string, error)
+	UpdateSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, lastUsed *time.Time) error
+	RenewSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, lastUsed time.Time) (bool, error)
+	ListIdleSessionSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.SessionSandboxLease, error)
+	ClaimIdleSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, idleBefore time.Time) (bool, error)
+	ListSessionSandboxesForTask(ctx context.Context, atespace, taskName string) ([]domain.SessionSandboxLease, error)
+}
+
+func isInternalLazySandboxTask(t map[string]any) bool {
+	if meta := mapObj(t, "metadata"); meta != nil {
+		switch m := meta["labels"].(type) {
+		case map[string]any:
+			if strVal(m[lazySandboxLabelKey]) == lazySandboxLabelVal || strVal(m["runner"]) == builtin.ToolExecRunnerName {
+				return true
+			}
+		case map[string]string:
+			if m[lazySandboxLabelKey] == lazySandboxLabelVal || m["runner"] == builtin.ToolExecRunnerName {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type lazySandboxExecutor struct {
+	svc         *HubService
+	ha          domain.HarnessAgent
+	mu          sync.Mutex
+	boundTask   string
+	boundShared bool
+}
+
+const sandboxTouchCacheTTL = 20 * time.Second
+
+func (s *HubService) sandboxTouchCacheKey(ns, sbTask string) string {
+	return "sb-touch:" + s.normalizeAtespace(ns) + ":" + sbTask
+}
+
+func (s *HubService) isSandboxRecentlyTouched(ns, sbTask string) bool {
+	if s.keyTouchCache == nil || sbTask == "" {
+		return false
+	}
+	_, ok := s.keyTouchCache.Get(s.sandboxTouchCacheKey(ns, sbTask))
+	return ok
+}
+
+func (s *HubService) markSandboxTouched(ns, sbTask string) {
+	if s.keyTouchCache == nil || sbTask == "" {
+		return
+	}
+	s.keyTouchCache.Set(s.sandboxTouchCacheKey(ns, sbTask), struct{}{}, sandboxTouchCacheTTL)
+}
+
+func (s *HubService) newLazySandboxExecutor(ha domain.HarnessAgent) harness.SandboxToolExecutor {
+	if s.ax == nil {
+		return nil
+	}
+	return &lazySandboxExecutor{svc: s, ha: ha}
+}
+
+func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.SandboxToolCall) (string, int, []protocol.ArtifactInfo) {
+	skills := make([]protocol.BridgeRuntimeSkill, 0, len(req.Skills))
+	for _, sk := range req.Skills {
+		skills = append(skills, protocol.BridgeRuntimeSkill{
+			Name: sk.Name, Content: sk.Content, BundleURL: sk.BundleURL,
+		})
+	}
+	ns := e.svc.normalizeAtespace(e.ha.Atespace)
+	var (
+		sbTask      string
+		sharedAgent bool
+		execID      string
+		evCh        chan protocol.BridgeEvent
+		cleanup     func()
+		err         error
+	)
+	for attempt := range 2 {
+		sbTask, sharedAgent = "", false
+		if attempt == 0 {
+			e.mu.Lock()
+			candTask, candShared := e.boundTask, e.boundShared
+			e.mu.Unlock()
+			if candTask != "" && e.svc.isSandboxRecentlyTouched(ns, candTask) {
+				if online, _, _ := e.svc.hub.IsOnline(ns, candTask); online {
+					sbTask, sharedAgent = candTask, candShared
+				}
+			}
+		}
+		if sbTask == "" {
+			bootStart, bootNotified := time.Now(), false
+			sbTask, sharedAgent, err = e.svc.acquireLazySandbox(ctx, e.ha, req.SessionID, func(msg string) {
+				bootNotified = true
+				if req.OnStatus != nil {
+					req.OnStatus(msg)
+				}
+			})
+			if err != nil {
+				return fmt.Sprintf("lazy sandbox unavailable: %v", err), 1, nil
+			}
+			if bootDur := time.Since(bootStart).Milliseconds(); req.OnPhase != nil && (bootNotified || bootDur >= 50) {
+				req.OnPhase(protocol.BridgeEvent{
+					Type: protocol.EventStatus, Phase: "sandbox_boot", Summary: "执行环境就绪", DurationMs: max(int64(1), bootDur),
+					Meta: map[string]any{"persist": true, "start_at": bootStart.UTC().Format(time.RFC3339Nano), "sandbox_task": sbTask},
+				})
+			}
+			e.mu.Lock()
+			e.boundTask, e.boundShared = sbTask, sharedAgent
+			e.mu.Unlock()
+		}
+		execID = "exec-" + strings.TrimPrefix(NewReqID(), "req-")
+		evCh, cleanup, err = e.svc.hub.OpenToolExec(e.ha.Atespace, sbTask, protocol.DownlinkMessage{
+			Type:           protocol.DownlinkExecTool,
+			ReqID:          req.ReqID,
+			ExecID:         execID,
+			LogicalTask:    e.ha.Name,
+			SessionID:      req.SessionID,
+			ToolName:       req.ToolName,
+			ToolArgs:       req.ToolArgs,
+			SessionSkills:  skills,
+			SessionEnv:     req.Env,
+			InputArtifacts: req.InputArtifacts,
+			TimeoutSeconds: 180,
+		})
+		if err == nil {
+			break
+		}
+		if attempt == 0 {
+			e.mu.Lock()
+			e.boundTask = ""
+			e.mu.Unlock()
+			e.svc.hub.DisconnectBridge(e.ha.Atespace, sbTask)
+		}
+	}
+	if err != nil {
+		return fmt.Sprintf("dispatch tool-exec failed: %v", err), 1, nil
+	}
+	defer cleanup()
+
+	timer := time.NewTimer(190 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = e.svc.hub.DispatchAsync(e.ha.Atespace, sbTask, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: execID})
+			return fmt.Sprintf("tool execution canceled: %v", ctx.Err()), 1, nil
+		case <-timer.C:
+			_ = e.svc.hub.DispatchAsync(e.ha.Atespace, sbTask, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: execID})
+			return "tool execution timed out waiting for sandbox response", 1, nil
+		case ev := <-evCh:
+			if ev.Type == protocol.EventToolOutput {
+				if req.OnToolOutput != nil && ev.Content != "" {
+					streamKind, _ := ev.Meta["stream"].(string)
+					req.OnToolOutput(defaultStr(streamKind, "stdout"), ev.Content)
+				}
+				continue
+			}
+			if ev.Type != protocol.EventToolExecDone {
+				continue
+			}
+			e.svc.touchLazySandbox(ctx, e.ha, req.SessionID, sbTask, sharedAgent)
+			if !sharedAgent && isWorkspaceMutatingTool(req.ToolName) {
+				if ss, ok := e.svc.meta.(sessionSnapshotStore); ok {
+					_ = ss.MarkSessionSnapshotDirty(ctx, e.ha.Atespace, e.ha.Name, defaultStr(req.SessionID, "default"))
+				}
+			}
+			code := 0
+			if ev.ExitCode != nil {
+				code = *ev.ExitCode
+			}
+			return ev.Content, code, ev.Artifacts
+		}
+	}
+}
+
+func isWorkspaceMutatingTool(name string) bool {
+	switch name {
+	case "run_shell", "write_file", "edit_file":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *HubService) lazySandboxStore() (lazySandboxStore, bool) {
+	if s.meta == nil {
+		return nil, false
+	}
+	ls, ok := s.meta.(lazySandboxStore)
+	return ls, ok
+}
+
+func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAgent, sessionID string, onStatus func(string)) (string, bool, error) {
+	if s.ax == nil {
+		return "", false, errUnavail("AX sandbox backend unavailable")
+	}
+	ns := s.normalizeAtespace(ha.Atespace)
+	sid := defaultStr(sessionID, "default")
+	now := time.Now().UTC()
+
+	sessWS, isolation, snapKey := "", "", ""
+	if scStore, ok := s.meta.(sessionConfigStore); ok {
+		if sc, err := scStore.GetSessionConfig(ctx, ns, ha.Name, sid); err == nil && sc != nil {
+			sessWS = strings.TrimSpace(sc.WorkspaceName)
+			isolation = strings.TrimSpace(sc.SandboxIsolation)
+			snapKey = strings.TrimSpace(sc.SnapshotKey)
+		}
+	}
+	hasEndUser := domain.EndUserIDFrom(ctx) != ""
+	agentWS := strings.TrimSpace(ha.WorkspaceName)
+	effectiveWS := cmp.Or(sessWS, agentWS)
+	sameAsAgentWS := sessWS == "" || sessWS == agentWS
+	useSharedAgentSandbox := !hasEndUser && sameAsAgentWS && isolation != "session" && isolation != "persistent"
+	if useSharedAgentSandbox {
+		sbTask, err := s.acquirePersistentAgentSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, now, onStatus)
+		return sbTask, true, err
+	}
+	persistentSession := isolation == "persistent" || (!hasEndUser && isolation != "session" && sessWS != "")
+	sbTask, err := s.acquireEphemeralSessionSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, persistentSession, now, onStatus)
+	return sbTask, false, err
+}
+
+func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, now time.Time, onStatus func(string)) (string, error) {
+	unlock := s.lazyAcquireLocks.Lock("agent:" + ns + ":" + ha.Name)
+	defer unlock()
+
+	ls, hasStore := s.lazySandboxStore()
+	sbTask := strings.TrimSpace(ha.SandboxTaskName)
+	sbState := strings.TrimSpace(ha.SandboxState)
+	if hasStore {
+		if fresh, err := ls.GetHarnessAgent(ctx, ns, ha.Name); err == nil && fresh != nil {
+			sbTask = strings.TrimSpace(fresh.SandboxTaskName)
+			sbState = strings.TrimSpace(fresh.SandboxState)
+		}
+	}
+	if sbTask != "" && sbState != "suspending" {
+		if online, _, _ := s.hub.IsOnline(ns, sbTask); online {
+			if hasStore {
+				_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
+			}
+			s.markSandboxTouched(ns, sbTask)
+			return sbTask, nil
+		}
+		if err := s.CheckTaskQuota(ctx, ns); err != nil {
+			return "", err
+		}
+		if onStatus != nil {
+			onStatus("正在按需唤醒执行环境…")
+		}
+		if _, err := s.ax.ResumeTask(ctx, ns, sbTask); err == nil {
+			if err := s.waitSandboxReady(ctx, ns, sbTask); err == nil {
+				if hasStore {
+					_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
+					s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
+				}
+				s.markSandboxTouched(ns, sbTask)
+				s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", onStatus)
+				return sbTask, nil
+			}
+		}
+	}
+	if wsName == "" && s.matchesWarmPoolSpec(ha) {
+		if warmTask := s.popWarmSandbox(ctx, ns); warmTask != "" {
+			if hasStore {
+				_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, warmTask, "running", &now)
+				s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
+			}
+			s.markSandboxTouched(ns, warmTask)
+			s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, onStatus)
+			return warmTask, nil
+		}
+	}
+	if err := s.CheckTaskQuota(ctx, ns); err != nil {
+		return "", err
+	}
+	if onStatus != nil {
+		onStatus("正在按需准备执行环境…")
+	}
+	sum := sha256.Sum256([]byte(ns + ":" + ha.Name))
+	sbTask = fmt.Sprintf("sb-%s-%s", sanitizeSlug(ha.Name, 28), hex.EncodeToString(sum[:4]))
+	if hasStore {
+		_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "starting", &now)
+	}
+	if err := s.provisionToolExecTask(ctx, ns, sbTask, ha.GatewayName, wsName, ha.CPU, ha.Memory, ha.Image); err != nil {
+		if hasStore {
+			_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, "", "none", nil)
+			s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
+		}
+		return "", err
+	}
+	if hasStore {
+		_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
+		s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
+	}
+	s.markSandboxTouched(ns, sbTask)
+	s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, onStatus)
+	return sbTask, nil
+}
+
+func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, persistent bool, now time.Time, onStatus func(string)) (string, error) {
+	unlock := s.lazyAcquireLocks.Lock("sess:" + ns + ":" + ha.Name + ":" + sid)
+	defer unlock()
+
+	ls, hasStore := s.lazySandboxStore()
+	sbTask := ""
+	if hasStore {
+		sbTask, _ = ls.GetSessionSandbox(ctx, ns, ha.Name, sid)
+	}
+	if sbTask != "" {
+		if online, _, _ := s.hub.IsOnline(ns, sbTask); online {
+			if !hasStore {
+				s.markSandboxTouched(ns, sbTask)
+				return sbTask, nil
+			}
+			if renewed, err := ls.RenewSessionSandbox(ctx, ns, ha.Name, sid, sbTask, now); err == nil && renewed {
+				s.markSandboxTouched(ns, sbTask)
+				return sbTask, nil
+			}
+			sbTask = ""
+		}
+		if sbTask != "" {
+			if err := s.CheckTaskQuota(ctx, ns); err != nil {
+				return "", err
+			}
+			if onStatus != nil {
+				onStatus("正在按需唤醒执行环境…")
+			}
+			if _, err := s.ax.ResumeTask(ctx, ns, sbTask); err == nil {
+				if err := s.waitSandboxReady(ctx, ns, sbTask); err == nil {
+					if !hasStore {
+						s.markSandboxTouched(ns, sbTask)
+						return sbTask, nil
+					}
+					if renewed, rerr := ls.RenewSessionSandbox(ctx, ns, ha.Name, sid, sbTask, now); rerr == nil && renewed {
+						s.markSandboxTouched(ns, sbTask)
+						return sbTask, nil
+					}
+				}
+			}
+		}
+	}
+	// Try M3 pre-warmed clean sandbox pool when no custom workspace is bound and specs match.
+	if wsName == "" && s.matchesWarmPoolSpec(ha) {
+		if warmTask := s.popWarmSandbox(ctx, ns); warmTask != "" {
+			if hasStore {
+				if err := ls.UpdateSessionSandbox(ctx, ns, ha.Name, sid, warmTask, &now); err != nil {
+					s.hub.DisconnectBridge(ns, warmTask)
+					_ = s.ax.DeleteTask(ctx, ns, warmTask)
+					return "", errUp(err)
+				}
+			}
+			s.markSandboxTouched(ns, warmTask)
+			s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, onStatus)
+			return warmTask, nil
+		}
+	}
+	if err := s.CheckTaskQuota(ctx, ns); err != nil {
+		return "", err
+	}
+	if onStatus != nil {
+		onStatus("正在按需准备执行环境…")
+	}
+	h, _ := randomHexBytes(6)
+	sbTask = pick(persistent, "sbp-", "sbe-") + h
+	if err := s.provisionToolExecTask(ctx, ns, sbTask, ha.GatewayName, wsName, ha.CPU, ha.Memory, ha.Image); err != nil {
+		return "", err
+	}
+	if hasStore {
+		if err := ls.UpdateSessionSandbox(ctx, ns, ha.Name, sid, sbTask, &now); err != nil {
+			s.hub.DisconnectBridge(ns, sbTask)
+			_ = s.ax.DeleteTask(ctx, ns, sbTask)
+			return "", errUp(err)
+		}
+	}
+	s.markSandboxTouched(ns, sbTask)
+	s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, onStatus)
+	return sbTask, nil
+}
+
+func (s *HubService) touchLazySandbox(ctx context.Context, ha domain.HarnessAgent, sid, sbTask string, sharedAgent bool) {
+	ls, ok := s.lazySandboxStore()
+	if !ok {
+		return
+	}
+	ns := s.normalizeAtespace(ha.Atespace)
+	if s.isSandboxRecentlyTouched(ns, sbTask) {
+		return
+	}
+	now := time.Now().UTC()
+	if !sharedAgent {
+		_ = ls.UpdateSessionSandbox(ctx, ns, ha.Name, defaultStr(sid, "default"), sbTask, &now)
+	} else {
+		_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
+	}
+	s.markSandboxTouched(ns, sbTask)
+}
+
+// ReapIdleLazySandboxesOnce suspends idle persistent agent sandboxes and destroys idle ephemeral session sandboxes.
+func (s *HubService) ReapIdleLazySandboxesOnce(ctx context.Context) (suspended, deleted int) {
+	ls, ok := s.lazySandboxStore()
+	if !ok || s.ax == nil {
+		return 0, 0
+	}
+	idleSec := cmp.Or(s.cfg.LazySandboxIdleSeconds, 1800)
+	if idleSec <= 0 {
+		return 0, 0
+	}
+	cutoff := time.Now().UTC().Add(-time.Duration(idleSec) * time.Second)
+	if agents, err := ls.ListIdleHarnessSandboxes(ctx, cutoff, 50); err == nil {
+		for _, a := range agents {
+			if s.hub.HasActiveRun(a.Atespace, a.SandboxTaskName) {
+				continue
+			}
+			claimed, cerr := ls.ClaimIdleHarnessSandbox(ctx, a.Atespace, a.Name, a.SandboxTaskName, cutoff)
+			if cerr != nil || !claimed {
+				continue
+			}
+			if s.hub.HasActiveRun(a.Atespace, a.SandboxTaskName) {
+				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, a.SandboxTaskName, "running", a.SandboxLastUsedAt)
+				continue
+			}
+			if _, serr := s.ax.SuspendTask(ctx, a.Atespace, a.SandboxTaskName); serr == nil || isNotFoundError(serr) {
+				s.hub.DisconnectBridge(a.Atespace, a.SandboxTaskName)
+				nextState := pick(isNotFoundError(serr), "none", "suspended")
+				nextTask := pick(isNotFoundError(serr), "", a.SandboxTaskName)
+				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, nextTask, nextState, a.SandboxLastUsedAt)
+				s.invalidateHarnessAgentCache(ctx, a.Atespace, a.Name)
+				suspended++
+			} else {
+				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, a.SandboxTaskName, "running", a.SandboxLastUsedAt)
+			}
+		}
+	}
+	if leases, err := ls.ListIdleSessionSandboxes(ctx, cutoff, 50); err == nil {
+		for _, l := range leases {
+			sCnt, dCnt := s.reapIdleSessionLease(ctx, ls, l, cutoff)
+			suspended += sCnt
+			deleted += dCnt
+		}
+	}
+	return suspended, deleted
+}
+
+func (s *HubService) StartLazySandboxReaper(ctx context.Context) {
+	if s.cfg.LazySandboxIdleSeconds <= 0 {
+		return
+	}
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			withTimeout(ctx, 20*time.Second, func(rctx context.Context) {
+				susp, del := s.ReapIdleLazySandboxesOnce(rctx)
+				if susp > 0 || del > 0 {
+					s.log.Info("reaped idle lazy sandboxes", "suspended_persistent", susp, "deleted_ephemeral", del)
+				}
+			})
+		}
+	}
+}

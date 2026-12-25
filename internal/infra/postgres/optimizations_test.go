@@ -32,7 +32,7 @@ func TestScanAgentRunClampsNegativeDuration(t *testing.T) {
 	h, now := pgT{t}, time.Now().UTC().Truncate(time.Millisecond)
 	for _, tc := range [][3]any{{now.Add(-5 * time.Second), int64(0), true}, {now.Add(1250 * time.Millisecond), int64(1250), true}, {nil, int64(0), false}} {
 		run, err := scanAgentRun(stubRowScanner{[]any{
-			"run-1", "", "", "default", "worker", "", "", "", "", "user", "u1", "alice", "", "pi", "gpt", "m1", "hi", "completed", "ok",
+			"run-1", "", "", "default", "worker", "", "", "user", "u1", "alice", "", "pi", "gpt", "m1", "hi", "completed", "ok",
 			[]byte("[]"), []byte("[]"), "default", "", "", "", []byte("{}"), int64(50), int64(10), int64(20), int64(0), int64(0), 0.01, "", 1, now, tc[0],
 		}})
 		h.chk(err == nil && run.DurationMs == tc[1].(int64) && (run.FinishedAt != nil) == tc[2].(bool), "fin=%v got %d %v %v", tc[0], run.DurationMs, run.FinishedAt, err)
@@ -55,9 +55,6 @@ func TestCurrentMigrationVersionCacheHit(t *testing.T) {
 	}
 	if m2, e2 := s.GetMCPServersByIDs(context.Background(), nil); e2 != nil || len(m2) != 0 {
 		t.Fatalf("empty GetMCPServersByIDs: %v %v", m2, e2)
-	}
-	if m3, e3 := s.GetSmartAgentsByIDs(context.Background(), []string{"agt-1"}); e3 != nil || len(m3) != 0 {
-		t.Fatalf("portal-disabled GetSmartAgentsByIDs: %v %v", m3, e3)
 	}
 	var wg sync.WaitGroup
 	for range 16 {
@@ -123,8 +120,8 @@ func TestPostgresOptimizationsIntegration(t *testing.T) {
 	tr, e2 := s.ListTranscript(ctx, "default", "worker", "s1", 10)
 	sessions, e3 := s.ListTaskSessions(ctx, "default", "worker")
 	skewRun, e4 := s.GetRun(ctx, "r-skew")
-	stats, e5 := s.GetRunStats(ctx, "default", "worker", "", "24h", nil)
-	gs, e6 := s.ListGlobalSessions(domain.WithEndUserID(ctx, "alice"), "default", "worker", "", "", "", 10, 0)
+	stats, e5 := s.GetRunStats(ctx, "default", "worker", "24h", nil)
+	gs, e6 := s.ListGlobalSessions(domain.WithEndUserID(ctx, "alice"), "default", "worker", "", "", 10, 0)
 	h.noErr(e1, e2, e3, e4, e5, e6)
 	h.chk(team != nil && team.BoardCount == 1 && len(team.AllowedTemplates) == 1 && len(tr) == 2 && tr[0].Role == "user" && tr[1].Content == "final answer" && len(sessions) == 1 && sessions[0].MessageCount == 2 && sessions[0].LastMessage == "final answer" && skewRun != nil && skewRun.DurationMs == 0 && stats.AvgDurationMs == 1000 && stats.P50DurationMs >= 0 && stats.P95DurationMs >= 0 && stats.MaxDurationMs == 2000 && len(gs) == 1 && gs[0].SessionID == "s1" && gs[0].LastPrompt == "latest prompt" && gs[0].LastMessage == "final answer" && gs[0].LastDurationMs == 2000 && gs[0].TotalDurationMs == 2000 && gs[0].AvgDurationMs == 1000, "core reads failed")
 	m1, e1 := s.GetModelConfig(ctx, "m1")

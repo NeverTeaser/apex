@@ -58,7 +58,7 @@ type extractedSkillPackage struct {
 }
 
 func (s *HubService) SkillBundleSignature(bundleID string) string {
-	return hmacHex32(s.cfg.BridgeToken+"|skill-bundle", strings.TrimSpace(bundleID))
+	return hmacHex32(s.controlPlaneSigningKey("skill-bundle"), strings.TrimSpace(bundleID))
 }
 
 func (s *HubService) VerifySkillBundleSignature(bundleID, sig string) bool {

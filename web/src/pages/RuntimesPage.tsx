@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Cpu, Layers, Play, Plus, Trash2 } from 'lucide-react';
+import { Cpu, Layers, Play, Plus, Puzzle, Trash2 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
-import { Badge, Btn, CLS, SearchInput, Tabs } from '../components/ui';
+import { Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, Tabs } from '../components/ui';
 import { hubAPI, isSystemWorkspace } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { AgentTemplate } from '../types/api';
@@ -52,19 +52,21 @@ export function RuntimesPage({
 
   const columns = useMemo<ColumnDef<AgentTemplate, unknown>[]>(() => [
     {
+      id: 'id',
+      header: 'ID',
+      accessorFn: (r) => `${r.id} ${r.name}`,
+      cell: ({ row: { original: tpl } }) => <span className="whitespace-nowrap font-mono text-xs font-semibold text-slate-800 dark:text-zinc-100">{tpl.id}</span>,
+    },
+    {
       id: 'name',
-      header: t('运行时名称 / ID', 'Runtime Name / ID'),
-      accessorFn: (r) => `${r.name} ${r.id}`,
-      cell: ({ row: { original: tpl } }) => (
-        <div>
-          <div className="font-semibold">{tpl.name}</div>
-          <div className="mt-0.5 font-mono text-[11px] text-slate-500">{tpl.id}</div>
-        </div>
-      ),
+      header: t('名称', 'Name'),
+      accessorFn: (r) => r.name,
+      cell: ({ row: { original: tpl } }) => <span className="font-medium text-slate-700 dark:text-zinc-200">{tpl.name}</span>,
     },
     {
       id: 'base',
       header: t('底层引擎', 'Base Engine'),
+      meta: { align: 'center' },
       accessorFn: (r) => r.base_runner || 'cli-json',
       cell: ({ row }) => {
         const b = row.original.base_runner || 'cli-json';
@@ -72,16 +74,13 @@ export function RuntimesPage({
       },
     },
     {
-      id: 'ext',
-      header: t('扩展与脚本', 'Extensions & Scripts'),
-      enableSorting: false,
+      id: 'command',
+      header: t('启动命令', 'Command'),
+      accessorFn: (r) => r.command || '',
       cell: ({ row: { original: tpl } }) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tpl.mcp_json && <Badge tone="violet">MCP</Badge>}
-          {(tpl.skills_count ?? 0) > 0 && <Badge tone="blue">Skills: {tpl.skills_count}</Badge>}
-          {(tpl.files_count ?? 0) > 0 && <Badge>{t('脚本', 'Scripts')}: {tpl.files_count}</Badge>}
-          {tpl.command && <span className="max-w-[220px] truncate font-mono text-[11px] text-slate-500" title={tpl.command}>{tpl.command}</span>}
-        </div>
+        <span className="block max-w-[220px] truncate font-mono text-xs text-slate-500 dark:text-zinc-400" title={tpl.command || undefined}>
+          {tpl.command || '-'}
+        </span>
       ),
     },
     {
@@ -111,13 +110,12 @@ export function RuntimesPage({
   return (
     <div className={embedded ? 'space-y-4' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded ? (
-        <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
-          <div className="flex items-center justify-between gap-4">
-            <h1 className="text-[17px] font-semibold tracking-tight">{t('运行时', 'Runtimes')}</h1>
-            <Btn variant="primary" onClick={onOpenRegister}><Plus className="h-3.5 w-3.5" /> {t('注册运行时', 'Register Runtime')}</Btn>
-          </div>
-          <Tabs variant="underline" value={tab} onChange={setTab} items={tabItems} />
-        </header>
+        <PageHeader
+          title={t('运行时', 'Runtimes')}
+          icon={<Puzzle className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+          actions={<Btn variant="primary" onClick={onOpenRegister}><Plus className="h-3.5 w-3.5" /> {t('注册运行时', 'Register Runtime')}</Btn>}
+          tabs={<Tabs variant="underline" value={tab} onChange={setTab} items={tabItems} />}
+        />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -134,10 +132,11 @@ export function RuntimesPage({
       )}
 
       <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 py-6'}>
+        <div className={embedded ? '' : 'w-full'}>
         {tab === 'builtin' && (
           <div className="space-y-4">
             {!embedded && <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {filteredBuiltin.map((tpl) => (
                 <div key={tpl.id} className={`${CLS.card} flex flex-col gap-3 p-5`}>
                   <div className="flex items-center justify-between gap-2">
@@ -148,7 +147,7 @@ export function RuntimesPage({
                   <div className="space-y-1.5 font-mono text-[11.5px] text-slate-600 dark:text-zinc-400">
                     {!isSystemWorkspace(tpl.default_workspace) && (
                       <div className="truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950">
-                        {t('工作区：{ws}', 'Workspace: {ws}', { ws: tpl.default_workspace })}
+                        {t('工作环境：{ws}', 'Environment: {ws}', { ws: tpl.default_workspace })}
                       </div>
                     )}
                     <div className="truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950" title={tpl.default_image}>
@@ -167,9 +166,25 @@ export function RuntimesPage({
         {tab === 'custom' && (
           <div className="space-y-4">
             {!embedded && <SearchInput value={search} onChange={setSearch} placeholder={t('搜索自定义运行时', 'Search custom runtimes')} className="w-full max-w-xs" />}
-            <DataTable data={customTemplates} columns={columns} globalFilter={search} emptyText={t('暂无自定义运行时', 'No custom runtimes yet')} />
+            <DataTable
+              data={customTemplates}
+              columns={columns}
+              globalFilter={search}
+              emptyNode={(
+                <EmptyState
+                  compact
+                  icon={<Layers className="h-5 w-5" />}
+                  title={search ? t('未找到匹配的自定义运行时', 'No matching custom runtimes') : t('暂无自定义运行时', 'No custom runtimes yet')}
+                  desc={t('注册自定义 ACP 或 CLI-JSON 运行时镜像与启动命令，扩展平台支持的智能体引擎。', 'Register custom ACP or CLI-JSON runtime images and commands to extend supported agent engines.')}
+                  action={!search ? (
+                    <Btn variant="primary" onClick={onOpenRegister}><Plus className="h-3.5 w-3.5" /> {t('注册运行时', 'Register Runtime')}</Btn>
+                  ) : undefined}
+                />
+              )}
+            />
           </div>
         )}
+        </div>
       </div>
     </div>
   );

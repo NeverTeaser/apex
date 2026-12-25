@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertCircle, ArrowLeft, ArrowRight, Bot, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Download, Eye, History, Layers, Loader2, MessageSquare, MessageSquarePlus, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Wrench } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Brain, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Download, Eye, History, Layers, Loader2, MessageSquare, MessageSquarePlus, Network, Pencil, Play, Plus, RefreshCw, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import { CollabFlowGraph } from '../components/CollabFlowGraph';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { MarkdownView } from '../components/MarkdownView';
-import { Badge, Btn, CLS, Field, GatewaySelect, Modal, SearchInput, Select, Tabs, ToggleChip, toggleItem, type Tone } from '../components/ui';
+import { ActionMenu, AdvancedSection, Badge, Btn, CLS, EmptyState, Field, GatewaySelect, Modal, PageHeader, SearchInput, Select, Tabs, ToggleChip, toggleItem, type ActionMenuItem, type Tone } from '../components/ui';
 import { artifactDownloadURL, hubAPI } from '../lib/api';
 import { formatBytes, formatTime, runnerDisplayName } from '../lib/format';
 import { localizeTemplate, useI18n, type TranslateFn } from '../lib/i18n';
@@ -88,7 +88,7 @@ function ExecutionStepRow({ step, index }: { step: TranscriptStep; index: number
     if (!expanded || !meta.raw) return '';
     const formatted = formatStepPayload(meta.raw);
     return formatted.length > 24000
-      ? `${formatted.slice(0, 24000)}\n\n${t('...（已截断，仅显示前 24,000 字符）', '...(truncated, showing first 24,000 characters)')}`
+      ? `${formatted.slice(0, 24000)}\n\n${t('...已截断，仅显示前 24,000 字符', '...truncated, showing first 24,000 characters')}`
       : formatted;
   }, [expanded, meta.raw, t]);
 
@@ -208,7 +208,7 @@ function ExecutionStepsPanel({ steps }: { steps: TranscriptStep[] }) {
 
 export function CollabPage({
   teams, templates, models, gateways, workspaces, defaultGateway = 'platform-ai-gw',
-  selectedTeamID, onSelectTeamID, selectedSessionID, onSelectSessionID, flowTab, onFlowTabChange, isAdmin,
+  selectedTeamID, onSelectTeamID, selectedSessionID, onSelectSessionID, flowTab, onFlowTabChange,
   onRefresh, onOpenDebug, onOpenIntegrateTeam, onPreviewArtifact, onNotify,
 }: {
   teams: AgentTeam[]; templates: AgentTemplate[]; models: ModelConfig[]; gateways: AXGateway[];
@@ -216,7 +216,7 @@ export function CollabPage({
   selectedTeamID?: string; onSelectTeamID?: (id: string) => void;
   selectedSessionID?: string; onSelectSessionID?: (sid: string) => void;
   flowTab?: 'topology' | 'timeline'; onFlowTabChange?: (tab: 'topology' | 'timeline') => void;
-  isAdmin: boolean; onRefresh: () => void;
+  isAdmin?: boolean; onRefresh: () => void;
   onOpenDebug: (taskName: string) => void; onOpenIntegrateTeam: (team: AgentTeam) => void;
   onPreviewArtifact: (item: { key: string; filename: string; downloadPath: string }) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
@@ -247,13 +247,12 @@ export function CollabPage({
   const boardScrollRef = useRef<HTMLDivElement | null>(null);
   const boardStickBottomRef = useRef(true);
   const imeComposingRef = useRef(false), imeEndedAtRef = useRef(0);
-  const [createOpen, setCreateOpen] = useState(false), [editingTeam, setEditingTeam] = useState<AgentTeam | null>(null), [creating, setCreating] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false), [editingTeam, setEditingTeam] = useState<AgentTeam | null>(null), [creating, setCreating] = useState(false), [teamAdv, setTeamAdv] = useState(false);
   const [pendingTeam, setPendingTeam] = useState<AgentTeam | null>(null);
   const [f, setF] = useState({ id: '', name: '', desc: '', leaderRunner: 'builtin-react', modelConfigID: '', gatewayName: defaultGateway, wsName: '', wsPath: '/workspace', allowedTpls: [] as string[], maxSub: '4', maxCalls: '16' });
   const patch = (p: Partial<typeof f> | ((prev: typeof f) => Partial<typeof f>)) => setF((prev) => ({ ...prev, ...(typeof p === 'function' ? p(prev) : p) }));
 
   const activeTeam = selectedID ? (teams.find((tm) => tm.id === selectedID) || (pendingTeam?.id === selectedID ? pendingTeam : null)) : null;
-  const isSmartTeam = (tm: AgentTeam) => tm.mode === 'smart_agent' || Boolean(tm.leader_agent_id);
   useEffect(() => {
     if (pendingTeam && teams.some((tm) => tm.id === pendingTeam.id)) setPendingTeam(null);
     if (selectedID && teams.length > 0 && !teams.some((tm) => tm.id === selectedID) && pendingTeam?.id !== selectedID) {
@@ -272,7 +271,7 @@ export function CollabPage({
     return () => { document.removeEventListener('mousedown', onMouseDown); window.removeEventListener('keydown', onKeyDown); };
   }, [sessionMenuOpen]);
 
-  const filteredTeams = useMemo(() => leaderFilter === 'all' ? teams : leaderFilter === 'smart_agent' ? teams.filter(isSmartTeam) : teams.filter((tm) => tm.leader_runner === leaderFilter), [teams, leaderFilter]);
+  const filteredTeams = useMemo(() => leaderFilter === 'all' ? teams : teams.filter((tm) => tm.leader_runner === leaderFilter), [teams, leaderFilter]);
   const loadBoard = useCallback(async (id: string, sid?: string) => {
     if (!id) { setBoard([]); return; }
     const targetSID = sid ?? activeSessionIDRef.current;
@@ -359,7 +358,7 @@ export function CollabPage({
     if (latestGoalIdx >= 0) {
       const goalTs = Date.parse(board[latestGoalIdx].timestamp);
       if (!Number.isFinite(goalTs) || Date.now() - goalTs > 12 * 60_000) return null;
-      const leaderNames = new Set([activeTeam.leader_task, activeTeam.leader_agent_name].filter(Boolean));
+      const leaderNames = new Set([activeTeam.leader_task].filter(Boolean));
       for (let i = latestGoalIdx + 1; i < board.length; i += 1) {
         const m = board[i];
         if (m.kind === 'summary') return null;
@@ -412,11 +411,13 @@ export function CollabPage({
     const suf = Math.floor((Date.now() / 1000) % 10000), defMC = models.find((m) => m.is_default) || models[0];
     const gw = defMC?.gateway_name || (gateways.some((g) => g.metadata.name === defaultGateway) ? defaultGateway : gateways[0]?.metadata.name || defaultGateway);
     setEditingTeam(null);
-    setF({ id: `team-${suf}`, name: t('协作团队-{suf}', 'Collab Team-{suf}', { suf }), desc: '', leaderRunner: 'builtin-react', modelConfigID: defMC?.id || '', gatewayName: gw, wsName: '', wsPath: '/workspace', allowedTpls: [], maxSub: '4', maxCalls: '16' });
+    setTeamAdv(false);
+    setF({ id: `team-${suf}`, name: t('Agent 团队-{suf}', 'Agent Team-{suf}', { suf }), desc: '', leaderRunner: 'builtin-react', modelConfigID: defMC?.id || '', gatewayName: gw, wsName: '', wsPath: '/workspace', allowedTpls: [], maxSub: '4', maxCalls: '16' });
     setCreateOpen(true);
   };
   const openEditModal = useCallback((tm: AgentTeam) => {
     setEditingTeam(tm);
+    setTeamAdv(false);
     setF({
       id: tm.id,
       name: tm.name || tm.id,
@@ -441,20 +442,17 @@ export function CollabPage({
       if (!f.name.trim()) return onNotify(t('请输入团队名称', 'Please enter a team name'), 'err');
       setCreating(true);
       try {
-        const smart = isSmartTeam(editingTeam);
         const payload: Record<string, unknown> = {
           name: f.name.trim(),
           description: f.desc.trim(),
           max_subagents: maxSubagents,
           max_calls: maxCalls,
+          gateway_name: f.gatewayName,
+          workspace_name: f.wsName.trim(),
+          workspace_path: f.wsPath.trim() || '/workspace',
+          model_config_id: f.modelConfigID,
+          allowed_templates: f.allowedTpls,
         };
-        if (!smart) {
-          payload.gateway_name = f.gatewayName;
-          payload.workspace_name = f.wsName.trim();
-          payload.workspace_path = f.wsPath.trim() || '/workspace';
-          payload.model_config_id = f.modelConfigID;
-          payload.allowed_templates = f.allowedTpls;
-        }
         const updated = await hubAPI.updateTeam(editingTeam.id, payload);
         onNotify(t('团队 {name} 已更新', 'Team {name} updated', { name: updated.name }), 'ok');
         setCreateOpen(false);
@@ -470,7 +468,7 @@ export function CollabPage({
     if (!f.id.trim()) return onNotify(t('请输入团队 ID', 'Please enter a team ID'), 'err');
     setCreating(true);
     try {
-      const created = await hubAPI.createTeam({ id: f.id.trim(), name: f.name.trim() || f.id.trim(), description: f.desc.trim(), mode: 'instance', gateway_name: f.gatewayName, workspace_name: f.wsName.trim(), workspace_path: f.wsPath.trim() || '/workspace', leader_runner: f.leaderRunner, model_config_id: f.modelConfigID, allowed_templates: f.allowedTpls, max_subagents: maxSubagents, max_calls: maxCalls });
+      const created = await hubAPI.createTeam({ id: f.id.trim(), name: f.name.trim() || f.id.trim(), description: f.desc.trim(), gateway_name: f.gatewayName, workspace_name: f.wsName.trim(), workspace_path: f.wsPath.trim() || '/workspace', leader_runner: f.leaderRunner, model_config_id: f.modelConfigID, allowed_templates: f.allowedTpls, max_subagents: maxSubagents, max_calls: maxCalls });
       onNotify(t('团队 {name} 已创建', 'Team {name} created', { name: created.name }), 'ok');
       setPendingTeam(created);
       setCreateOpen(false);
@@ -480,7 +478,7 @@ export function CollabPage({
     } catch (err) { onNotify(t('创建团队失败: {err}', 'Failed to create team: {err}', { err: (err as Error).message }), 'err'); } finally { setCreating(false); }
   };
   const handleDeleteTeam = useCallback(async (tm: AgentTeam) => {
-    if (!(await confirm({ title: t('删除协作团队', 'Delete Collab Team'), target: `${tm.name} (${tm.id})`, confirmText: t('确认删除', 'Delete'), description: isSmartTeam(tm) ? t('仅删除协作组和消息板记录，保留关联应用及其运行实例。', 'Deletes only the collab team and message board history; linked apps and running instances are preserved.') : t('将销毁 Leader 及关联子实例，已有产物保留。', 'Destroys the Leader and linked sub-instances; existing artifacts are preserved.') }))) return;
+    if (!(await confirm({ title: t('删除 Agent 团队', 'Delete Agent Team'), target: `${tm.name} · ${tm.id}`, confirmText: t('确认删除', 'Delete'), description: t('将销毁 Leader 及关联子 Agent，已有产物保留。', 'Destroys the Leader and linked sub-agents; existing artifacts are preserved.') }))) return;
     try { await hubAPI.deleteTeam(tm.id); onNotify(t('已删除团队 {name}', 'Deleted team {name}', { name: tm.name }), 'ok'); if (selectedID === tm.id) setSelectedID(''); setLastRun(null); onRefresh(); }
     catch (err) { onNotify(t('删除失败: {err}', 'Delete failed: {err}', { err: (err as Error).message }), 'err'); }
   }, [confirm, onNotify, onRefresh, selectedID, setSelectedID, t]);
@@ -492,7 +490,7 @@ export function CollabPage({
     try {
       const res = await hubAPI.runTeam(activeTeam.id, goal.trim(), 600, sid);
       setLastRun(res); setBoard(res.board ?? []);
-      onNotify(t('执行完成 ({sec}s)', 'Completed ({sec}s)', { sec: (res.result.duration_ms / 1000).toFixed(1) }), 'ok');
+      onNotify(t('执行完成 · {sec}s', 'Completed · {sec}s', { sec: (res.result.duration_ms / 1000).toFixed(1) }), 'ok');
       void loadSessions(activeTeam.id);
       onRefresh();
     } catch (err) {
@@ -514,91 +512,149 @@ export function CollabPage({
     catch (err) { onNotify(t('发布失败: {err}', 'Failed to post: {err}', { err: (err as Error).message }), 'err'); }
   };
 
+  const isLeaderReady = (tm: AgentTeam) => Boolean(tm.leader_online || tm.leader_runner === 'builtin-react');
+
   const teamColumns = useMemo<ColumnDef<AgentTeam, unknown>[]>(() => [
     {
-      id: 'name', header: t('协作团队', 'Collab Team'), accessorFn: (r) => `${r.name} ${r.id} ${r.leader_agent_name || ''} ${r.leader_task} ${r.workspace_name || ''}`,
+      id: 'id', header: 'ID', meta: { className: 'w-[14%]' }, accessorFn: (r) => `${r.id} ${r.name} ${r.leader_task} ${r.workspace_name || ''}`,
       cell: ({ row: { original: tm } }) => {
-        const subline = `${tm.id} · ${isSmartTeam(tm) ? t('统筹：{name}', 'Coordinator: {name}', { name: tm.leader_agent_name || tm.leader_agent_id || '' }) : tm.leader_task}`;
+        const ready = isLeaderReady(tm);
         return (
-          <div className="max-w-[230px] min-w-0">
-            <button type="button" title={tm.name} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); setLastRun(null); }} className="flex max-w-full items-center gap-2 font-semibold hover:text-blue-600 dark:hover:text-blue-400">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${tm.leader_online ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-              <span className="truncate">{tm.name}</span>
-            </button>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
-              <span className="min-w-0 truncate" title={subline}>{subline}</span>
-              {isAdmin && <span className="shrink-0"><Badge>{tm.owner_username || t('管理员', 'Admin')}</Badge></span>}
-            </div>
-          </div>
+          <button type="button" title={tm.id} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); setLastRun(null); }} className="flex w-full min-w-0 items-center gap-1.5 font-mono text-xs font-semibold hover:text-blue-600 dark:hover:text-blue-400">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+            <span className="truncate">{tm.id}</span>
+          </button>
         );
       },
     },
     {
-      id: 'leader_runner', header: t('状态 / 引擎', 'Status / Runtime'), accessorFn: (r) => `${r.leader_online ? t('在线', 'Online') : t('休眠', 'Suspended')} ${isSmartTeam(r) ? 'smart_agent' : r.leader_runner}`,
+      id: 'name', header: t('Agent 团队', 'Agent Team'), accessorFn: (r) => r.name,
       cell: ({ row: { original: tm } }) => (
-        <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-          <Badge tone={tm.leader_online ? 'emerald' : 'slate'}>{tm.leader_online ? t('在线', 'Online') : t('休眠', 'Suspended')}</Badge>
-          {isSmartTeam(tm) ? <Badge tone="indigo"><Sparkles className="h-3 w-3" /> {t('应用协作', 'App Collab')}</Badge> : <Badge tone={tm.leader_runner === 'omp' ? 'violet' : 'blue'}>{runnerDisplayName(tm.leader_runner, lang)}</Badge>}
-        </div>
+        <button type="button" title={tm.name} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); setLastRun(null); }} className="block w-full truncate text-left font-medium text-slate-700 hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400">
+          {tm.name}
+        </button>
       ),
     },
     {
-      id: 'workspace', header: t('成员 / 工作区', 'Members / Workspace'), accessorFn: (r) => `${(r.member_agents || []).map((m) => m.name).join(' ')} ${r.workspace_name || t('默认', 'Default')} ${r.gateway_name}`,
-      cell: ({ row: { original: tm } }) => isSmartTeam(tm) ? (
-        <div className="flex max-w-[160px] flex-wrap items-center gap-1 text-xs">
-          {(tm.member_agents ?? []).length ? (tm.member_agents ?? []).slice(0, 2).map((m) => <Badge key={m.id}><Bot className="h-3 w-3 text-indigo-500" /><span className="max-w-[80px] truncate">{m.name}</span></Badge>) : <span className="truncate text-[11px] text-slate-400">{t('使用统筹自带协作列表', 'Uses coordinator collab list')}</span>}
-          {(tm.member_agents ?? []).length > 2 && <span className="text-[11px] text-slate-400">+{(tm.member_agents ?? []).length - 2}</span>}
-        </div>
-      ) : (
-        <div className="max-w-[140px] min-w-0 text-xs">
-          <div className="truncate" title={tm.workspace_name ? `${tm.workspace_name} (${tm.workspace_path || '/workspace'})` : t('默认工作区', 'Default Workspace')}>
-            {tm.workspace_name ? `${tm.workspace_name} (${tm.workspace_path || '/workspace'})` : t('默认工作区', 'Default Workspace')}
+      id: 'status', header: t('状态', 'Status'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => (isLeaderReady(r) ? t('就绪', 'Ready') : t('休眠', 'Suspended')),
+      cell: ({ row: { original: tm } }) => {
+        const ready = isLeaderReady(tm);
+        return <Badge tone={ready ? 'emerald' : 'slate'}>{tm.leader_online ? t('在线', 'Online') : ready ? t('就绪', 'Ready') : t('休眠', 'Suspended')}</Badge>;
+      },
+    },
+    {
+      id: 'leader_runner', header: t('运行时', 'Runtime'), meta: { className: 'w-[11%]', align: 'center' }, accessorFn: (r) => r.leader_runner,
+      cell: ({ row: { original: tm } }) => <Badge tone={tm.leader_runner === 'omp' ? 'violet' : 'blue'}>{runnerDisplayName(tm.leader_runner, lang)}</Badge>,
+    },
+    {
+      id: 'workspace', header: t('工作环境', 'Environment'), meta: { className: 'w-[15%]' }, accessorFn: (r) => r.workspace_name || t('默认工作环境', 'Default Environment'),
+      cell: ({ row: { original: tm } }) => (
+        <span className="block w-full truncate text-xs text-slate-600 dark:text-zinc-300" title={tm.workspace_name || t('默认工作环境', 'Default Environment')}>
+          {tm.workspace_name || t('默认工作环境', 'Default Environment')}
+        </span>
+      ),
+    },
+    {
+      id: 'stats', header: t('消息数', 'Messages'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => r.board_count ?? 0,
+      cell: ({ row: { original: tm } }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-700 dark:text-zinc-200">{tm.board_count ?? 0}</span>,
+    },
+    { id: 'created_at', header: t('创建时间', 'Created'), meta: { className: 'w-[12%]', align: 'center' }, accessorFn: (r) => r.created_at, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-slate-500">{formatTime(row.original.created_at, lang)}</span> },
+    {
+      id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[156px]' }, enableSorting: false,
+      cell: ({ row: { original: tm } }) => {
+        const menuItems: ActionMenuItem[] = [
+          {
+            id: 'chat',
+            label: t('与 Leader 对话', 'Chat with Leader'),
+            icon: <MessageSquare className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />,
+            onSelect: () => onOpenDebug(tm.leader_task),
+          },
+          {
+            id: 'api',
+            label: t('API 接入代码', 'API Integration'),
+            icon: <Code2 className="h-3.5 w-3.5" />,
+            onSelect: () => onOpenIntegrateTeam(tm),
+          },
+          {
+            id: 'edit',
+            label: t('编辑团队', 'Edit Team'),
+            icon: <Pencil className="h-3.5 w-3.5" />,
+            onSelect: () => openEditModal(tm),
+          },
+          {
+            id: 'delete',
+            label: t('删除团队', 'Delete Team'),
+            icon: <Trash2 className="h-3.5 w-3.5" />,
+            danger: true,
+            onSelect: () => { void handleDeleteTeam(tm); },
+          },
+        ];
+        return (
+          <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
+            <Btn variant="primary" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); setLastRun(null); }}><Layers className="h-3.5 w-3.5" /> {t('工作流', 'Workflow')}</Btn>
+            <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name: tm.name })} />
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-slate-500" title={tm.gateway_name}>{tm.gateway_name}</div>
-        </div>
-      ),
+        );
+      },
     },
-    { id: 'stats', header: t('记录 / 配额', 'Messages / Quota'), accessorFn: (r) => r.board_count ?? 0, cell: ({ row: { original: tm } }) => <div className="whitespace-nowrap text-xs"><div className="font-medium">{t('{count} 条记录', '{count} msgs', { count: tm.board_count ?? 0 })}</div><div className="mt-0.5 text-[11px] text-slate-500">{t('子实例 ≤ {sub} · 委派 ≤ {calls}', 'Sub-agents ≤ {sub} · Calls ≤ {calls}', { sub: tm.max_subagents, calls: tm.max_calls })}</div></div> },
-    { id: 'created_at', header: t('创建时间', 'Created'), accessorFn: (r) => r.created_at, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-slate-500">{formatTime(row.original.created_at, lang)}</span> },
-    {
-      id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
-      cell: ({ row: { original: tm } }) => (
-        <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
-          <Btn variant="primary" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); setLastRun(null); }}><Layers className="h-3.5 w-3.5" /> {t('工作流', 'Workflow')}</Btn>
-          <Btn size="icon" aria-label={t('编辑团队', 'Edit team')} title={t('编辑团队', 'Edit team')} onClick={() => openEditModal(tm)}><Pencil className="h-3.5 w-3.5" /></Btn>
-          <Btn size="icon" aria-label={t('查看 API 调用代码', 'View API integration code')} title={t('查看 API 调用代码', 'View API integration code')} onClick={() => onOpenIntegrateTeam(tm)}><Code2 className="h-3.5 w-3.5" /></Btn>
-          <Btn size="icon" aria-label={t('调试 Leader', 'Debug Leader')} title={t('调试 Leader', 'Debug Leader')} onClick={() => onOpenDebug(tm.leader_task)}><Terminal className="h-3.5 w-3.5" /></Btn>
-          <Btn variant="danger" size="icon" aria-label={t('删除团队', 'Delete team')} title={t('删除团队', 'Delete team')} onClick={() => void handleDeleteTeam(tm)}><Trash2 className="h-3.5 w-3.5" /></Btn>
-        </div>
-      ),
-    },
-  ], [handleDeleteTeam, isAdmin, lang, onOpenDebug, onOpenIntegrateTeam, openEditModal, setActiveSessionID, setSelectedID, t]);
+  ], [handleDeleteTeam, lang, onOpenDebug, onOpenIntegrateTeam, openEditModal, setActiveSessionID, setSelectedID, t]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className={`${CLS.header} flex items-center justify-between gap-4`}>
-        <div className="flex items-center gap-3">
-          {activeTeam ? (
-            <>
-              <Btn size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(''); setLastRun(null); }}><ArrowLeft className="h-3.5 w-3.5" /> {t('列表', 'Teams')}</Btn>
-              <div className="flex min-w-0 items-center gap-2"><span className={`h-2 w-2 shrink-0 rounded-full ${activeTeam.leader_online ? 'bg-emerald-500' : 'bg-slate-300'}`} /><h1 className="max-w-[420px] truncate text-[17px] font-semibold tracking-tight" title={activeTeam.name}>{activeTeam.name}</h1><Badge>{runnerDisplayName(activeTeam.leader_runner, lang)}</Badge></div>
-            </>
-          ) : <h1 className="text-[17px] font-semibold tracking-tight">{t('多 Agent 协作', 'Multi-Agent Collab')}</h1>}
-        </div>
-        <div className="flex items-center gap-2"><Btn onClick={() => { onRefresh(); if (activeTeam) { void loadSessions(activeTeam.id); void loadBoard(activeTeam.id, activeSessionID); } }}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn><Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('创建协作团队', 'Create Team')}</Btn></div>
-      </header>
+      <PageHeader
+        back={activeTeam ? (
+          <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(''); setLastRun(null); }}><ArrowLeft className="h-3.5 w-3.5" /> {t('列表', 'Teams')}</Btn>
+        ) : undefined}
+        icon={activeTeam ? (
+          <span className={`block h-2 w-2 rounded-full ${isLeaderReady(activeTeam) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+        ) : (
+          <Network className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+        )}
+        title={activeTeam ? activeTeam.name : t('Agent 团队', 'Agent Teams')}
+        badge={activeTeam ? <Badge>{runnerDisplayName(activeTeam.leader_runner, lang)}</Badge> : <Badge mono>{teams.length}</Badge>}
+        actions={(
+          <>
+            <Btn onClick={() => { onRefresh(); if (activeTeam) { void loadSessions(activeTeam.id); void loadBoard(activeTeam.id, activeSessionID); } }}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+            <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+          </>
+        )}
+      />
 
       <div className="flex flex-1 flex-col overflow-y-auto px-7 py-5">
         {!activeTeam ? (
-          <div>
+          <div className="w-full">
             <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
-                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作区', 'Search name, ID, or workspace')} className="w-64" />
-                <Tabs value={leaderFilter} onChange={setLeaderFilter} items={[{ id: 'all', label: t('全部', 'All') }, { id: 'smart_agent', label: t('应用协作', 'App Collab') }, { id: 'builtin-react', label: t('默认运行时', 'Default Runtime') }, { id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }]} />
+                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作环境', 'Search name, ID, or environment')} className="w-64" />
+                {(() => {
+                  const present = new Set(teams.map((tm) => tm.leader_runner));
+                  const items = [
+                    { id: 'all', label: t('全部', 'All') },
+                    { id: 'builtin-react', label: t('默认运行时', 'Default Runtime') },
+                    ...([{ id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }].filter((x) => present.has(x.id) || leaderFilter === x.id)),
+                  ];
+                  return items.length > 2 ? <Tabs value={leaderFilter} onChange={setLeaderFilter} items={items} /> : null;
+                })()}
               </div>
-              <span className="text-xs text-slate-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
+              <span className="text-xs text-slate-600 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
             </div>
-            <DataTable data={filteredTeams} columns={teamColumns} globalFilter={search} emptyText={t('暂无协作团队', 'No collab teams yet')} />
+            <DataTable
+              data={filteredTeams}
+              columns={teamColumns}
+              globalFilter={search}
+              tableClassName="table-fixed min-w-[940px]"
+              emptyNode={(
+                <EmptyState
+                  compact
+                  icon={<Network className="h-5 w-5" />}
+                  title={search || leaderFilter !== 'all' ? t('未找到匹配的 Agent 团队', 'No matching Agent teams') : t('暂无 Agent 团队', 'No Agent teams yet')}
+                  desc={t('编排 Leader 与协作子智能体，通过共享消息板与工作流协同完成复杂任务。', 'Orchestrate a Leader and collaborating sub-agents over a shared message board.')}
+                  action={!search && leaderFilter === 'all' ? (
+                    <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+                  ) : undefined}
+                />
+              )}
+            />
           </div>
         ) : (
           <div className="space-y-5">
@@ -655,7 +711,7 @@ export function CollabPage({
                           <div className="px-3 py-6 text-center text-[11.5px] text-slate-400">{t('暂无历史会话记录', 'No historical sessions yet')}</div>
                         ) : (
                           <>
-                            <div className="px-2 py-1 text-[10.5px] font-medium text-slate-400">{t('历史会话（按最近活跃排序）', 'Historical Sessions (Most Recent)')}</div>
+                            <div className="px-2 py-1 text-[10.5px] font-medium text-slate-400">{t('历史会话', 'Historical Sessions')}</div>
                             {teamSessions.map((sess) => {
                               const isSelected = sess.session_id === activeSessionID;
                               const dotCls = sess.status === 'running' ? 'animate-pulse bg-amber-500' : sess.status === 'error' ? 'bg-red-500' : 'bg-emerald-500';
@@ -701,15 +757,14 @@ export function CollabPage({
                   </Btn>
                 )}
 
-                {isSmartTeam(activeTeam) && <><Badge tone="indigo"><Sparkles className="h-3 w-3" /> {t('统筹：{name}', 'Coordinator: {name}', { name: activeTeam.leader_agent_name || activeTeam.leader_agent_id || '' })}</Badge>{(activeTeam.member_agents ?? []).map((m) => <Badge key={m.id}><Bot className="h-3 w-3 text-indigo-500" />{m.name}</Badge>)}</>}
-                {activeTeam.workspace_name && <Badge tone="blue">{t('工作区：{ws} ({path})', 'Workspace: {ws} ({path})', { ws: activeTeam.workspace_name, path: activeTeam.workspace_path || '/workspace' })}</Badge>}
-                <Badge><ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />{isSmartTeam(activeTeam) ? t('单轮协作委派 ≤ {calls}', 'Max delegations/round ≤ {calls}', { calls: activeTeam.max_calls }) : t('配额：子实例 ≤ {sub} · 委派 ≤ {calls}', 'Quota: Sub-agents ≤ {sub} · Calls ≤ {calls}', { sub: activeTeam.max_subagents, calls: activeTeam.max_calls })}</Badge>
+                {activeTeam.workspace_name && <Badge tone="blue">{t('工作环境：{ws} · {path}', 'Environment: {ws} · {path}', { ws: activeTeam.workspace_name, path: activeTeam.workspace_path || '/workspace' })}</Badge>}
+                <Badge><ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />{t('配额：子 Agent ≤ {sub} · 委派 ≤ {calls}', 'Quota: Sub-agents ≤ {sub} · Calls ≤ {calls}', { sub: activeTeam.max_subagents, calls: activeTeam.max_calls })}</Badge>
               </div>
               <div className="flex items-center gap-2">
                 <Btn size="xs" onClick={() => openEditModal(activeTeam)}><Pencil className="h-3.5 w-3.5" /> {t('编辑', 'Edit')}</Btn>
                 <Btn size="xs" onClick={() => onOpenIntegrateTeam(activeTeam)}><Code2 className="h-3.5 w-3.5" /> API</Btn>
-                <Btn size="xs" onClick={() => onOpenDebug(activeTeam.leader_task)}><Terminal className="h-3.5 w-3.5" /> {t('调试', 'Debug')}</Btn>
-                <Btn variant="danger" size="icon" title={t('删除团队及关联沙箱', 'Delete team and linked sandboxes')} onClick={() => void handleDeleteTeam(activeTeam)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                <Btn size="xs" onClick={() => onOpenDebug(activeTeam.leader_task)}><MessageSquare className="h-3.5 w-3.5" /> {t('发送消息', 'Send Message')}</Btn>
+                <Btn variant="danger" size="icon" aria-label={t('删除团队及关联环境', 'Delete team and linked environments')} title={t('删除团队及关联环境', 'Delete team and linked environments')} onClick={() => void handleDeleteTeam(activeTeam)}><Trash2 className="h-3.5 w-3.5" /></Btn>
               </div>
             </div>
 
@@ -718,8 +773,8 @@ export function CollabPage({
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
               <div className="flex min-w-0 flex-col gap-4">
                 <div className={`${CLS.card} p-4`}>
-                  <div className="mb-2 flex items-center justify-between text-xs"><span className="font-semibold">{t('任务目标', 'Goal')}</span><span className="text-[10.5px] text-slate-400">{t('Ctrl / ⌘ + Enter 快速运行', 'Ctrl / ⌘ + Enter to run')}</span></div>
-                  <textarea rows={4} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t('输入要交给协作团队拆分执行的目标...', 'Enter a goal for the team to plan and execute...')} className={CLS.textarea}
+                  <div className="mb-2 flex items-center justify-between text-xs"><span className="font-semibold">{t('任务目标', 'Goal')}</span><span className="text-[11px] text-slate-500 dark:text-zinc-400">{t('Ctrl / ⌘ + Enter 快速运行', 'Ctrl / ⌘ + Enter to run')}</span></div>
+                  <textarea rows={4} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t('输入要交给 Agent 团队拆分执行的目标...', 'Enter a goal for the team to plan and execute...')} className={CLS.textarea}
                     onCompositionStart={() => { imeComposingRef.current = true; }}
                     onCompositionEnd={() => { imeComposingRef.current = false; imeEndedAtRef.current = Date.now(); }}
                     onKeyDown={(e) => {
@@ -728,15 +783,15 @@ export function CollabPage({
                     }}
                   />
                   <div className="mt-3 flex items-center justify-between gap-3">
-                    <span className="text-[11px] text-slate-500">{isSmartTeam(activeTeam) ? t('成员应用：{members}', 'Member apps: {members}', { members: (activeTeam.member_agents ?? []).map((m) => m.name).join(t('、', ', ')) || t('统筹自带协作列表', 'Uses coordinator collab list') }) : t('可用运行时：{runtimes}', 'Allowed runtimes: {runtimes}', { runtimes: activeTeam.allowed_templates?.length ? activeTeam.allowed_templates.map((tpl) => runnerDisplayName(tpl, lang)).join(', ') : t('全部', 'All') })}</span>
-                    <Btn variant="primary" disabled={running || !goal.trim()} onClick={() => void handleRunTeam()}>{running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('运行中 ({sec}s)', 'Running ({sec}s)', { sec: elapsedSec })}</> : <><Play className="h-3.5 w-3.5" /> {t('运行', 'Run')}</>}</Btn>
+                    <span className="text-[11px] text-slate-500">{t('可用运行时：{runtimes}', 'Allowed runtimes: {runtimes}', { runtimes: activeTeam.allowed_templates?.length ? activeTeam.allowed_templates.map((tpl) => runnerDisplayName(tpl, lang)).join(', ') : t('全部', 'All') })}</span>
+                    <Btn variant="primary" disabled={running || !goal.trim()} onClick={() => void handleRunTeam()}>{running ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('运行中 · {sec}s', 'Running · {sec}s', { sec: elapsedSec })}</> : <><Play className="h-3.5 w-3.5" /> {t('运行', 'Run')}</>}</Btn>
                   </div>
                 </div>
                 {lastRun && (
                   <div className={`${CLS.card} space-y-3 p-5`}>
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-zinc-800">
                       <div className="flex items-center gap-2"><span className="text-sm font-semibold">{t('执行结果', 'Execution Result')}</span><Badge tone="emerald">{(lastRun.result.duration_ms / 1000).toFixed(1)}s</Badge></div>
-                      <span className="font-mono text-[11px] text-slate-400">{lastRun.result.task} ({runnerDisplayName(lastRun.result.runner, lang)})</span>
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{lastRun.result.task} · {runnerDisplayName(lastRun.result.runner, lang)}</span>
                     </div>
                     {lastRun.result.steps?.length > 0 && <ExecutionStepsPanel steps={lastRun.result.steps} />}
                     <MarkdownView content={lastRun.result.content} />
@@ -769,7 +824,7 @@ export function CollabPage({
                           {intermediateArts.length > 0 && (
                             <details className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11.5px] dark:border-zinc-800 dark:bg-zinc-950/70">
                               <summary className="cursor-pointer font-medium text-slate-500 select-none hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200">
-                                {t('中间产物（{count}，来自子 Agent）', 'Intermediate Artifacts ({count}, from sub-agents)', { count: intermediateArts.length })}
+                                {t('中间产物 · {count} 份 · 来自子 Agent', 'Intermediate Artifacts · {count} · from sub-agents', { count: intermediateArts.length })}
                               </summary>
                               <div className="mt-2 flex flex-wrap gap-2">
                                 {intermediateArts.map((art) => <div key={art.key} className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900"><span className="truncate font-mono">{art.filename}</span><span className="shrink-0 text-[11px] text-slate-400">{formatBytes(art.size)}</span><button type="button" onClick={() => onPreviewArtifact({ key: art.key, filename: art.filename, downloadPath: art.download_path })} className="shrink-0 text-blue-600 hover:underline dark:text-blue-400">{t('预览', 'Preview')}</button></div>)}
@@ -837,107 +892,105 @@ export function CollabPage({
         )}
       </div>
 
-      <Modal open={createOpen} title={editingTeam ? t('编辑协作团队', 'Edit Collab Team') : t('创建协作团队', 'Create Collab Team')} onClose={() => { setCreateOpen(false); setEditingTeam(null); }} footer={<><Btn onClick={() => { setCreateOpen(false); setEditingTeam(null); }}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={creating} onClick={() => void handleSaveTeam()}>{creating ? (editingTeam ? t('保存中...', 'Saving...') : t('创建中...', 'Creating...')) : (editingTeam ? t('保存', 'Save') : t('创建', 'Create'))}</Btn></>}>
+      <Modal open={createOpen} title={editingTeam ? t('编辑 Agent 团队', 'Edit Agent Team') : t('新建 Agent 团队', 'New Agent Team')} onClose={() => { setCreateOpen(false); setEditingTeam(null); }} footer={<><Btn onClick={() => { setCreateOpen(false); setEditingTeam(null); }}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" disabled={creating} onClick={() => void handleSaveTeam()}>{creating ? (editingTeam ? t('保存中...', 'Saving...') : t('创建中...', 'Creating...')) : (editingTeam ? t('保存', 'Save') : t('创建', 'Create'))}</Btn></>}>
         <div className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t('团队 ID', 'Team ID')}><input value={f.id} disabled={Boolean(editingTeam)} onChange={(e) => patch({ id: e.target.value })} className={`${CLS.input} font-mono ${editingTeam ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-zinc-900 dark:text-zinc-500' : ''}`} /></Field>
+          <div className={`grid grid-cols-1 gap-3 ${models.length > 0 ? 'sm:grid-cols-2' : ''}`}>
             <Field label={t('团队名称', 'Team Name')}><input value={f.name} onChange={(e) => patch({ name: e.target.value })} className={CLS.input} /></Field>
-          </div>
-          <Field label={t('描述（可选）', 'Description (optional)')}><input value={f.desc} onChange={(e) => patch({ desc: e.target.value })} placeholder={t('描述该协作组的职责分工', 'Describe the team responsibilities and roles')} className={CLS.input} /></Field>
-          {(!editingTeam || !isSmartTeam(editingTeam)) && (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label={t('Leader 运行时', 'Leader Runtime')}>
-                  <Select
-                    value={f.leaderRunner}
-                    disabled={Boolean(editingTeam)}
-                    onChange={(leaderRunner) => patch({ leaderRunner })}
-                    options={[
-                      { value: 'builtin-react', label: t('默认运行时', 'Default Runtime') },
-                      { value: 'omp', label: 'OMP' },
-                      { value: 'pi', label: 'Pi' },
-                      ...templates.filter((tpl) => !tpl.builtin && tpl.id !== 'cli-json' && tpl.id !== 'acp').map((tpl) => {
-                        const lt = localizeTemplate(tpl, lang);
-                        return { value: tpl.id, label: `${lt.name.split(' (')[0]} (${tpl.base_runner || tpl.id})`, searchText: `${lt.name} ${tpl.id}` };
-                      }),
-                    ]}
-                  />
-                </Field>
-                <Field label={t('出网网关', 'Egress Gateway')}><GatewaySelect value={f.gatewayName} onChange={(gatewayName) => patch({ gatewayName })} gateways={gateways} fallback={defaultGateway} /></Field>
-              </div>
-              {models.length > 0 && (
-                <Field label={t('模型配置', 'Model Config')}>
-                  <Select
-                    value={f.modelConfigID}
-                    onChange={(modelConfigID) => {
-                      const mc = models.find((m) => m.id === modelConfigID);
-                      patch({ modelConfigID, ...(mc?.gateway_name ? { gatewayName: mc.gateway_name } : {}) });
-                    }}
-                    options={models.map((m) => ({
-                      value: m.id,
-                      label: `${m.name} [${m.api_protocol}] · ${m.model_id}${m.is_default ? t(' (默认)', ' (Default)') : ''}`,
-                      searchText: `${m.name} ${m.model_id} ${m.api_protocol}`,
-                    }))}
-                  />
-                </Field>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <Field label={t('工作区', 'Workspace')}>
-                  <Select
-                    value={f.wsName}
-                    onChange={(wsName) => patch({ wsName })}
-                    options={[
-                      { value: '', label: t('默认工作区', 'Default Workspace') },
-                      ...workspaces.map((w) => ({
-                        value: w.metadata.name,
-                        label: `${w.metadata.name} (${(w.status?.phase || 'Ready').replace('WORKSPACE_PHASE_', '')})`,
-                        searchText: w.metadata.name,
-                      })),
-                    ]}
-                  />
-                </Field>
-                <Field label={t('挂载路径', 'Mount Path')}><input value={f.wsPath} onChange={(e) => patch({ wsPath: e.target.value })} placeholder="/workspace" className={`${CLS.input} font-mono`} /></Field>
-              </div>
-              <Field label={t('允许调用的运行时（留空为全部）', 'Allowed Runtimes (empty for all)')}>
-                <div className="flex flex-wrap gap-2">{templates.filter((tpl) => tpl.id !== 'cli-json' && tpl.id !== 'acp').map((tpl) => {
-                  const lt = localizeTemplate(tpl, lang);
-                  return <ToggleChip key={tpl.id} active={f.allowedTpls.includes(tpl.id)} label={`${f.allowedTpls.includes(tpl.id) ? '✓ ' : '+ '}${lt.name.split(' (')[0]}`} onClick={() => patch((p) => ({ allowedTpls: toggleItem(p.allowedTpls, tpl.id) }))} />;
-                })}</div>
+            {models.length > 0 && (
+              <Field label={t('模型配置', 'Model Config')}>
+                <Select
+                  value={f.modelConfigID}
+                  onChange={(modelConfigID) => {
+                    const mc = models.find((m) => m.id === modelConfigID);
+                    patch({ modelConfigID, ...(mc?.gateway_name ? { gatewayName: mc.gateway_name } : {}) });
+                  }}
+                  options={models.map((m) => ({
+                    value: m.id,
+                    label: `${m.name} · ${m.model_id}${m.is_default ? t(' · 默认', ' · Default') : ''}`,
+                    searchText: `${m.name} ${m.model_id} ${m.api_protocol}`,
+                  }))}
+                />
               </Field>
-            </>
-          )}
-          <div className={`${CLS.subcard} grid grid-cols-2 gap-3 p-3`}>
-            <Field label={t('最大子实例数', 'Max Sub-Agents')}>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={f.maxSub}
-                placeholder="4"
-                onChange={(e) => patch({ maxSub: e.target.value })}
-                onBlur={() => {
-                  const n = Number.parseInt(f.maxSub.trim(), 10);
-                  if (Number.isFinite(n)) patch({ maxSub: String(Math.min(20, Math.max(1, n))) });
-                }}
-                className={`${CLS.input} font-mono`}
-              />
-            </Field>
-            <Field label={t('单轮最大委派数', 'Max Delegations / Round')}>
-              <input
-                type="number"
-                min={1}
-                max={50}
-                value={f.maxCalls}
-                placeholder="16"
-                onChange={(e) => patch({ maxCalls: e.target.value })}
-                onBlur={() => {
-                  const n = Number.parseInt(f.maxCalls.trim(), 10);
-                  if (Number.isFinite(n)) patch({ maxCalls: String(Math.min(50, Math.max(1, n))) });
-                }}
-                className={`${CLS.input} font-mono`}
-              />
-            </Field>
+            )}
           </div>
+          <Field label={t('描述', 'Description')}><input value={f.desc} onChange={(e) => patch({ desc: e.target.value })} placeholder={t('描述该团队的职责分工', 'Describe the team responsibilities and roles')} className={CLS.input} /></Field>
+          <AdvancedSection open={teamAdv} onToggle={() => setTeamAdv((v) => !v)} label={t('高级设置', 'Advanced')}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={t('团队 ID', 'Team ID')}><input value={f.id} disabled={Boolean(editingTeam)} onChange={(e) => patch({ id: e.target.value })} className={`${CLS.input} font-mono ${editingTeam ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-zinc-900 dark:text-zinc-500' : ''}`} /></Field>
+              <Field label={t('出网网关', 'Egress Gateway')}><GatewaySelect value={f.gatewayName} onChange={(gatewayName) => patch({ gatewayName })} gateways={gateways} fallback={defaultGateway} /></Field>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label={t('Leader 运行时', 'Leader Runtime')}>
+                <Select
+                  value={f.leaderRunner}
+                  disabled={Boolean(editingTeam)}
+                  onChange={(leaderRunner) => patch({ leaderRunner })}
+                  options={[
+                    { value: 'builtin-react', label: t('默认运行时', 'Default Runtime') },
+                    { value: 'omp', label: 'OMP' },
+                    { value: 'pi', label: 'Pi' },
+                    ...templates.filter((tpl) => !tpl.builtin && tpl.id !== 'cli-json' && tpl.id !== 'acp').map((tpl) => {
+                      const lt = localizeTemplate(tpl, lang);
+                      return { value: tpl.id, label: `${lt.name.split(' (')[0]} · ${tpl.base_runner || tpl.id}`, searchText: `${lt.name} ${tpl.id}` };
+                    }),
+                  ]}
+                />
+              </Field>
+              <Field label={t('工作环境', 'Environment')}>
+                <Select
+                  value={f.wsName}
+                  onChange={(wsName) => patch({ wsName })}
+                  options={[
+                    { value: '', label: t('默认工作环境', 'Default Environment') },
+                    ...workspaces.map((w) => ({
+                      value: w.metadata.name,
+                      label: `${w.metadata.name} · ${(w.status?.phase || 'Ready').replace('WORKSPACE_PHASE_', '')}`,
+                      searchText: w.metadata.name,
+                    })),
+                  ]}
+                />
+              </Field>
+              <Field label={t('挂载路径', 'Mount Path')}><input value={f.wsPath} onChange={(e) => patch({ wsPath: e.target.value })} placeholder="/workspace" className={`${CLS.input} font-mono`} /></Field>
+            </div>
+            <Field label={t('允许调用的运行时', 'Allowed Runtimes')}>
+              <div className="flex flex-wrap gap-2">{templates.filter((tpl) => tpl.id !== 'cli-json' && tpl.id !== 'acp').map((tpl) => {
+                const lt = localizeTemplate(tpl, lang);
+                return <ToggleChip key={tpl.id} active={f.allowedTpls.includes(tpl.id)} label={`${f.allowedTpls.includes(tpl.id) ? '✓ ' : '+ '}${lt.name.split(' (')[0]}`} onClick={() => patch((p) => ({ allowedTpls: toggleItem(p.allowedTpls, tpl.id) }))} />;
+              })}</div>
+            </Field>
+            <div className={`${CLS.subcard} grid grid-cols-2 gap-3 p-3`}>
+              <Field label={t('最大子 Agent 数', 'Max Sub-Agents')}>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={f.maxSub}
+                  placeholder="4"
+                  onChange={(e) => patch({ maxSub: e.target.value })}
+                  onBlur={() => {
+                    const n = Number.parseInt(f.maxSub.trim(), 10);
+                    if (Number.isFinite(n)) patch({ maxSub: String(Math.min(20, Math.max(1, n))) });
+                  }}
+                  className={`${CLS.input} font-mono`}
+                />
+              </Field>
+              <Field label={t('单轮最大委派数', 'Max Delegations / Round')}>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={f.maxCalls}
+                  placeholder="16"
+                  onChange={(e) => patch({ maxCalls: e.target.value })}
+                  onBlur={() => {
+                    const n = Number.parseInt(f.maxCalls.trim(), 10);
+                    if (Number.isFinite(n)) patch({ maxCalls: String(Math.min(50, Math.max(1, n))) });
+                  }}
+                  className={`${CLS.input} font-mono`}
+                />
+              </Field>
+            </div>
+          </AdvancedSection>
         </div>
       </Modal>
     </div>

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/testutil"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -484,7 +485,9 @@ func TestCreateTaskCustomWorkspaceOverridesImageWhenRunnerDiffers(t *testing.T) 
 			"spec":     map[string]any{"profile": map[string]any{"image": ompImg, "resources": map[string]any{"limits": map[string]any{"cpu": "2", "memory": "2Gi"}}}},
 		},
 	}
-	svc := NewHubService(config.Config{DefaultAtespace: "default", DefaultImage: goImg, OMPImage: ompImg, PiImage: piImg, DefaultTaskCPU: "500m", DefaultTaskMemory: "1Gi"}, fakeAX, nil, nil, NewSessionHub(), nil, "")
+	svc := NewHubService(config.Config{DefaultAtespace: "default", DefaultImage: goImg, OMPImage: ompImg, PiImage: piImg, DefaultTaskCPU: "500m", DefaultTaskMemory: "1Gi"}, fakeAX, nil, nil, NewSessionHub(), nil, "").
+		WithMetadataStore(testutil.NewMemMeta()).
+		WithHarnessEngine(harness.NewEngine(16, nil))
 
 	// 1. pi runner on omp workspace (same CPU/mem) -> MUST override profile image to PiImage.
 	if _, err := svc.CreateTask(ctx, domain.CreateTaskRequest{Name: "agent-pi", Runner: "pi", GatewayName: "gw", WorkspaceName: "demo-repo", CPULimit: "2", MemoryLimit: "2Gi", AutoResume: &bFalse}); err != nil {
@@ -502,11 +505,22 @@ func TestCreateTaskCustomWorkspaceOverridesImageWhenRunnerDiffers(t *testing.T) 
 		t.Fatalf("expected omp runner matching omp workspace to omit spec.profile, got %+v", mapObj(fakeAX.lastTask, "spec")["profile"])
 	}
 
-	// 3. builtin-react runner on omp workspace (same CPU/mem) -> compatible with workspace image, omits spec.profile.
-	if _, err := svc.CreateTask(ctx, domain.CreateTaskRequest{Name: "agent-go", Runner: "builtin-react", GatewayName: "gw", WorkspaceName: "demo-repo", CPULimit: "2", MemoryLimit: "2Gi", AutoResume: &bFalse}); err != nil {
+	// 3. cli-json runner on omp workspace (same CPU/mem) -> compatible with workspace image, omits spec.profile.
+	if _, err := svc.CreateTask(ctx, domain.CreateTaskRequest{Name: "agent-cli", Runner: "cli-json", CLICommand: "echo ok", GatewayName: "gw", WorkspaceName: "demo-repo", CPULimit: "2", MemoryLimit: "2Gi", AutoResume: &bFalse}); err != nil {
 		t.Fatal(err)
 	}
 	if _, hasProfile := mapObj(fakeAX.lastTask, "spec")["profile"]; hasProfile {
-		t.Fatalf("expected builtin-react runner to reuse omp workspace snapshot without override, got %+v", mapObj(fakeAX.lastTask, "spec")["profile"])
+		t.Fatalf("expected cli-json runner to reuse omp workspace snapshot without override, got %+v", mapObj(fakeAX.lastTask, "spec")["profile"])
+	}
+
+	// 4. builtin-react runner always creates a stateless HarnessAgent bound to demo-repo with zero AX pod.
+	fakeAX.lastTask = nil
+	fakeAX.deletedTasks = append(fakeAX.deletedTasks, "agent-go")
+	hTask, err := svc.CreateTask(ctx, domain.CreateTaskRequest{Name: "agent-go", Runner: "builtin-react", GatewayName: "gw", WorkspaceName: "demo-repo", CPULimit: "2", MemoryLimit: "2Gi", AutoResume: &bFalse})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hTask["execution_mode"] != "harness" || mapStr(hTask, "spec", "workspace", "name") != "demo-repo" || fakeAX.lastTask != nil {
+		t.Fatalf("expected builtin-react to create harness agent without immediate AX task, got task=%+v ax=%+v", hTask, fakeAX.lastTask)
 	}
 }

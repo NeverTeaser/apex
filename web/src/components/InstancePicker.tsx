@@ -78,7 +78,7 @@ export function InstancePicker({
     });
   }, [tasks, search, lang]);
 
-  const labelText = customLabel || value || (allowAll ? (allLabel || t('全部实例', 'All Instances')) : (placeholder || t('选择实例...', 'Select instance...')));
+  const labelText = customLabel || value || (allowAll ? (allLabel || t('全部 Agent', 'All Agents')) : (placeholder || t('选择 Agent', 'Select Agent')));
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -121,7 +121,7 @@ export function InstancePicker({
                     setSearch('');
                   }
                 }}
-                placeholder={t('搜索实例名称 / 运行时 / 状态...', 'Search name / runner / status...')}
+                placeholder={t('搜索 Agent 名称、运行时或状态', 'Search Agent name, runtime, or status')}
                 className={`${CLS.input} py-1 pr-7 pl-8 text-[11.5px]`}
               />
               {search && (
@@ -140,12 +140,12 @@ export function InstancePicker({
                 onClick={() => { onChange(''); setOpen(false); setSearch(''); }}
                 className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${!value && !customLabel ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300' : 'text-slate-700 hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800'}`}
               >
-                <span>{allLabel || t('全部实例', 'All Instances')}</span>
+                <span>{allLabel || t('全部 Agent', 'All Agents')}</span>
                 {!value && !customLabel && <Check className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
               </button>
             )}
             {!filtered.length ? (
-              <div className="py-6 text-center text-xs text-slate-400">{t('未找到匹配的实例', 'No matching instances')}</div>
+              <div className="py-6 text-center text-xs text-slate-400">{t('未找到匹配的 Agent', 'No matching agents')}</div>
             ) : filtered.map((task) => {
               const name = task.metadata.name, st = getTaskStatusInfo(task, lang), isCur = name === value && !customLabel;
               return (

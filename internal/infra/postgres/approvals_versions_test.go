@@ -8,7 +8,7 @@ import (
 	"github.com/NeverTeaser/apex/internal/domain"
 )
 
-func TestToolApprovalsAndSmartAgentVersionsIntegration(t *testing.T) {
+func TestToolApprovalsIntegration(t *testing.T) {
 	ctx, h, s := context.Background(), pgT{t}, isolatedStore(t)()
 
 	// Tool approvals CRUD + CAS decision.
@@ -30,27 +30,4 @@ func TestToolApprovalsAndSmartAgentVersionsIntegration(t *testing.T) {
 	got, err := s.GetToolApproval(ctx, "apr-pg-1")
 	h.noErr(err)
 	h.chk(got != nil && got.Status == "approved" && got.DecisionBy == "alice" && got.DecidedAt != nil, "got: %+v", got)
-
-	// Smart Agent version snapshots.
-	h.noErr(
-		s.SaveSmartAgentVersion(ctx, domain.SmartAgentVersion{AgentID: "agt-1", Version: 1, Snapshot: domain.SmartAgent{ID: "agt-1", Name: "V1", SystemPrompt: "p1"}, EditedBy: "alice", ChangeNote: "init"}),
-		s.SaveSmartAgentVersion(ctx, domain.SmartAgentVersion{AgentID: "agt-1", Version: 2, Snapshot: domain.SmartAgent{ID: "agt-1", Name: "V2", SystemPrompt: "p2"}, EditedBy: "bob", ChangeNote: "update"}),
-	)
-	vers, err := s.ListSmartAgentVersions(ctx, "agt-1", 10)
-	h.noErr(err)
-	h.chk(len(vers) == 2 && vers[0].Version == 2 && vers[1].Version == 1 && vers[1].Snapshot.SystemPrompt == "p1", "vers: %+v", vers)
-
-	v1, err := s.GetSmartAgentVersion(ctx, "agt-1", 1)
-	h.noErr(err)
-	h.chk(v1 != nil && v1.Snapshot.Name == "V1", "v1: %+v", v1)
-
-	// Approval policies sidecar.
-	h.noErr(s.UpsertAgentApprovalTools(ctx, "agt-1", []string{"run_shell", "write_file"}))
-	tools, err := s.GetAgentApprovalTools(ctx, "agt-1")
-	h.noErr(err)
-	h.chk(len(tools) == 2 && tools[0] == "run_shell", "tools: %v", tools)
-	h.noErr(s.UpsertAgentApprovalTools(ctx, "agt-1", nil))
-	tools, err = s.GetAgentApprovalTools(ctx, "agt-1")
-	h.noErr(err)
-	h.chk(len(tools) == 0, "expected cleared tools, got %v", tools)
 }

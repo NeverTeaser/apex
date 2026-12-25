@@ -19,7 +19,7 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
-		Method: "system.spec", Group: "system", Scope: "invoke",
+		Method: "system.spec", Group: "system", Scope: "public",
 		SummaryZH: "获取 Agent 接入规范文档", SummaryEN: "Get Agent integration spec markdown",
 		Example: map[string]any{},
 	}, func(_ context.Context, _ string, _ struct{}) (map[string]any, error) {
@@ -43,18 +43,6 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
-		Method: "system.newApiStatus", Group: "system", Scope: "manage",
-		SummaryZH: "获取 new-api 集成状态", SummaryEN: "Get new-api integration status",
-		Example: map[string]any{},
-	}, func(_ context.Context, _ string, _ struct{}) (map[string]any, error) {
-		cfg := svc.Config()
-		return map[string]any{
-			"status": "reserved", "base_url": cfg.NewAPIBaseURL, "default_secret": cfg.DefaultSecret,
-			"planned_hooks": []string{"按业务部门/用户自动从 new-api 签发专属 Token 并写入 K8s Secret", "自动拉取 new-api 可用模型列表与配额状态", "按实例维度关联 Token 消耗统计与成本看板"},
-		}, nil
-	})
-
-	rpcRegister(reg, s, rpcMetaInput{
 		Method: "template.list", Group: "template", Scope: "manage",
 		SummaryZH: "列出运行时模板", SummaryEN: "List agent runtime templates",
 		Example: map[string]any{},
@@ -65,9 +53,9 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "template.register", Group: "template", Scope: "manage",
 		SummaryZH: "注册或更新自定义模板", SummaryEN: "Register or update a custom template",
-		Example: map[string]any{"id": "my-tpl", "name": "My Template", "base_runner": "builtin"},
+		Example: map[string]any{"id": "opencode-acp", "name": "OpenCode ACP", "base_runner": "acp", "command": "opencode acp", "image": "ghcr.io/example/opencode:v1"},
 	}, func(ctx context.Context, _ string, req rpcTemplateRegisterReq) (domain.AgentTemplate, error) {
-		return svc.RegisterTemplate(ctx, req.AgentTemplate)
+		return svc.RegisterTemplate(ctx, req.toAgentTemplate())
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
@@ -116,6 +104,20 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 			return rpcDeletedResp{}, err
 		}
 		return rpcDeletedResp{Deleted: true}, nil
+	})
+
+	rpcRegister(reg, s, rpcMetaInput{
+		Method: "model.test", Group: "model", Scope: "manage",
+		SummaryZH: "测试模型配置连通性", SummaryEN: "Test model configuration connectivity",
+		DescZH:  "向已保存或待保存的模型配置发送一次轻量探针请求，校验接口连通性、凭据与响应延迟。",
+		DescEN:  "Sends a lightweight probe request to a saved or draft model configuration to verify connectivity, credentials, and latency.",
+		Example: map[string]any{"id": "gpt-4o"},
+	}, func(ctx context.Context, ns string, req rpcModelTestReq) (domain.TestModelConfigResult, error) {
+		in := req.TestModelConfigRequest
+		if strings.TrimSpace(in.Atespace) == "" {
+			in.Atespace = ns
+		}
+		return svc.TestModelConfig(ctx, in)
 	})
 
 	rpcRegister(reg, s, rpcMetaInput{
@@ -235,7 +237,7 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "mcp.upsert", Group: "mcp", Scope: "manage",
 		SummaryZH: "创建或更新 MCP 服务", SummaryEN: "Create or update an MCP server",
-		Example: map[string]any{"name": "docs-mcp", "url": "https://mcp.example.com/sse"},
+		Example: map[string]any{"name": "docs-mcp", "transport": "http", "endpoint": "https://mcp.example.com/mcp"},
 	}, func(ctx context.Context, ns string, req rpcMCPUpsertReq) (domain.MCPServer, error) {
 		return svc.UpsertMCPServer(domain.WithActiveTenant(ctx, ns), req.UpsertMCPServerRequest)
 	})
@@ -284,7 +286,7 @@ func (s *Server) registerPlatformRPCs(reg *rpcRegistry) {
 	rpcRegister(reg, s, rpcMetaInput{
 		Method: "envProfile.upsert", Group: "envProfile", Scope: "manage",
 		SummaryZH: "创建或更新环境变量配置组", SummaryEN: "Create or update an environment profile",
-		Example: map[string]any{"name": "prod-vars", "vars": []map[string]any{{"key": "LOG_LEVEL", "value": "info"}}},
+		Example: map[string]any{"name": "prod-vars", "entries": []map[string]any{{"key": "LOG_LEVEL", "value": "info"}}},
 	}, func(ctx context.Context, ns string, req rpcEnvProfileUpsertReq) (domain.EnvProfile, error) {
 		return svc.UpsertEnvProfile(domain.WithActiveTenant(ctx, ns), req.UpsertEnvProfileRequest)
 	})

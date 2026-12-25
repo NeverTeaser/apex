@@ -200,21 +200,58 @@ func (s *Store) FinishDreamJob(ctx context.Context, j domain.MemoryDreamJob) err
 
 func (s *Store) GetSessionConfig(ctx context.Context, atespace, taskName, sessionID string) (*domain.SessionConfig, error) {
 	var cfg domain.SessionConfig
-	var memRaw, envProfRaw, extraEnvRaw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT title, memory_ids_json, env_profile_ids_json, extra_env_json, max_steps
+	var memRaw, envProfRaw, extraEnvRaw, skillsRaw, mcpsRaw, collabAllowedRaw []byte
+	var collabEnabled sql.NullBool
+	var compactedBefore, snapUpdated sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT title, workspace_name, sandbox_isolation, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, system_prompt_mode, collab_enabled, collab_allowed_agents_json, model_config_id, reasoning_effort, max_steps, snapshot_key, snapshot_size, snapshot_sha256, snapshot_dirty, snapshot_updated_at, compaction_summary, compacted_before, compaction_count
 		FROM task_sessions WHERE atespace=$1 AND task_name=$2 AND session_id=$3`,
 		atespace, taskName, defaultStr(sessionID, "default")).
-		Scan(&cfg.Title, &memRaw, &envProfRaw, &extraEnvRaw, &cfg.MaxSteps)
+		Scan(&cfg.Title, &cfg.WorkspaceName, &cfg.SandboxIsolation, &memRaw, &envProfRaw, &extraEnvRaw, &skillsRaw, &mcpsRaw, &cfg.SystemPrompt, &cfg.SystemPromptMode, &collabEnabled, &collabAllowedRaw, &cfg.ModelConfigID, &cfg.ReasoningEffort, &cfg.MaxSteps, &cfg.SnapshotKey, &cfg.SnapshotSize, &cfg.SnapshotSHA256, &cfg.SnapshotDirty, &snapUpdated, &cfg.CompactionSummary, &compactedBefore, &cfg.CompactionCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if collabEnabled.Valid {
+		b := collabEnabled.Bool
+		cfg.CollabEnabled = &b
+	}
+	if snapUpdated.Valid {
+		t := snapUpdated.Time.UTC()
+		cfg.SnapshotUpdatedAt = &t
+	}
+	if compactedBefore.Valid {
+		t := compactedBefore.Time.UTC()
+		cfg.CompactedBefore = &t
+	}
 	unmarshalSlice(memRaw, &cfg.MemoryIDs)
 	unmarshalSlice(envProfRaw, &cfg.EnvProfileIDs)
 	unmarshalJSON(extraEnvRaw, &cfg.ExtraEnv)
+	unmarshalSlice(skillsRaw, &cfg.SkillIDs)
+	unmarshalSlice(mcpsRaw, &cfg.MCPBindings)
+	unmarshalSlice(collabAllowedRaw, &cfg.CollabAllowedAgents)
 	return &cfg, nil
+}
+
+func (s *Store) SaveSessionCompaction(ctx context.Context, atespace, taskName, sessionID, summary string, compactedBefore time.Time) error {
+	sid := defaultStr(sessionID, "default")
+	ts := compactedBefore.UTC()
+	return s.exec(ctx, `INSERT INTO task_sessions (atespace, task_name, session_id, end_user_id, compaction_summary, compacted_before, compaction_count, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,1,NOW(),NOW())
+		ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
+			compaction_summary = EXCLUDED.compaction_summary,
+			compacted_before   = EXCLUDED.compacted_before,
+			compaction_count   = task_sessions.compaction_count + 1,
+			updated_at         = NOW()`,
+		atespace, taskName, sid, domain.EndUserIDFrom(ctx), summary, ts)
+}
+
+func (s *Store) ClearSessionCompaction(ctx context.Context, atespace, taskName, sessionID string) error {
+	return s.exec(ctx, `UPDATE task_sessions
+		SET compaction_summary='', compacted_before=NULL, compaction_count=0, updated_at=NOW()
+		WHERE atespace=$1 AND task_name=$2 AND session_id=$3`,
+		atespace, taskName, defaultStr(sessionID, "default"))
 }
 
 func (s *Store) UpsertSessionConfig(ctx context.Context, atespace, taskName, sessionID string, cfg domain.SessionConfig) error {
@@ -225,22 +262,41 @@ func (s *Store) UpsertSessionConfig(ctx context.Context, atespace, taskName, ses
 			extraEnv = b
 		}
 	}
+	var collabEnabled sql.NullBool
+	if cfg.CollabEnabled != nil {
+		collabEnabled = sql.NullBool{Bool: *cfg.CollabEnabled, Valid: true}
+	}
+	isolation := defaultStr(cfg.SandboxIsolation, "shared")
 	return s.exec(ctx, `WITH saved AS (
-			INSERT INTO task_sessions (atespace, task_name, session_id, title, end_user_id, memory_ids_json, env_profile_ids_json, extra_env_json, max_steps, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
+			INSERT INTO task_sessions (atespace, task_name, session_id, title, end_user_id, workspace_name, sandbox_isolation, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, system_prompt_mode, collab_enabled, collab_allowed_agents_json, model_config_id, reasoning_effort, max_steps, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW(),NOW())
 			ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
 				title=CASE WHEN EXCLUDED.title<>'' THEN EXCLUDED.title ELSE task_sessions.title END,
 				end_user_id=CASE WHEN EXCLUDED.end_user_id<>'' THEN EXCLUDED.end_user_id ELSE task_sessions.end_user_id END,
+				workspace_name=EXCLUDED.workspace_name,
+				sandbox_isolation=EXCLUDED.sandbox_isolation,
 				memory_ids_json=EXCLUDED.memory_ids_json,
 				env_profile_ids_json=EXCLUDED.env_profile_ids_json,
 				extra_env_json=EXCLUDED.extra_env_json,
+				skill_ids_json=EXCLUDED.skill_ids_json,
+				mcp_bindings_json=EXCLUDED.mcp_bindings_json,
+				system_prompt=EXCLUDED.system_prompt,
+				system_prompt_mode=EXCLUDED.system_prompt_mode,
+				collab_enabled=EXCLUDED.collab_enabled,
+				collab_allowed_agents_json=EXCLUDED.collab_allowed_agents_json,
+				model_config_id=EXCLUDED.model_config_id,
+				reasoning_effort=EXCLUDED.reasoning_effort,
 				max_steps=EXCLUDED.max_steps,
 				updated_at=NOW()
 			RETURNING atespace, task_name, session_id, end_user_id, created_at
 		)
 		INSERT INTO lifecycle_events (atespace, task_name, session_id, kind, source, caller_name, end_user_id, started_at, finished_at)
-		SELECT atespace, task_name, session_id, 'session_create', 'explicit', $10, end_user_id, created_at, created_at FROM saved
+		SELECT atespace, task_name, session_id, 'session_create', 'explicit', $20, end_user_id, created_at, created_at FROM saved
 		ON CONFLICT DO NOTHING`,
 		atespace, taskName, defaultStr(sessionID, "default"), cfg.Title, domain.EndUserIDFrom(ctx),
-		mustJSONSlice(cfg.MemoryIDs), mustJSONSlice(cfg.EnvProfileIDs), extraEnv, cfg.MaxSteps, caller)
+		cfg.WorkspaceName, isolation,
+		mustJSONSlice(cfg.MemoryIDs), mustJSONSlice(cfg.EnvProfileIDs), extraEnv,
+		mustJSONSlice(cfg.SkillIDs), mustJSONSlice(cfg.MCPBindings), cfg.SystemPrompt, cfg.SystemPromptMode,
+		collabEnabled, mustJSONSlice(cfg.CollabAllowedAgents), cfg.ModelConfigID,
+		cfg.ReasoningEffort, cfg.MaxSteps, caller)
 }

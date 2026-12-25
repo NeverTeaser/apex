@@ -52,7 +52,7 @@ func (s *HubService) ListWorkspaces(ctx context.Context, atespace string) (map[s
 			} else {
 				mapSetIf(item, "upload_bundles", len(rec.UploadBundles) > 0, rec.UploadBundles)
 			}
-			item["description"], item["base_runner"], item["agents_md"], item["user_git_repos"], item["user_setup_commands"], item["user_files"], item["owner_id"], item["owner_username"] = rec.Description, rec.BaseRunner, rec.AgentsMD, rec.GitRepos, rec.SetupCommands, rec.Files, rec.OwnerID, rec.OwnerUsername
+			item["description"], item["base_runner"], item["agents_md"], item["user_git_repos"], item["user_setup_commands"], item["startup_script"], item["env_profile_ids"], item["mounts"], item["user_files"], item["owner_id"], item["owner_username"] = rec.Description, rec.BaseRunner, rec.AgentsMD, rec.GitRepos, rec.SetupCommands, rec.StartupScript, rec.EnvProfileIDs, rec.Mounts, rec.Files, rec.OwnerID, rec.OwnerUsername
 			visible = append(visible, item)
 		}
 		return map[string]any{"workspaces": visible}, nil
@@ -98,9 +98,10 @@ func (s *HubService) CreateWorkspace(ctx context.Context, req domain.CreateWorks
 					return nil, errInvalid("无法从仓库地址 %q 解析域名", repo)
 				}
 				gitSecretName = gateway.GitHostSecretName(atespace, gwName, gitHost)
-				if err := s.putSecret(ctx, gitSecretName, "git-auth", base64.StdEncoding.EncodeToString([]byte(defaultStr(g.Username, pick(gitHost == "github.com", "x-access-token", "oauth2"))+":"+tok))); err != nil {
+				if err := s.putScopedSecret(ctx, atespace, gitSecretName, "git-auth", base64.StdEncoding.EncodeToString([]byte(defaultStr(g.Username, pick(gitHost == "github.com", "x-access-token", "oauth2"))+":"+tok))); err != nil {
 					return nil, err
 				} else if !isPlainHTTP {
+					s.ensureTenantCredentialPolicy(ctx, atespace)
 					if err := s.upsertGatewayAuthRule(ctx, atespace, gwName, gitHost, "Authorization", "Basic ", gitSecretName, "git-auth", false); err != nil {
 						return nil, err
 					}
@@ -156,8 +157,12 @@ func (s *HubService) CreateWorkspace(ctx context.Context, req domain.CreateWorks
 			}
 			return nil, wrapWorkspaceAXErr(err)
 		}
+		cleanMounts, merr := normalizeWorkspaceMounts(req.Mounts)
+		if merr != nil {
+			return nil, merr
+		}
 		if s.meta != nil {
-			_ = s.meta.UpsertUserWorkspace(ctx, domain.UserWorkspaceRecord{Atespace: atespace, Name: name, Description: strings.TrimSpace(req.Description), GatewayName: gwName, BaseRunner: baseRunner, Image: image, CPULimit: cpuLimit, MemoryLimit: memLimit, AgentsMD: req.AgentsMD, GitRepos: cleanGit, UploadBundles: cleanBundles, SetupCommands: req.SetupCommands, Files: cleanFiles, OwnerID: ownerID, OwnerUsername: ownerUsername, CreatedAt: time.Now().UTC()})
+			_ = s.meta.UpsertUserWorkspace(ctx, domain.UserWorkspaceRecord{Atespace: atespace, Name: name, Description: strings.TrimSpace(req.Description), GatewayName: gwName, BaseRunner: baseRunner, Image: image, CPULimit: cpuLimit, MemoryLimit: memLimit, AgentsMD: req.AgentsMD, GitRepos: cleanGit, UploadBundles: cleanBundles, SetupCommands: req.SetupCommands, StartupScript: strings.TrimSpace(req.StartupScript), EnvProfileIDs: dedupeTrimStrings(req.EnvProfileIDs), Mounts: cleanMounts, Files: cleanFiles, OwnerID: ownerID, OwnerUsername: ownerUsername, CreatedAt: time.Now().UTC()})
 		}
 		return resp, nil
 	})
@@ -209,22 +214,37 @@ func normalizeGitRepoURL(raw string) string {
 	return u.String()
 }
 
-func (s *HubService) ensureWorkspaceForRunner(ctx context.Context, atespace, wsName, gatewayName, image, runner, cpuLimit, memLimit string, extraFiles []domain.TemplateFile) error {
+func (s *HubService) ensureSystemWorkspaceForRunner(ctx context.Context, atespace, wsName, gatewayName, image, runner, cpuLimit, memLimit string, extraFiles []domain.TemplateFile) (string, error) {
 	if existing, err := s.ax.GetWorkspace(ctx, atespace, wsName); err == nil {
-		if phase := mapStr(existing, "status", "phase"); !strings.EqualFold(phase, "Failed") && !strings.EqualFold(phase, "Error") {
-			return nil
+		phase := mapStr(existing, "status", "phase")
+		if !strings.EqualFold(phase, "Failed") && !strings.EqualFold(phase, "Error") {
+			existingImg := strings.TrimSpace(mapStr(existing, "spec", "profile", "image"))
+			wantImg := strings.TrimSpace(image)
+			if existingImg == "" || wantImg == "" || existingImg == wantImg {
+				return wsName, nil
+			}
+			versioned := workspace.VersionedSystemName(wsName, wantImg)
+			if err := s.ensureWorkspaceForRunner(ctx, atespace, versioned, gatewayName, wantImg, runner, cpuLimit, memLimit, extraFiles); err != nil {
+				return "", err
+			}
+			return versioned, nil
 		}
 		_ = s.ax.DeleteWorkspace(ctx, atespace, wsName)
 	}
 	if _, err := s.createWorkspaceInternal(ctx, workspaceCreateOpts{Atespace: atespace, Name: wsName, GatewayName: gatewayName, Image: image, Runner: runner, CPULimit: cpuLimit, MemoryLimit: memLimit, ExtraFiles: extraFiles}); err != nil && !isAlreadyExists(err) {
-		return err
+		return "", err
 	}
-	return nil
+	return wsName, nil
+}
+
+func (s *HubService) ensureWorkspaceForRunner(ctx context.Context, atespace, wsName, gatewayName, image, runner, cpuLimit, memLimit string, extraFiles []domain.TemplateFile) error {
+	_, err := s.ensureSystemWorkspaceForRunner(ctx, atespace, wsName, gatewayName, image, runner, cpuLimit, memLimit, extraFiles)
+	return err
 }
 
 func (s *HubService) createWorkspaceInternal(ctx context.Context, opts workspaceCreateOpts) (map[string]any, error) {
 	agentsMD := defaultStr(opts.AgentsMD, "# AX Agent Hub Workspace\n\n1. You are running inside an isolated AX gVisor sandbox at /workspace.\n2. Save any final deliverable files (reports, scripts, charts, exports) into `/workspace/outputs/` — they are automatically persisted to MinIO for permanent download.\n3. Keep responses concise and well-structured.\n")
-	cmds := []string{fmt.Sprintf("mkdir -p /workspace/outputs /workspace/.state /workspace/.ax/bin && if [ ! -x /usr/local/bin/agent-bridge ]; then %s; fi", workspace.ShellDownloadCmd(s.cfg.BridgeBaseURL()+"/downloads/agent-bridge", "/workspace/.ax/bin/agent-bridge"))}
+	cmds := []string{fmt.Sprintf("mkdir -p /workspace/outputs /workspace/.state /tmp/.ax-bridge && if [ ! -x /usr/local/bin/agent-bridge ]; then %s; fi", workspace.ShellDownloadCmd(s.cfg.BridgeBaseURL()+"/downloads/agent-bridge", "/tmp/.ax-bridge/agent-bridge"))}
 	appendIf(&cmds, opts.Runner == "omp" && opts.Image == s.cfg.DefaultImage, fmt.Sprintf("if [ ! -x /usr/local/bin/omp ]; then %s; fi", workspace.ShellDownloadCmd(s.cfg.BridgeBaseURL()+"/downloads/omp", "/workspace/.ax/bin/omp")))
 	setup := map[string]any{"gateway": map[string]any{"name": opts.GatewayName}, "files": workspace.FileMaps(opts.ExtraFiles, map[string]any{"path": "AGENTS.md", "content": agentsMD}), "commands": append(cmds, opts.SetupCommands...)}
 	mapSetIf(setup, "git", len(opts.GitRepos) > 0, workspace.GitMaps(opts.GitRepos))

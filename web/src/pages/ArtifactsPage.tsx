@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
-  ArrowRight, Bot, Check, ChevronDown, ChevronRight, ChevronsUpDown, Copy, Download, Eye,
+  ArrowRight, Bot, Box, Check, ChevronDown, ChevronRight, ChevronsUpDown, Copy, Download, Eye,
   FileText, FolderTree, List, RefreshCw, Search, Trash2, X,
 } from 'lucide-react';
 import { DataTable } from '../components/DataTable';
-import { Badge, Btn, CLS, SearchInput, Tabs } from '../components/ui';
+import { Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, Tabs } from '../components/ui';
 import { APP_BASE, artifactDownloadURL } from '../lib/api';
 import { formatBytes, formatTime, getTaskStatusInfo } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -22,6 +22,7 @@ interface ArtifactsPageProps {
   onOpenAgent?: (name: string) => void;
   onPreview: (art: { key: string; filename: string; downloadPath: string }) => void;
   onDelete: (key: string) => void;
+  onBatchDelete?: (keys: string[]) => Promise<void>;
   onCopy: (text: string) => void;
 }
 
@@ -35,10 +36,10 @@ interface AgentArtifactGroup {
 }
 
 const EMPTY_TASKS: AXTask[] = [];
-const ACTION_BTN = 'inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 @min-[55rem]:px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800';
+const ACTION_BTN = 'inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 @min-[55rem]:px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800';
 
 export function ArtifactsPage({
-  artifacts, tasks = EMPTY_TASKS, bucket, filter, embedded = false, onFilterChange, onRefresh, onOpenAgent, onPreview, onDelete, onCopy,
+  artifacts, tasks = EMPTY_TASKS, bucket, filter, embedded = false, onFilterChange, onRefresh, onOpenAgent, onPreview, onDelete, onBatchDelete, onCopy,
 }: ArtifactsPageProps) {
   const { lang, t } = useI18n();
   const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped');
@@ -46,6 +47,8 @@ export function ArtifactsPage({
   const [scopeFilter, setScopeFilter] = useState<'all' | 'active' | 'archived'>('all');
   // Default collapsed: only agents explicitly toggled open (or explicitly selected) are expanded.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -160,6 +163,42 @@ export function ArtifactsPage({
     return list;
   }, [filteredArtifacts, taskMap]);
 
+  const filteredKeySet = useMemo(() => new Set(filteredArtifacts.map((a) => a.key)), [filteredArtifacts]);
+  const activeSelectedKeys = useMemo(() => [...selectedKeys].filter((k) => filteredKeySet.has(k)), [filteredKeySet, selectedKeys]);
+  const allFilteredSelected = filteredArtifacts.length > 0 && activeSelectedKeys.length === filteredArtifacts.length;
+
+  const toggleSelectKey = useCallback((key: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAllFiltered = useCallback(() => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const a of filteredArtifacts) next.delete(a.key);
+      } else {
+        for (const a of filteredArtifacts) next.add(a.key);
+      }
+      return next;
+    });
+  }, [allFilteredSelected, filteredArtifacts]);
+
+  const handleRunBatchDelete = useCallback(async () => {
+    if (!onBatchDelete || !activeSelectedKeys.length || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      await onBatchDelete(activeSelectedKeys);
+      setSelectedKeys(new Set());
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [activeSelectedKeys, batchBusy, onBatchDelete]);
+
   const totalSize = useMemo(() => filteredArtifacts.reduce((acc, a) => acc + (Number(a?.size ?? 0) || 0), 0), [filteredArtifacts]);
   const activeCount = useMemo(() => allGroups.filter((g) => Boolean(g.task)).length, [allGroups]);
   const archivedCount = useMemo(() => allGroups.filter((g) => !g.task).length, [allGroups]);
@@ -211,7 +250,7 @@ export function ArtifactsPage({
           <Copy className="h-3.5 w-3.5" /> <span className="hidden @min-[55rem]:inline">{t('链接', 'Link')}</span>
         </button>
         <a href={artifactDownloadURL(a.download_path)} download aria-label={t('下载', 'Download')} title={t('下载', 'Download')}
-          className="inline-flex h-7 items-center gap-1 rounded-lg bg-blue-600 px-1.5 @min-[55rem]:px-2.5 text-xs font-medium text-white hover:bg-blue-700">
+          className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-1.5 @min-[55rem]:px-2.5 text-xs font-medium text-white hover:bg-blue-700">
           <Download className="h-3.5 w-3.5" /> <span className="hidden @min-[55rem]:inline">{t('下载', 'Download')}</span>
         </a>
         <Btn variant="danger" size="icon" aria-label={t('删除', 'Delete')} title={t('删除', 'Delete')} onClick={() => onDelete(a.key)}><Trash2 className="h-3.5 w-3.5" /></Btn>
@@ -220,27 +259,48 @@ export function ArtifactsPage({
   }, [onCopy, onDelete, onPreview, t]);
 
   const columns = useMemo<ColumnDef<ArtifactInfo, unknown>[]>(() => [
+    ...(onBatchDelete ? [{
+      id: 'select',
+      meta: { className: 'w-[42px]', align: 'center' as const },
+      enableSorting: false,
+      header: () => (
+        <input
+          type="checkbox"
+          checked={allFilteredSelected}
+          aria-label={t('全选当前筛选产物', 'Select all filtered artifacts')}
+          onChange={toggleSelectAllFiltered}
+          className={CLS.checkbox}
+        />
+      ),
+      cell: ({ row: { original: a } }: { row: { original: ArtifactInfo } }) => (
+        <input
+          type="checkbox"
+          checked={selectedKeys.has(a.key)}
+          aria-label={t('选择产物 {name}', 'Select artifact {name}', { name: a.filename })}
+          onChange={() => toggleSelectKey(a.key)}
+          className={CLS.checkbox}
+        />
+      ),
+    }] : []),
     {
       id: 'filename',
       header: t('文件名', 'File Name'),
       accessorFn: (row) => `${String(row.filename ?? '')} ${String(row.task ?? '')} ${String(row.key ?? '')}`,
       cell: ({ row: { original: a } }) => (
-        <div>
-          <div title={a.filename} className="truncate font-semibold text-slate-900 dark:text-zinc-100">{a.filename}</div>
-          <div title={a.key} className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{a.key}</div>
-        </div>
+        <div title={a.key || a.filename} className="truncate font-semibold text-slate-900 dark:text-zinc-100">{a.filename}</div>
       ),
     },
     {
       id: 'task',
       header: t('所属 Agent', 'Agent'),
+      meta: { align: 'center' },
       accessorKey: 'task',
       cell: ({ row: { original: a } }) => (
         <button
           type="button"
           onClick={() => selectAgent(String(a.task ?? '').trim())}
           title={t('仅查看该 Agent 的产物', 'Filter artifacts by this agent')}
-          className="max-w-full text-left"
+          className="max-w-full"
         >
           <Badge tone="blue" title={a.task || '-'} className="inline-block max-w-24 @min-[44rem]:max-w-28 truncate align-middle @min-[55rem]:max-w-44 hover:brightness-95">
             {a.task || t('未分类', 'Uncategorized')}
@@ -251,12 +311,14 @@ export function ArtifactsPage({
     {
       id: 'size',
       header: t('大小', 'Size'),
+      meta: { align: 'center' },
       accessorKey: 'size',
       cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatBytes(row.original.size)}</span>,
     },
     {
       id: 'last_modified',
       header: t('更新时间', 'Updated'),
+      meta: { align: 'center' },
       accessorKey: 'last_modified',
       cell: ({ row }) => <span className="whitespace-nowrap text-slate-500 tabular-nums dark:text-zinc-400">{formatTime(row.original.last_modified, lang)}</span>,
     },
@@ -266,39 +328,44 @@ export function ArtifactsPage({
       enableSorting: false,
       cell: ({ row: { original: a } }) => renderActions(a),
     },
-  ], [lang, renderActions, selectAgent, t]);
+  ], [allFilteredSelected, lang, onBatchDelete, renderActions, selectAgent, selectedKeys, t, toggleSelectAllFiltered, toggleSelectKey]);
 
   return (
     <div className={embedded ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded && (
-        <header className={`${CLS.header} flex flex-wrap items-center justify-between gap-4`}>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[17px] font-semibold tracking-tight">{t('运行产物', 'Run Artifacts')}</h1>
-            <Badge mono>{bucket || 'ax-artifacts'}</Badge>
-            <span className="text-xs text-slate-500 dark:text-zinc-400">
-              {t('{agents} 个 Agent · {files} 份文件 · {size}', '{agents} agents · {files} files · {size}', {
-                agents: visibleGroups.length,
-                files: filteredArtifacts.length,
-                size: formatBytes(totalSize),
-              })}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Tabs
-              className="shrink-0 flex-nowrap"
-              value={viewMode}
-              onChange={setViewMode}
-              items={[
-                { id: 'grouped', label: t('按 Agent 分类', 'By Agent'), icon: FolderTree },
-                { id: 'list', label: t('全部列表', 'All Files'), icon: List },
-              ]}
-            />
-            <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
-          </div>
-        </header>
+        <PageHeader
+          title={t('运行产物', 'Run Artifacts')}
+          badge={(
+            <>
+              <Badge mono>{bucket || 'ax-artifacts'}</Badge>
+              <Badge mono>
+                {t('{agents} 个 Agent · {files} 份文件 · {size}', '{agents} agents · {files} files · {size}', {
+                  agents: visibleGroups.length,
+                  files: filteredArtifacts.length,
+                  size: formatBytes(totalSize),
+                })}
+              </Badge>
+            </>
+          )}
+          actions={(
+            <>
+              <Tabs
+                className="shrink-0 flex-nowrap"
+                value={viewMode}
+                onChange={setViewMode}
+                items={[
+                  { id: 'grouped', label: t('按 Agent 分类', 'By Agent'), icon: FolderTree },
+                  { id: 'list', label: t('全部列表', 'All Files'), icon: List },
+                ]}
+              />
+              <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+            </>
+          )}
+        />
       )}
 
       <div className="@container flex-1 overflow-y-auto px-7 py-5">
+        <div className="w-full">
         {embedded && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -334,7 +401,7 @@ export function ArtifactsPage({
                 aria-haspopup="listbox"
                 aria-expanded={pickerOpen}
                 onClick={() => setPickerOpen((v) => !v)}
-                className="flex h-8 min-w-[230px] max-w-[300px] items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-left text-xs transition hover:border-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-600"
+                className="flex h-8 min-w-[230px] max-w-[300px] items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-left text-xs transition hover:border-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-600"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <Bot className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
@@ -369,7 +436,7 @@ export function ArtifactsPage({
               </button>
 
               {pickerOpen && (
-                <div className="absolute top-full left-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ring-1 ring-slate-900/5 dark:border-zinc-800 dark:bg-zinc-900 dark:ring-black/40">
+                <div className="apex-popover-in absolute top-full left-0 z-40 mt-1.5 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
                   <div className="border-b border-slate-100 p-2 dark:border-zinc-800">
                     <div className="relative">
                       <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -393,18 +460,18 @@ export function ArtifactsPage({
                       }`}
                     >
                       <span className="font-medium">{t('全部 Agent', 'All Agents')}</span>
-                      <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-slate-400">
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-zinc-400">
                         <span>{t('{n} 份', '{n} files', { n: artifacts.length })}</span>
                         {!activeAgent && <Check className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
                       </span>
                     </button>
 
                     {pickerGroups.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-slate-400">{t('未匹配到 Agent', 'No matching agents')}</div>
+                      <div className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">{t('未匹配到 Agent', 'No matching agents')}</div>
                     ) : pickerGroups.map((g) => {
                       const selected = activeAgent === g.agent;
                       const label = g.agent || t('未分类', 'Uncategorized');
-                      const liveOnline = Boolean(g.task?.bridge?.online);
+                      const taskStatus = g.task ? getTaskStatusInfo(g.task, lang) : null;
                       return (
                         <button
                           key={g.agent || '__uncategorized__'}
@@ -417,11 +484,11 @@ export function ArtifactsPage({
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${liveOnline ? 'bg-emerald-500' : g.task ? 'bg-slate-400' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${taskStatus?.tone === 'ok' ? 'bg-emerald-500' : taskStatus?.tone === 'warn' ? 'bg-amber-500' : g.task ? 'bg-slate-400' : 'bg-slate-300 dark:bg-zinc-600'}`} />
                             <div className="min-w-0">
                               <div className="truncate font-mono text-[11.5px] font-medium">{label}</div>
-                              <div className="text-[10px] text-slate-400">
-                                {g.task ? (liveOnline ? t('在线实例', 'Online') : t('休眠实例', 'Suspended')) : t('历史归档', 'Archived')} · {formatBytes(g.totalSize)}
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                {taskStatus ? taskStatus.label : t('历史归档', 'Archived')} · {formatBytes(g.totalSize)}
                               </div>
                             </div>
                           </div>
@@ -451,18 +518,36 @@ export function ArtifactsPage({
             <SearchInput value={filter} onChange={onFilterChange} placeholder={t('搜索文件名或路径...', 'Search filename or path...')} className="w-56" />
           </div>
 
-          {viewMode === 'grouped' && visibleGroups.length > 0 && (
-            <Btn size="xs" variant="secondary" onClick={toggleAllGroups}>
-              {allExpanded ? t('全部收起', 'Collapse All') : t('全部展开', 'Expand All')}
-            </Btn>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {activeSelectedKeys.length > 0 && onBatchDelete && (
+              <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs dark:border-blue-500/30 dark:bg-blue-500/15">
+                <span className="font-semibold text-blue-800 dark:text-blue-200">
+                  {t('已选 {n} 份', '{n} selected', { n: activeSelectedKeys.length })}
+                </span>
+                <Btn size="xs" variant="danger" disabled={batchBusy} onClick={() => void handleRunBatchDelete()}>
+                  <Trash2 className="h-3 w-3" /> {t('批量删除', 'Delete')}
+                </Btn>
+                <Btn size="xs" variant="ghost" disabled={batchBusy} onClick={() => setSelectedKeys(new Set())}>
+                  <X className="h-3 w-3" /> {t('取消', 'Clear')}
+                </Btn>
+              </div>
+            )}
+            {viewMode === 'grouped' && visibleGroups.length > 0 && (
+              <Btn size="xs" variant="secondary" onClick={toggleAllGroups}>
+                {allExpanded ? t('全部收起', 'Collapse All') : t('全部展开', 'Expand All')}
+              </Btn>
+            )}
+          </div>
         </div>
 
         {viewMode === 'grouped' ? (
           visibleGroups.length === 0 ? (
-            <div className={`${CLS.card} py-14 text-center text-sm text-slate-400 dark:text-zinc-500`}>
-              {t('暂无产物', 'No artifacts yet')}
-            </div>
+            <EmptyState
+              compact
+              icon={<Box className="h-5 w-5" />}
+              title={filter || activeAgent || scopeFilter !== 'all' ? t('未找到匹配的运行产物', 'No matching artifacts') : t('暂无运行产物', 'No artifacts yet')}
+              desc={t('智能体运行输出的报告、脚本和文件将自动归档到这里。', 'Reports, scripts, and generated files from agent runs are archived here automatically.')}
+            />
           ) : (
             <div className="space-y-2.5">
               {visibleGroups.map((g) => {
@@ -494,7 +579,7 @@ export function ArtifactsPage({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {g.latestModified && (
-                          <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
+                          <span className="hidden font-mono text-[11px] text-slate-500 dark:text-zinc-400 sm:inline">
                             {formatTime(g.latestModified, lang)}
                           </span>
                         )}
@@ -517,15 +602,23 @@ export function ArtifactsPage({
                               const baseName = slashIdx >= 0 ? fname.slice(slashIdx + 1) : fname;
                               return (
                                 <tr key={a.key} className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
+                                  {onBatchDelete && (
+                                    <td className="w-[42px] py-2.5 pl-4 align-middle">
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedKeys.has(a.key)}
+                                        aria-label={t('选择产物 {name}', 'Select artifact {name}', { name: baseName })}
+                                        onChange={() => toggleSelectKey(a.key)}
+                                        className={CLS.checkbox}
+                                      />
+                                    </td>
+                                  )}
                                   <td className="w-full max-w-0 min-w-48 px-4 py-2.5 align-middle">
                                     <div className="flex min-w-0 items-center gap-2.5">
                                       <FileText className="h-4 w-4 shrink-0 text-slate-400 dark:text-zinc-500" />
-                                      <div className="min-w-0 flex-1">
-                                        <div title={fname} className="truncate text-[13px]">
-                                          {dirPrefix && <span className="font-mono text-[12px] text-slate-400 dark:text-zinc-500">{dirPrefix}</span>}
-                                          <span className="font-semibold text-slate-900 dark:text-zinc-100">{baseName}</span>
-                                        </div>
-                                        <div title={a.key} className="truncate font-mono text-[10.5px] text-slate-400 dark:text-zinc-500">{a.key}</div>
+                                      <div title={a.key || fname} className="min-w-0 flex-1 truncate text-[13px]">
+                                        {dirPrefix && <span className="font-mono text-[12px] text-slate-500 dark:text-zinc-400">{dirPrefix}</span>}
+                                        <span className="font-semibold text-slate-900 dark:text-zinc-100">{baseName}</span>
                                       </div>
                                     </div>
                                   </td>
@@ -551,10 +644,24 @@ export function ArtifactsPage({
             </div>
           )
         ) : (
-          <div className="[&_tbody_td:first-child]:w-full [&_tbody_td:first-child]:max-w-0 [&_tbody_td:first-child]:min-w-44 @max-[44rem]:[&_td]:px-2 @max-[44rem]:[&_th]:px-2 @max-[44rem]:[&_tbody_td:first-child]:min-w-36">
-            <DataTable data={filteredArtifacts} columns={columns} emptyText={t('暂无产物', 'No artifacts yet')} />
+          <div className={onBatchDelete
+            ? '[&_tbody_td:nth-child(2)]:w-full [&_tbody_td:nth-child(2)]:max-w-0 [&_tbody_td:nth-child(2)]:min-w-44 @max-[44rem]:[&_td]:px-2 @max-[44rem]:[&_th]:px-2 @max-[44rem]:[&_tbody_td:nth-child(2)]:min-w-36'
+            : '[&_tbody_td:first-child]:w-full [&_tbody_td:first-child]:max-w-0 [&_tbody_td:first-child]:min-w-44 @max-[44rem]:[&_td]:px-2 @max-[44rem]:[&_th]:px-2 @max-[44rem]:[&_tbody_td:first-child]:min-w-36'}>
+            <DataTable
+              data={filteredArtifacts}
+              columns={columns}
+              emptyNode={(
+                <EmptyState
+                  compact
+                  icon={<Box className="h-5 w-5" />}
+                  title={filter || activeAgent || scopeFilter !== 'all' ? t('未找到匹配的运行产物', 'No matching artifacts') : t('暂无运行产物', 'No artifacts yet')}
+                  desc={t('智能体运行输出的报告、脚本和文件将自动归档到这里。', 'Reports, scripts, and generated files from agent runs are archived here automatically.')}
+                />
+              )}
+            />
           </div>
         )}
+        </div>
       </div>
     </div>
   );

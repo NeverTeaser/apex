@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/NeverTeaser/apex/internal/bridge/collab"
 	bridgecfg "github.com/NeverTeaser/apex/internal/bridge/config"
 	"github.com/NeverTeaser/apex/internal/bridge/mcpclient"
 	"github.com/NeverTeaser/apex/internal/bridge/proxy"
@@ -65,10 +66,13 @@ func (r *Runner) sessionFile(lockKey string) string {
 	return filepath.Join(r.sessDir, hex.EncodeToString(sum[:8]))
 }
 
-func (r *Runner) buildMCPServersForSession(p *acpProcess, prof *protocol.BridgeRuntimeProfile) []any {
+func (r *Runner) buildMCPServersForSession(p *acpProcess, prof *protocol.BridgeRuntimeProfile, sid string, sc runtime.SessionTurnConfig) []any {
 	rawServers := r.cfgMCP
 	scopeID := "task:" + r.cfg.TaskName
-	if prof != nil {
+	if len(sc.MCPServers) > 0 {
+		rawServers = sc.MCPServers
+		scopeID = "session:" + cmp.Or(sid, r.cfg.TaskName)
+	} else if prof != nil {
 		scopeID = cmp.Or(strings.TrimSpace(prof.ProfileID), scopeID)
 		if len(prof.MCPServers) > 0 {
 			rawServers = prof.MCPServers
@@ -123,22 +127,23 @@ func (r *Runner) buildMCPServersForSession(p *acpProcess, prof *protocol.BridgeR
 			seen[slug] = true
 		}
 	}
-	// Inject built-in Apex multi-agent collaboration MCP server (`ax-hub`) whenever collab is enabled.
+	// Inject built-in Apex multi-agent collaboration MCP server (`ax-hub`) whenever effective collab is enabled.
 	if selfExe != "" && !seen["ax-hub"] {
-		if prof != nil && (len(prof.CallableAgents) > 0 || strings.TrimSpace(prof.TeamID) != "") {
+		if collabEnabled, collabAllowedCSV := runtime.EffectiveSessionCollab(r.cfg, prof, sc); collabEnabled {
 			mcpEnv := map[string]string{}
-			if targets := runtime.AllowedCollabTargets(prof); targets != "" {
-				mcpEnv["AX_ALLOWED_COLLAB_AGENTS"] = targets
+			if sid != "" {
+				mcpEnv["AX_SESSION_ID"] = sid
+			}
+			if collabAllowedCSV != "" {
+				mcpEnv["AX_ALLOWED_COLLAB_AGENTS"] = collabAllowedCSV
 			}
 			out = append(out, acpStdioMCPServer{Name: "ax-hub", Command: selfExe, Args: []string{"mcp-server"}, Env: mapToNameVals(mcpEnv)})
-		} else if prof == nil && r.cfg.Collab.Enabled {
-			out = append(out, acpStdioMCPServer{Name: "ax-hub", Command: selfExe, Args: []string{"mcp-server"}, Env: []acpNameVal{}})
 		}
 	}
 	return out
 }
 
-func (r *Runner) ensureSession(ctx context.Context, p *acpProcess, lockKey string, prof *protocol.BridgeRuntimeProfile) (acpSID string, isNew bool, err error) {
+func (r *Runner) ensureSession(ctx context.Context, p *acpProcess, lockKey, sid string, prof *protocol.BridgeRuntimeProfile, sc runtime.SessionTurnConfig) (acpSID string, isNew bool, err error) {
 	p.sessMu.RLock()
 	existing := p.loadedSessions[lockKey]
 	p.sessMu.RUnlock()
@@ -146,7 +151,7 @@ func (r *Runner) ensureSession(ctx context.Context, p *acpProcess, lockKey strin
 		return existing, false, nil
 	}
 
-	mcpList := r.buildMCPServersForSession(p, prof)
+	mcpList := r.buildMCPServersForSession(p, prof, sid, sc)
 	if mcpList == nil {
 		mcpList = []any{}
 	}
@@ -205,13 +210,18 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 	if err != nil {
 		return err
 	}
-	if prof != nil && len(prof.Skills) > 0 {
+	sc := runtime.SessionTurnConfigFrom(ctx)
+	if len(sc.Skills) > 0 {
+		skillsDir := filepath.Join(r.internalDir, "acp-skills")
+		_ = runtime.CleanAndMaterializeSkills(skillsDir, sc.Skills)
+		syncManagedSkillsSymlinks(skillsDir, r.workspaceDir)
+	} else if prof != nil && len(prof.Skills) > 0 {
 		skillsDir := filepath.Join(r.internalDir, "acp-skills")
 		_ = runtime.CleanAndMaterializeSkills(skillsDir, prof.Skills)
 		syncManagedSkillsSymlinks(skillsDir, r.workspaceDir)
 	}
 
-	acpSID, isNew, err := r.ensureSession(ctx, p, lockKey, prof)
+	acpSID, isNew, err := r.ensureSession(ctx, p, lockKey, sid, prof, sc)
 	if err != nil {
 		return err
 	}
@@ -221,7 +231,6 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		effectiveModel = strings.TrimSpace(prof.Model)
 	}
 
-	sc := runtime.SessionTurnConfigFrom(ctx)
 	var memHint string
 	if len(sc.Memories) > 0 {
 		memDir, memErr := runtime.SyncSessionMemories(r.workspaceDir, sid, sc.Memories)
@@ -240,6 +249,20 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 				sysPrompt = strings.TrimSpace(prof.SystemPrompt)
 			} else {
 				sysPrompt += "\n\n" + strings.TrimSpace(prof.SystemPrompt)
+			}
+		}
+		sysPrompt, _ = runtime.MergeSessionSystemPrompt(sysPrompt, false, sc)
+		if collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc); collabEnabled && !strings.Contains(sysPrompt, "hub_call_agent") {
+			hint := collab.SystemHint
+			if prof != nil && len(prof.CallableAgents) > 0 {
+				hint = runtime.BuildCallableAgentsHint(prof.CallableAgents)
+			}
+			if hint != "" {
+				if sysPrompt != "" {
+					sysPrompt += "\n\n" + hint
+				} else {
+					sysPrompt = hint
+				}
 			}
 		}
 		if memHint != "" {
@@ -278,10 +301,9 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		p.turnMu.Unlock()
 		turn.flushStream()
 	}()
-	if ws := runtime.EffectiveWebSearch(r.cfg, prof); ws {
-		if cleanup := proxy.AttachDefaultObserver(r.cfg.Model.EffectiveBaseURLForWebSearch(ws), reqID, sid, r.Name(), turn.flushAndEmit); cleanup != nil {
-			defer cleanup()
-		}
+	ws := runtime.EffectiveWebSearch(r.cfg, prof)
+	if cleanup := proxy.AttachDefaultObserver(r.cfg.Model.EffectiveBaseURLForWebSearch(ws), reqID, sid, r.Name(), turn.flushAndEmit); cleanup != nil {
+		defer cleanup()
 	}
 
 	// Send `session/cancel` automatically if caller cancels the turn mid-flight.

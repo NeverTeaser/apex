@@ -56,7 +56,7 @@ func (s *HubService) resumeInstance(ctx context.Context, ns, task, source string
 	return resp, err
 }
 func (s *HubService) Lifecycle(ctx context.Context, ns, task, period, kind string, limit, offset int) (domain.LifecycleReport, error) {
-	ns, task = s.normalizeAtespace(ns), strings.TrimSpace(task)
+	ns, task = s.activeTenantOf(ctx, ns), strings.TrimSpace(task)
 	store, ok := s.meta.(lifecycleStore)
 	if err := firstErr(s.requireTaskAccess(ctx, ns, task), rejectf(!ok, errUna, "lifecycle store not enabled"), invalidIf(kind != "" && kind != "agent_start" && kind != "session_create", "invalid kind")); err != nil {
 		return domain.LifecycleReport{}, err

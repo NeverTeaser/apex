@@ -67,24 +67,77 @@ type sessionListStore struct {
 	rows []domain.GlobalSessionSummary
 }
 
-func (s sessionListStore) ListGlobalSessions(_ context.Context, _, _, _, _, _ string, limit, offset int) ([]domain.GlobalSessionSummary, error) {
+func (s sessionListStore) ListGlobalSessions(_ context.Context, _, _, _, _ string, limit, offset int) ([]domain.GlobalSessionSummary, error) {
 	return append([]domain.GlobalSessionSummary(nil), s.rows[offset:offset+limit]...), nil
 }
 
-func TestGlobalSessionsResumeOnlyOriginalCaller(t *testing.T) {
-	ctx := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{AuthType: "session", User: domain.User{ID: "one", Role: "admin"}})
-	other := domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{AuthType: "session", User: domain.User{ID: "two", Role: "admin"}})
-	_, ownID, err1 := MapSmartAgentSessionID(ctx, "app", "review_12345678_notes")
-	_, otherID, err2 := MapSmartAgentSessionID(other, "app", "review_12345678_notes")
-	if err1 != nil || err2 != nil {
-		t.Fatal(err1, err2)
+func TestRootOnlyRunsAndGlobalSessionsExcludeSubAgents(t *testing.T) {
+	meta := testutil.NewMemMeta()
+	now := time.Now().UTC()
+	meta.Runs["run-root"] = &domain.AgentRun{ID: "run-root", TraceID: "trc-1", Atespace: "default", TaskName: "leader", SessionID: "s1", Source: domain.RunSourceAPIInvoke, Status: "completed", CreatedAt: now}
+	meta.Runs["run-child"] = &domain.AgentRun{ID: "run-child", TraceID: "trc-1", ParentRunID: "run-root", Atespace: "default", TaskName: "worker", SessionID: "default", Source: domain.RunSourceCollab, Status: "completed", CreatedAt: now.Add(time.Second)}
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(meta)
+	rootOnly, err := svc.ListRuns(context.Background(), domain.RunFilter{Atespace: "default", RootOnly: true, Limit: 20})
+	if err != nil || len(rootOnly.Runs) != 1 || rootOnly.Runs[0].ID != "run-root" {
+		t.Fatalf("expected only root run, got %+v err=%v", rootOnly, err)
+	}
+	collabOnly, err := svc.ListRuns(context.Background(), domain.RunFilter{Atespace: "default", Source: domain.RunSourceCollab, RootOnly: true, Limit: 20})
+	if err != nil || len(collabOnly.Runs) != 1 || collabOnly.Runs[0].ID != "run-child" {
+		t.Fatalf("expected explicit collab source to remain queryable, got %+v err=%v", collabOnly, err)
 	}
 	store := sessionListStore{rows: []domain.GlobalSessionSummary{
-		{SessionID: "skip"}, {TaskName: "host", SmartAgentID: "app", SessionID: ownID},
-		{TaskName: "host", SmartAgentID: "app", SessionID: otherID}, {TaskName: "other", SessionID: "default"},
+		{TaskName: "leader", SessionID: "s1", Sources: []string{domain.RunSourceAPIInvoke}},
+		{TaskName: "worker", SessionID: "default", Sources: []string{domain.RunSourceCollab}},
 	}}
-	rows, err := NewHubService(config.Config{}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(store).ListGlobalSessions(ctx, "default", "", "", "", "", 3, 1)
-	if err != nil || len(rows) != 3 || rows[0].SessionID != ownID || rows[0].AgentSessionID != "review_12345678_notes" || rows[1].AgentSessionID != "" || rows[2].AgentSessionID != "" {
-		t.Fatalf("unexpected mapped sessions: %+v err=%v", rows, err)
+	sessSvc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, NewSessionHub(), nil, "").WithMetadataStore(store)
+	sessions, err := sessSvc.ListGlobalSessions(context.Background(), "default", "", "", "", 2, 0)
+	if err != nil || len(sessions) != 1 || sessions[0].TaskName != "leader" {
+		t.Fatalf("expected collab-only session excluded, got %+v err=%v", sessions, err)
+	}
+}
+
+func TestGetRunTraceMergesLiveSubAgentStreamAndNotifiesParent(t *testing.T) {
+	meta := testutil.NewMemMeta()
+	hub := NewSessionHub()
+	now := time.Now().UTC().Add(-2 * time.Second)
+	meta.Runs["run-parent"] = &domain.AgentRun{ID: "run-parent", TraceID: "trc-live", Atespace: "default", TaskName: "leader", SessionID: "s1", Source: domain.RunSourceAPIInvoke, Status: "running", CreatedAt: now}
+	meta.Runs["run-sub"] = &domain.AgentRun{ID: "run-sub", TraceID: "trc-live", ParentRunID: "run-parent", Atespace: "default", TaskName: "worker-alpha", SessionID: "default", Source: domain.RunSourceCollab, Status: "running", CreatedAt: now.Add(500 * time.Millisecond)}
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, nil, nil, nil, hub, nil, "").WithMetadataStore(meta)
+
+	// Populate live activeTurnCache for the running sub-agent.
+	tb := NewTurnBuilder("builtin-react")
+	tb.Apply(protocol.BridgeEvent{Type: protocol.EventThinking, Step: 1, Content: "正在分析架构亮点"})
+	tb.Apply(protocol.BridgeEvent{Type: protocol.EventDelta, Step: 1, Content: "实时输出：控制面无状态设计"})
+	svc.activeTurnCache.Set("run-sub", &cachedRunTurn{createdUnix: now.UnixNano(), lastActivity: time.Now().UTC(), tb: tb}, 5*time.Minute)
+
+	trace, err := svc.GetRunTrace(context.Background(), "run-parent")
+	if err != nil || len(trace.Root.Children) != 1 {
+		t.Fatalf("unexpected live trace: %+v err=%v", trace, err)
+	}
+	sub := trace.Root.Children[0]
+	if sub.Run.Content != "实时输出：控制面无状态设计" || sub.Run.DurationMs <= 0 {
+		t.Fatalf("expected live sub-agent content and duration, got %+v", sub.Run)
+	}
+	hasLiveResp := false
+	for _, sp := range sub.Spans {
+		if sp.Kind == "response" && sp.Status == "running" {
+			hasLiveResp = true
+		}
+	}
+	if !hasLiveResp {
+		t.Fatalf("expected live running response span, got %+v", sub.Spans)
+	}
+
+	// Verify notifyParentSubAgentStarted publishes child_run_id on parent stream.
+	ch, unsub := hub.SubscribeRun("run-parent")
+	defer unsub()
+	svc.notifyParentSubAgentStarted("default", "run-parent", "run-sub", "worker-alpha", "", "", "")
+	select {
+	case rec := <-ch:
+		if rec.Event.Phase != "subagent_start" || rec.Event.Meta["child_run_id"] != "run-sub" {
+			t.Fatalf("unexpected subagent_start event: %+v", rec.Event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for subagent_start event on parent run stream")
 	}
 }

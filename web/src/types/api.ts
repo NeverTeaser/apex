@@ -11,13 +11,18 @@ export interface AgentTemplate extends OwnedMeta {
   id: string; name: string; badge?: string; description?: string; protocol?: string; session?: string;
   base_runner?: string; image?: string; default_image: string; default_workspace: string; default_model?: string;
   command?: string; system_prompt?: string; mcp_json?: string; mcp_bindings?: MCPBinding[];
-  skill_ids?: string[]; skills?: TemplateSkill[]; files?: TemplateFile[]; files_count?: number; skills_count?: number; builtin: boolean;
+  skill_ids?: string[]; skills?: TemplateSkill[]; files?: TemplateFile[]; files_count?: number; skills_count?: number; builtin: boolean; developer_only?: boolean;
 }
 export interface ModelConfig extends OwnedMeta {
   id: string; name: string; api_protocol: 'openai-completions' | 'anthropic-messages' | 'openai-responses' | string;
   base_url: string; model_id: string; gateway_name: string; secret_name?: string; header_name: string; header_prefix: string;
-  context_window: number; max_tokens: number; reasoning: boolean; web_search?: boolean;
+  context_window: number; max_tokens: number; reasoning: boolean; reasoning_effort?: '' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | string; web_search?: boolean;
   input_price_per_1m?: number; output_price_per_1m?: number; price_currency?: 'CNY' | 'USD' | string; is_default: boolean; is_shared?: boolean; tenant_id?: string;
+}
+export interface ModelTestResult {
+  ok: boolean; model_id: string; api_protocol: string; base_url: string;
+  latency_ms: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
+  reply?: string; error?: string;
 }
 export interface SystemInfo {
   brand_name?: string; ax_server: string; platform_bridge_url: string; bridge_binary_ready: boolean;
@@ -26,7 +31,6 @@ export interface SystemInfo {
   default_ai_base_url: string; default_model: string; auto_suspend_seconds: number;
   postgres?: { enabled: boolean; ready: boolean; migration_version: number };
   minio: { enabled: boolean; ready: boolean; endpoint: string; bucket: string };
-  new_api: { status: string; base_url: string; secret: string; note: string };
   templates: AgentTemplate[]; models?: ModelConfig[];
 }
 export interface ClusterNodeInfo {
@@ -75,9 +79,10 @@ export interface SuspendIdleResult {
   freed_cpu_millicores: number; freed_memory_bytes: number;
 }
 export interface AXTask {
-  metadata: { name: string; atespace?: string; createTime?: string; labels?: Record<string, string> };
+  metadata: { id?: string; name: string; atespace?: string; createTime?: string; labels?: Record<string, string> };
   spec?: { workspace?: { name: string; path?: string }; gateway?: { name: string }; env?: TaskEnvVar[]; goal?: { text?: string } };
-  status?: { state?: string; actor?: string }; bridge?: { online: boolean; runner?: string; last_active?: string };
+  status?: { state?: string; actor?: string; sandbox_state?: string }; bridge?: { online: boolean; runner?: string; last_active?: string };
+  execution_mode?: string; sandbox_state?: string;
   artifact_count?: number; owner_id?: string; owner_username?: string;
 }
 export interface AXGateway {
@@ -86,9 +91,10 @@ export interface AXGateway {
 }
 export interface WorkspaceGitRepo { name?: string; repo: string; dir?: string; ref?: string; depth?: number; username?: string; token?: string }
 export interface WorkspaceUploadBundle { bundle_id: string; target_dir?: string; file_count?: number; total_bytes?: number; sample_files?: string[] }
+export interface WorkspaceMount { name: string; provider?: 'minio' | 's3' | 'oss' | string; bucket?: string; prefix?: string; mount_path?: string; mode?: 'ro' | 'rw' | string; env_profile_id?: string }
 export interface AXWorkspace {
   metadata: { name: string; atespace?: string; createTime?: string }; base_runner?: string; agents_md?: string;
-  user_git_repos?: WorkspaceGitRepo[]; user_setup_commands?: string[]; user_files?: TemplateFile[];
+  user_git_repos?: WorkspaceGitRepo[]; user_setup_commands?: string[]; startup_script?: string; env_profile_ids?: string[]; mounts?: WorkspaceMount[]; user_files?: TemplateFile[];
   upload_bundles?: WorkspaceUploadBundle[]; owner_id?: string; owner_username?: string;
   spec?: { profile?: { image?: string; resources?: { limits?: { cpu?: string; memory?: string } } }; setup?: { gateway?: { name?: string }; git?: WorkspaceGitRepo[]; files?: TemplateFile[]; commands?: string[] } };
   status?: { phase?: string };
@@ -97,26 +103,41 @@ export interface ArtifactInfo {
   key: string; task: string; atespace: string; filename: string; size: number;
   content_type?: string; sha256?: string; download_path: string; last_modified: string;
 }
-export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; tool?: string; input?: string; content?: string; exit_code?: number }
+export interface AttachmentInput {
+  artifact_key?: string; data_base64?: string; url?: string; mime_type?: string; filename?: string;
+}
+export interface ResponseFormat {
+  type: 'text' | 'json_object' | 'json_schema' | string;
+  json_schema?: { name?: string; description?: string; schema?: Record<string, unknown>; strict?: boolean };
+}
+export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; step?: number; tool?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number; child_run_id?: string }
 export interface TranscriptMessage {
   role: 'user' | 'assistant'; runner?: string; run_id?: string; trace_id?: string; source?: string; model?: string;
   first_token_ms?: number; duration_ms?: number; input_tokens?: number; output_tokens?: number; estimated_cost?: number; cost_currency?: string;
-  content: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
+  content: string; current_step?: string; step_summary?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
 }
 export interface TaskSessionSummary {
-  session_id: string; title?: string; end_user_id?: string; memory_ids?: string[]; env_profile_ids?: string[];
-  extra_env?: Record<string, string>; max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
+  session_id: string; title?: string; end_user_id?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string;
+  snapshot_key?: string; snapshot_size?: number; snapshot_updated_at?: string;
+  memory_ids?: string[]; env_profile_ids?: string[];
+  extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
+  collab_enabled?: boolean | null; collab_allowed_agents?: string[];
+  model_config_id?: string; reasoning_effort?: string;
+  max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
 }
 export interface BridgeSSEEvent {
-  task?: string; req_id?: string; run_id?: string; type?: string; content?: string; tool?: string;
-  tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
-  approval_id?: string; artifact?: ArtifactInfo; meta?: { seq?: number };
+  task?: string; req_id?: string; run_id?: string; type?: string; step?: number; phase?: string; summary?: string; duration_ms?: number;
+  content?: string; tool?: string; tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
+  approval_id?: string; artifact?: ArtifactInfo;
+  meta?: {
+    seq?: number; step_summary?: string; stream?: string; proposal?: CopilotAgentProposal;
+    child_run_id?: string; worker_task?: string; target_agent_name?: string; target_agent_id?: string; template?: string;
+  };
 }
-export interface TeamMemberAgent { id: string; name: string; description?: string; icon?: string; online?: boolean }
 export interface AgentTeam extends OwnedMeta {
-  id: string; name: string; description?: string; mode?: 'smart_agent' | 'instance' | string;
+  id: string; name: string; description?: string;
   atespace: string; gateway_name: string; workspace_name?: string; workspace_path?: string;
-  leader_agent_id?: string; leader_agent_name?: string; member_agent_ids?: string[]; member_agents?: TeamMemberAgent[];
   leader_runner: string; leader_task: string; leader_model?: string; model_config_id?: string; leader_online: boolean;
   allowed_templates?: string[]; max_subagents: number; max_calls: number; board_count?: number; created_at: string;
 }
@@ -170,12 +191,29 @@ export interface WebhookDelivery {
   id: string; tenant_id: string; webhook_id?: string; run_id?: string; task_name?: string; event: string; url: string;
   status: 'succeeded' | 'failed' | string; http_status: number; attempts: number; response_body?: string; error_message?: string; duration_ms: number; created_at: string;
 }
+export interface AgentTrigger extends OwnedMeta {
+  id: string; atespace: string; name: string;
+  kind: 'cron' | 'webhook' | 'github' | 'gitlab' | 'feishu' | 'dingtalk' | 'slack' | string;
+  task_name: string; workspace_name?: string; env_profile_ids?: string[];
+  session_policy: 'per_run' | 'fixed' | 'per_thread' | string; fixed_session_id?: string;
+  cron_expr?: string; timezone?: string; prompt_template: string; has_secret: boolean; generated_secret?: string; hook_url?: string;
+  config?: Record<string, unknown>; enabled: boolean;
+  next_run_at?: string; last_run_at?: string; last_run_id?: string; last_status?: string; last_error?: string; consecutive_failures?: number;
+}
+export interface TriggerDelivery {
+  id: string; trigger_id: string; atespace: string; kind: string; event_summary?: string;
+  session_id?: string; run_id?: string; status: string; error_message?: string; duration_ms?: number; created_at: string;
+}
+export interface TriggerFireResult {
+  delivery_id: string; trigger_id: string; run_id?: string; session_id?: string; status: string; message?: string;
+}
 export interface AgentRunRecord {
   id: string; trace_id?: string; parent_run_id?: string; atespace: string; task_name: string;
-  smart_agent_id?: string; smart_agent_name?: string; team_id?: string;
+  team_id?: string;
   source?: 'ui_chat' | 'api_invoke' | 'a2a' | 'team' | 'collab' | string; caller_type?: string; caller_id?: string; caller_name?: string;
   runner?: string; model?: string; model_config_id?: string; prompt: string;
-  status: 'running' | 'completed' | 'failed' | 'canceled' | string; content?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
+  status: 'running' | 'completed' | 'failed' | 'canceled' | string; current_phase?: string; current_step?: string; step_count?: number; step_summary?: string;
+  content?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
   session_id?: string; error_message?: string; callback_url?: string; created_at: string; finished_at?: string;
   duration_ms?: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   cache_read_tokens?: number; cache_write_tokens?: number; estimated_cost?: number; cost_currency?: string; tool_call_count?: number;
@@ -184,16 +222,15 @@ export interface RunListResult { runs: AgentRunRecord[]; total: number; limit: n
 export interface RunTimeBucket extends StatsCore { bucket: string; total_tokens: number }
 export interface SourceStatsBreakdown extends StatsCore { source: string }
 export interface AgentStatsBreakdown extends StatsCore { task_name: string; input_tokens: number; output_tokens: number; cost_currency: string }
-export interface SmartAgentStatsBreakdown extends StatsCore { smart_agent_id: string; smart_agent_name: string; input_tokens: number; output_tokens: number; cost_currency: string }
 export interface RunStats extends StatsCore {
-  atespace: string; task_name?: string; smart_agent_id?: string; range: string; canceled_runs: number; running_runs: number;
+  atespace: string; task_name?: string; range: string; canceled_runs: number; running_runs: number;
   success_rate: number; p50_duration_ms: number; p95_duration_ms: number; max_duration_ms: number; avg_first_token_ms: number;
   input_tokens: number; output_tokens: number; total_tokens: number; cost_currency: string; cost_by_currency?: Record<string, number>;
-  time_series: RunTimeBucket[]; by_source: SourceStatsBreakdown[]; by_agent: AgentStatsBreakdown[]; by_smart_agent?: SmartAgentStatsBreakdown[];
+  time_series: RunTimeBucket[]; by_source: SourceStatsBreakdown[]; by_agent: AgentStatsBreakdown[];
 }
 export interface TraceSpan {
-  id: string; kind: 'queue' | 'thinking' | 'tool_call' | 'response' | 'error' | 'artifact' | 'webhook' | string;
-  name: string; status: 'ok' | 'error' | 'running' | string; start_at: string; end_at: string;
+  id: string; kind: 'queue' | 'sandbox_boot' | 'llm_step' | 'thinking' | 'tool_call' | 'response' | 'status' | 'error' | 'artifact' | 'webhook' | string;
+  step?: number; name: string; status: 'ok' | 'error' | 'running' | string; start_at: string; end_at: string;
   offset_ms: number; duration_ms: number; input?: string; output?: string; exit_code?: number; meta?: Record<string, unknown>;
 }
 export interface TraceRunNode { run: AgentRunRecord; spans: TraceSpan[]; deliveries?: WebhookDelivery[]; children?: TraceRunNode[] }
@@ -204,9 +241,12 @@ export interface RunTraceDetail {
 export interface StartTiming { source: string; started_at: string; duration_ms: number; pending: boolean; failure?: string }
 export interface GlobalSessionSummary {
   last_duration_ms: number; total_duration_ms: number; avg_duration_ms: number; avg_first_token_ms: number; running: boolean;
-  latest_start?: StartTiming; latest_wake?: StartTiming; agent_session_id?: string; atespace: string; task_name: string;
-  smart_agent_id?: string; smart_agent_name?: string; session_id: string; title?: string; memory_ids?: string[];
-  env_profile_ids?: string[]; extra_env?: Record<string, string>; max_steps?: number;
+  latest_start?: StartTiming; latest_wake?: StartTiming; atespace: string; task_name: string;
+  session_id: string; title?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string; memory_ids?: string[];
+  env_profile_ids?: string[]; extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
+  collab_enabled?: boolean | null; collab_allowed_agents?: string[];
+  model_config_id?: string; reasoning_effort?: string; max_steps?: number;
   message_count: number; run_count: number; sources?: string[];
   last_prompt?: string; last_message?: string; total_tokens: number; estimated_cost: number; cost_currency?: string; last_updated_at: string;
 }
@@ -236,7 +276,7 @@ export interface EnvProfile extends OwnedMeta {
 }
 export interface MemorySourceSession {
   atespace?: string; task_name: string; session_id: string; end_user_id?: string; storage_session_id?: string;
-  smart_agent_id?: string; smart_agent_name?: string; title?: string;
+  title?: string;
 }
 export interface MemoryItem extends OwnedMeta {
   id: string; tenant_id?: string; end_user_id?: string; slug: string; name: string; description?: string; summary?: string;
@@ -259,8 +299,42 @@ export interface MemoryDreamJob extends OwnedMeta {
   created_at: string; updated_at: string; finished_at?: string;
 }
 export interface SessionConfig {
-  title?: string; memory_ids?: string[]; env_profile_ids?: string[];
-  extra_env?: Record<string, string>; max_steps?: number;
+  title?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string;
+  memory_ids?: string[]; env_profile_ids?: string[];
+  extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
+  collab_enabled?: boolean | null; collab_allowed_agents?: string[];
+  model_config_id?: string; reasoning_effort?: string; max_steps?: number;
+  snapshot_key?: string; snapshot_size?: number; snapshot_sha256?: string; snapshot_dirty?: boolean; snapshot_updated_at?: string;
+  compaction_summary?: string; compacted_before?: string; compaction_count?: number;
+}
+export interface SessionSnapshotResult {
+  saved: boolean; suspended: boolean; snapshot_key?: string; size?: number; sha256?: string;
+  file_count?: number; updated_at?: string; message?: string;
+}
+export interface WorkspaceTreeEntry {
+  path: string; name: string; is_dir: boolean; size?: number; mod_time?: string; git_status?: string;
+}
+export interface SessionWorkspaceTreeResult {
+  source: 'sandbox' | 'snapshot' | 'none' | string; root: string; is_git: boolean; truncated?: boolean; entries: WorkspaceTreeEntry[];
+}
+export interface SessionWorkspaceFileResult {
+  source: 'sandbox' | 'snapshot' | string; path: string; size: number; binary: boolean; truncated?: boolean; content: string;
+}
+export interface SessionWorkspaceDiffResult {
+  source: 'sandbox' | 'snapshot' | 'none' | string; is_git: boolean; truncated?: boolean;
+  files: Array<{ path: string; status: string }>; diff: string; message?: string;
+}
+export interface SessionCompactionResult {
+  compacted: boolean;
+  compacted_messages: number;
+  retained_messages: number;
+  estimated_tokens_before: number;
+  estimated_tokens_after: number;
+  summary?: string;
+  compacted_before?: string;
+  compaction_count: number;
+  message?: string;
 }
 export type ToolPermissionAction = 'allow' | 'ask' | 'deny';
 
@@ -269,7 +343,6 @@ export interface ToolApproval {
   run_id: string;
   atespace: string;
   task_name: string;
-  smart_agent_id?: string;
   tool_name: string;
   tool_input?: string;
   status: 'pending' | 'approved' | 'rejected' | 'canceled' | string;
@@ -278,4 +351,46 @@ export interface ToolApproval {
   expires_at: string;
   created_at: string;
   decided_at?: string;
+}
+
+export type CopilotMode = 'general' | 'trace_analysis' | 'create_agent';
+
+export interface CopilotMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface CopilotContext {
+  run_id?: string;
+  session_id?: string;
+  task_name?: string;
+}
+
+export interface CopilotAgentProposal {
+  proposal_id: string;
+  summary?: string;
+  request: Record<string, unknown> & {
+    name: string;
+    atespace?: string;
+    goal?: string;
+    runner?: string;
+    model_config_id?: string;
+    model?: string;
+    reasoning_effort?: string;
+    gateway_name?: string;
+    workspace_name?: string;
+    skill_ids?: string[];
+    mcp_bindings?: MCPBinding[];
+    env_profile_ids?: string[];
+    system_prompt?: string;
+    tool_preset?: string;
+    web_search?: boolean;
+    enable_collab?: boolean;
+    collab_allowed_agents?: string[];
+  };
+  model_name?: string;
+  skill_names?: string[];
+  mcp_names?: string[];
+  warnings?: string[];
+  can_create_now?: boolean;
 }

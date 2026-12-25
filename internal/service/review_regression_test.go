@@ -109,7 +109,6 @@ func TestReview_DeleteMethodsNilMetaNoPanic(t *testing.T) {
 		"DeleteEnvProfile":  svc.DeleteEnvProfile(ctx, "p1"),
 		"DeleteSkill":       svc.DeleteSkill(ctx, "s1"),
 		"DeleteMCPServer":   svc.DeleteMCPServer(ctx, "mcp1"),
-		"DeleteSmartAgent":  svc.DeleteSmartAgent(ctx, "sa1"),
 	} {
 		if err == nil {
 			t.Fatalf("%s with nil meta should return error", name)
@@ -197,7 +196,7 @@ func TestReview_GetRunStatsRestrictedReconcilesAllFields(t *testing.T) {
 	})
 	_ = meta.UpsertTenantMember(ctx, "default", "u1", "caller")
 
-	stats, err := svc.GetRunStats(restrictedCtx, "default", "", "", "7d")
+	stats, err := svc.GetRunStats(restrictedCtx, "default", "", "7d")
 	if err != nil {
 		t.Fatalf("GetRunStats: %v", err)
 	}

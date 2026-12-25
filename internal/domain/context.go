@@ -98,6 +98,9 @@ func IsAdmin(ctx context.Context) bool {
 	if p.User.Role != "admin" {
 		return false
 	}
+	if p.AuthType == "trigger" {
+		return false
+	}
 	return p.AuthType != "api_key" || (p.TenantID == "" && PrincipalHasScope(p, "*") && PrincipalAllowsAllAgents(p))
 }
 
@@ -118,7 +121,7 @@ func PrincipalHasScope(p AuthPrincipal, want string) bool {
 }
 
 func PrincipalAllowsAllAgents(p AuthPrincipal) bool {
-	if p.AuthType != "api_key" || len(p.AllowedAgents) == 0 {
+	if (p.AuthType != "api_key" && p.AuthType != "trigger") || len(p.AllowedAgents) == 0 {
 		return true
 	}
 	for _, a := range p.AllowedAgents {

@@ -34,18 +34,6 @@ func (s *Server) handleUploadSkillZip(w http.ResponseWriter, r *http.Request) {
 	})
 	respond(w, res, err)
 }
-func (s *Server) handleInternalBridgeProfile(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
-		return
-	}
-	pid := strings.TrimSpace(r.URL.Query().Get("id"))
-	if pid == "" {
-		writeError(w, http.StatusBadRequest, "id query parameter is required")
-		return
-	}
-	prof, err := s.svc.CompileBridgeProfile(r.Context(), pid, strings.TrimSpace(r.URL.Query().Get("team_id")))
-	respond(w, prof, err)
-}
 func (s *Server) handleBridgeMCPProxy(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBridgeAuth(w, r) {
 		return

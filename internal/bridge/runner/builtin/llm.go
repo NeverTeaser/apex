@@ -12,11 +12,64 @@ import (
 	"strings"
 	"time"
 
+	bridgecfg "github.com/NeverTeaser/apex/internal/bridge/config"
 	"github.com/NeverTeaser/apex/internal/bridge/proxy"
 	"github.com/NeverTeaser/apex/internal/bridge/runtime"
+	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
 type (
+	contentAttachment struct {
+		Kind       string `json:"kind,omitempty"`
+		MimeType   string `json:"mime_type,omitempty"`
+		Filename   string `json:"filename,omitempty"`
+		URL        string `json:"url,omitempty"`
+		DataBase64 string `json:"data_base64,omitempty"`
+	}
+	thinkingBlock struct {
+		Type      string `json:"type"`
+		Thinking  string `json:"thinking,omitempty"`
+		Signature string `json:"signature,omitempty"`
+		Data      string `json:"data,omitempty"`
+	}
+	chatMessage struct {
+		Role             string              `json:"role"`
+		Content          string              `json:"content,omitempty"`
+		Attachments      []contentAttachment `json:"attachments,omitempty"`
+		ReasoningContent string              `json:"reasoning_content,omitempty"`
+		ThinkingBlocks   []thinkingBlock     `json:"thinking_blocks,omitempty"`
+		ToolCalls        []toolCall          `json:"tool_calls,omitempty"`
+		ToolCallID       string              `json:"tool_call_id,omitempty"`
+		Name             string              `json:"name,omitempty"`
+	}
+	toolCall struct {
+		Index    int          `json:"index,omitempty"`
+		ID       string       `json:"id,omitempty"`
+		Type     string       `json:"type,omitempty"`
+		Function toolFunction `json:"function"`
+	}
+	toolFunction struct {
+		Name      string `json:"name,omitempty"`
+		Arguments string `json:"arguments,omitempty"`
+	}
+	llmClient struct {
+		atespace   string
+		taskName   string
+		runnerName string
+		modelCfg   bridgecfg.ModelConfig
+		httpClient *http.Client
+	}
+	llmTurnOpts struct {
+		model            string
+		sessionID        string
+		upstreamSID      string
+		authHeaderName   string
+		authHeaderPrefix string
+		webSearch        bool
+		webSearchForced  bool
+		openAITools      []map[string]any
+		responseFormat   *protocol.ResponseFormat
+	}
 	blockAcc struct {
 		id, typ, data string
 		a, b          strings.Builder
@@ -40,18 +93,47 @@ type (
 	}
 )
 
-func (r *Runner) doLLMPost(ctx context.Context, ep string, body any, rt *turnRuntime, anth bool) (*http.Response, error) {
+func (c *llmClient) runner() string {
+	return cmp.Or(strings.TrimSpace(c.runnerName), "builtin-react")
+}
+
+func isReasoningParamErr(err error) bool {
+	if err == nil || !strings.Contains(err.Error(), "HTTP 400:") {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	for _, kw := range []string{"reasoning", "effort", "thinking", "budget_tokens", "unknown", "unrecognized", "unsupported", "extra_forbidden", "invalid"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *llmClient) doLLMPost(ctx context.Context, ep string, body any, opts *llmTurnOpts, anth bool) (*http.Response, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	xak := r.cfg.Model.AuthHeaderMode == "x-api-key"
-	hdr := map[string]string{
-		"Content-Type": "application/json", "anthropic-version": runtime.If(anth, "2023-06-01", ""),
-		proxy.HeaderDisableWebSearch:                  runtime.If(rt.webSearchForced && !rt.webSearch, "1", ""),
-		runtime.If(xak, "x-api-key", "Authorization"): runtime.If(xak, r.cfg.Model.APIKey, "Bearer "+r.cfg.Model.APIKey),
+	upstreamSID := ""
+	if opts != nil {
+		upstreamSID = opts.upstreamSID
 	}
-	resp, err := runtime.DoHTTP(ctx, r.httpClient, http.MethodPost, ep, hdr, raw)
+	xak := c.modelCfg.AuthHeaderMode == "x-api-key"
+	authHdrName := runtime.If(xak, "x-api-key", "Authorization")
+	authHdrVal := runtime.If(xak, c.modelCfg.APIKey, "Bearer "+c.modelCfg.APIKey)
+	if opts != nil && strings.TrimSpace(opts.authHeaderName) != "" {
+		authHdrName = strings.TrimSpace(opts.authHeaderName)
+		authHdrVal = opts.authHeaderPrefix + c.modelCfg.APIKey
+	}
+	hdr := map[string]string{
+		"Content-Type": "application/json", "User-Agent": proxy.DefaultUserAgent,
+		"anthropic-version":          runtime.If(anth, "2023-06-01", ""),
+		proxy.HeaderOpenCodeSession:  cmp.Or(upstreamSID, proxy.BuildUpstreamSessionID(c.atespace, c.taskName)),
+		proxy.HeaderDisableWebSearch: runtime.If(opts != nil && opts.webSearchForced && !opts.webSearch, "1", ""),
+		authHdrName:                  authHdrVal,
+	}
+	resp, err := runtime.DoHTTP(ctx, c.httpClient, http.MethodPost, ep, hdr, raw)
 	if err != nil {
 		return nil, fmt.Errorf("call AI gateway: %w", err)
 	}

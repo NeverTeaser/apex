@@ -3,7 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { ArrowRightLeft, Ban, Building2, Check, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
-import { Badge, Btn, Checkbox, CLS, Field, Modal, SearchInput, Select, Spinner, Tabs, ToggleChip, toggleItem } from '../components/ui';
+import { Badge, Btn, Checkbox, CLS, Field, Modal, PageHeader, SearchInput, Select, Spinner, Tabs, ToggleChip, toggleItem } from '../components/ui';
 import { UserAccessModal, type AccessTarget } from '../components/UserAccessModal';
 import { hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
@@ -32,12 +32,13 @@ export function AuthManagePage({
   });
   useEffect(() => { localStorage.setItem('apex_auth_tab', tab); }, [tab]);
   const [selectedSlug, setSelectedSlug] = useState(activeTenant || 'default');
+  const [showAllTenants, setShowAllTenants] = useState(false);
   const [members, setMembers] = useState<TenantMember[]>([]), [loadingMembers, setLoadingMembers] = useState(false);
   const [tf, setTF] = useState({ slug: '', name: '', desc: '', saving: false });
   const [accessTarget, setAccessTarget] = useState<AccessTarget | null>(null);
   const [userQuery, setUserQuery] = useState('');
   const membersRequest = useRef(0);
-  const [keys, setKeys] = useState<APIKey[]>([]), [showAllKeys, setShowAllKeys] = useState(isAdmin);
+  const [keys, setKeys] = useState<APIKey[]>([]), [showAllKeys, setShowAllKeys] = useState(false);
   const [kf, setKF] = useState({ name: '', tenant: activeTenant || 'default', scope: 'invoke' as '*' | 'manage' | 'invoke', allAgents: true, agents: [] as string[], customAgents: '', days: 90, saving: false });
   const [freshKey, setFreshKey] = useState<{ name: string; plaintext: string } | null>(null);
   const [freshKeyCopied, setFreshKeyCopied] = useState(false);
@@ -53,10 +54,22 @@ export function AuthManagePage({
   const [showResetPwd, setShowResetPwd] = useState(false);
   const [pf, setPF] = useState({ old: '', next: '', confirm: '', saving: false });
 
-  useEffect(() => { setSelectedSlug((p) => (tenants.some((tn) => tn.slug === p) ? p : activeTenant || 'default')); }, [activeTenant, tenants]);
-  useEffect(() => { setKF((p) => ({ ...p, tenant: activeTenant || 'default' })); }, [activeTenant]);
+  const currentTenantList = useMemo(() => {
+    const matched = tenants.filter((tn) => tn.slug === activeTenant);
+    return matched.length ? matched : tenants.slice(0, 1);
+  }, [tenants, activeTenant]);
+  const visibleTenants = useMemo(() => (isAdmin && showAllTenants ? tenants : currentTenantList), [isAdmin, showAllTenants, tenants, currentTenantList]);
+  const keyScopeTenants = useMemo(() => (isAdmin && showAllKeys ? tenants : currentTenantList), [isAdmin, showAllKeys, tenants, currentTenantList]);
 
-  const selectedTenantObj = useMemo(() => tenants.find((tn) => tn.slug === selectedSlug) || tenants.find((tn) => tn.slug === activeTenant) || tenants[0] || null, [tenants, selectedSlug, activeTenant]);
+  useEffect(() => { setSelectedSlug((p) => (visibleTenants.some((tn) => tn.slug === p) ? p : visibleTenants[0]?.slug || activeTenant || 'default')); }, [activeTenant, visibleTenants]);
+  useEffect(() => {
+    setKF((p) => {
+      if (isAdmin && showAllKeys && (p.tenant === '' || tenants.some((tn) => tn.slug === p.tenant))) return p;
+      return { ...p, tenant: activeTenant || 'default' };
+    });
+  }, [activeTenant, isAdmin, showAllKeys, tenants]);
+
+  const selectedTenantObj = useMemo(() => visibleTenants.find((tn) => tn.slug === selectedSlug) || visibleTenants[0] || null, [visibleTenants, selectedSlug]);
   const canManageTenant = isAdmin || selectedTenantObj?.member_role === 'admin';
   const keyTargetRole = isAdmin ? 'admin' : tenants.find((tn) => tn.slug === kf.tenant)?.member_role || 'caller';
 
@@ -105,7 +118,7 @@ export function AuthManagePage({
     setTF((p) => ({ ...p, saving: true }));
     try {
       const c = await hubAPI.createTenant({ slug, name: tf.name.trim() || slug, description: tf.desc.trim() });
-      setTF({ slug: '', name: '', desc: '', saving: false }); onNotify(t('已创建租户空间「{name}」({slug})', 'Created tenant "{name}" ({slug})', { name: c.name, slug: c.slug }), 'ok'); onRefreshTenants(); setSelectedSlug(c.slug);
+      setTF({ slug: '', name: '', desc: '', saving: false }); onNotify(t('已创建租户空间「{name}」· {slug}', 'Created tenant "{name}" · {slug}', { name: c.name, slug: c.slug }), 'ok'); setShowAllTenants(true); onRefreshTenants(); setSelectedSlug(c.slug);
     } catch (err) { onNotify(t('创建租户失败: {err}', 'Failed to create tenant: {err}', { err: (err as Error).message }), 'err'); setTF((p) => ({ ...p, saving: false })); }
   };
   const handleCreateKey = async () => {
@@ -140,11 +153,14 @@ export function AuthManagePage({
   };
 
   const keyCols = useMemo<ColumnDef<APIKey, unknown>[]>(() => [
-    { id: 'name', header: t('密钥名称', 'Key Name'), accessorFn: (r) => `${r.name} ${r.key_prefix} ${r.username || ''} ${r.tenant_id || ''}`, cell: ({ row: { original: k } }) => <div><div className="font-semibold">{k.name}</div><div className="mt-0.5 font-mono text-[11px] text-slate-500">{k.key_prefix}••••••••{k.username ? ` · ${k.username}` : ''}</div></div> },
-    { id: 'tenant', header: t('租户与 Agent 范围', 'Tenant & Agent Scope'), accessorFn: (r) => `${r.tenant_id || 'global'} ${(r.allowed_agents || ['*']).join(',')}`, cell: ({ row: { original: k } }) => { const ag = k.allowed_agents?.length ? k.allowed_agents : ['*']; return <div className="space-y-1"><Badge mono><Building2 className="h-3 w-3 text-blue-500" />{k.tenant_id || t('全局跨租户', 'Global (All Tenants)')}</Badge><div className="text-[11px] text-slate-500">{ag.includes('*') ? t('全部 Agent', 'All Agents') : t('仅限: {agents}', 'Only: {agents}', { agents: ag.join(', ') })}</div></div>; } },
-    { id: 'scopes', header: t('权限级别', 'Permission'), accessorFn: (r) => (r.scopes || []).join(','), cell: ({ row: { original: k } }) => { const s = k.scopes || [], full = s.includes('*'), mg = !full && s.includes('manage'); return <Badge tone={full ? 'blue' : mg ? 'emerald' : 'violet'}>{full ? t('全部权限', 'Full Access') : mg ? t('开发管理', 'Manage') : t('仅调用', 'Invoke Only')}</Badge>; } },
-    { id: 'status', header: t('状态', 'Status'), accessorFn: (r) => (r.revoked ? 'revoked' : 'active'), cell: ({ row: { original: k } }) => { const exp = k.expires_at ? new Date(k.expires_at).getTime() < Date.now() : false; return <Badge tone={k.revoked ? 'red' : exp ? 'amber' : 'emerald'}>{k.revoked ? t('已吊销', 'Revoked') : exp ? t('已过期', 'Expired') : t('生效中', 'Active')}</Badge>; } },
-    { id: 'usage', header: t('最近使用 / 过期', 'Last Used / Expires'), enableSorting: false, cell: ({ row: { original: k } }) => <div className="font-mono text-[11px] text-slate-500"><div>{t('最近: {val}', 'Last used: {val}', { val: k.last_used_at ? formatTime(k.last_used_at, lang) : t('未使用', 'Never') })}</div><div>{t('过期: {val}', 'Expires: {val}', { val: k.expires_at ? formatTime(k.expires_at, lang) : t('永不过期', 'Never') })}</div></div> },
+    { id: 'name', header: t('名称', 'Name'), accessorFn: (r) => `${r.name} ${r.key_prefix} ${r.username || ''} ${r.tenant_id || ''}`, cell: ({ row: { original: k } }) => <span title={k.username || undefined} className="font-semibold">{k.name}</span> },
+    { id: 'prefix', header: t('前缀', 'Prefix'), meta: { align: 'center' }, accessorFn: (r) => r.key_prefix, cell: ({ row: { original: k } }) => <span className="whitespace-nowrap font-mono text-xs text-slate-500">{k.key_prefix}••••</span> },
+    { id: 'tenant', header: t('租户', 'Tenant'), meta: { align: 'center' }, accessorFn: (r) => r.tenant_id || 'global', cell: ({ row: { original: k } }) => <Badge mono><Building2 className="h-3 w-3 text-blue-500" />{k.tenant_id || t('全局', 'Global')}</Badge> },
+    { id: 'agents', header: t('Agent 范围', 'Agents'), accessorFn: (r) => (r.allowed_agents || ['*']).join(','), cell: ({ row: { original: k } }) => { const ag = k.allowed_agents?.length ? k.allowed_agents : ['*']; const text = ag.includes('*') ? t('全部 Agent', 'All Agents') : ag.join(', '); return <span title={text} className="block max-w-[180px] truncate text-xs text-slate-600 dark:text-zinc-300">{text}</span>; } },
+    { id: 'scopes', header: t('权限级别', 'Permission'), meta: { align: 'center' }, accessorFn: (r) => (r.scopes || []).join(','), cell: ({ row: { original: k } }) => { const s = k.scopes || [], full = s.includes('*'), mg = !full && s.includes('manage'); return <Badge tone={full ? 'blue' : mg ? 'emerald' : 'violet'}>{full ? t('全部权限', 'Full Access') : mg ? t('开发管理', 'Manage') : t('仅调用', 'Invoke Only')}</Badge>; } },
+    { id: 'status', header: t('状态', 'Status'), meta: { align: 'center' }, accessorFn: (r) => (r.revoked ? 'revoked' : 'active'), cell: ({ row: { original: k } }) => { const exp = k.expires_at ? new Date(k.expires_at).getTime() < Date.now() : false; return <Badge tone={k.revoked ? 'red' : exp ? 'amber' : 'emerald'}>{k.revoked ? t('已吊销', 'Revoked') : exp ? t('已过期', 'Expired') : t('生效中', 'Active')}</Badge>; } },
+    { id: 'last_used', header: t('最近使用', 'Last Used'), meta: { align: 'center' }, accessorFn: (r) => r.last_used_at || '', cell: ({ row: { original: k } }) => <span className="whitespace-nowrap font-mono text-xs text-slate-500">{k.last_used_at ? formatTime(k.last_used_at, lang) : t('未使用', 'Never')}</span> },
+    { id: 'expires', header: t('过期时间', 'Expires'), meta: { align: 'center' }, accessorFn: (r) => r.expires_at || '', cell: ({ row: { original: k } }) => <span className="whitespace-nowrap font-mono text-xs text-slate-500">{k.expires_at ? formatTime(k.expires_at, lang) : t('永不过期', 'Never')}</span> },
     {
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: k } }) => (
@@ -157,10 +173,11 @@ export function AuthManagePage({
   ], [loadKeys, runConfirm, lang, t]);
 
   const userCols = useMemo<ColumnDef<User, unknown>[]>(() => [
-    { id: 'username', header: t('用户', 'User'), accessorFn: (r) => `${r.display_name} ${r.username}`, cell: ({ row: { original: u } }) => <div><div className="flex items-center gap-1.5 font-semibold"><span>{u.display_name || u.username}</span>{u.id === currentUser.id && <Badge>{t('当前', 'You')}</Badge>}</div><div className="mt-0.5 font-mono text-[11px] text-slate-500">{u.username}</div></div> },
-    { id: 'role', header: t('平台角色', 'Platform Role'), accessorFn: (r) => r.role, cell: ({ row: { original: u } }) => <Badge tone={u.role === 'admin' ? 'blue' : 'slate'}>{u.role === 'admin' ? t('平台管理员', 'Platform Admin') : t('普通用户', 'Member')}</Badge> },
-    { id: 'status', header: t('状态', 'Status'), accessorFn: (r) => (r.disabled ? 'disabled' : 'active'), cell: ({ row: { original: u } }) => <Badge tone={u.disabled ? 'red' : 'emerald'}>{u.disabled ? t('已停用', 'Disabled') : t('正常', 'Active')}</Badge> },
-    { id: 'created_at', header: t('创建时间', 'Created At'), accessorFn: (r) => r.created_at || '', cell: ({ row }) => <span className="font-mono text-xs text-slate-500">{formatTime(row.original.created_at, lang)}</span> },
+    { id: 'display_name', header: t('姓名', 'Name'), accessorFn: (r) => `${r.display_name} ${r.username}`, cell: ({ row: { original: u } }) => <div className="flex items-center gap-1.5 font-semibold"><span>{u.display_name || u.username}</span>{u.id === currentUser.id && <Badge>{t('当前', 'You')}</Badge>}</div> },
+    { id: 'username', header: t('用户名', 'Username'), accessorFn: (r) => r.username, cell: ({ row: { original: u } }) => <span className="whitespace-nowrap font-mono text-xs text-slate-500">{u.username}</span> },
+    { id: 'role', header: t('平台角色', 'Platform Role'), meta: { align: 'center' }, accessorFn: (r) => r.role, cell: ({ row: { original: u } }) => <Badge tone={u.role === 'admin' ? 'blue' : 'slate'}>{u.role === 'admin' ? t('平台管理员', 'Platform Admin') : t('普通用户', 'Member')}</Badge> },
+    { id: 'status', header: t('状态', 'Status'), meta: { align: 'center' }, accessorFn: (r) => (r.disabled ? 'disabled' : 'active'), cell: ({ row: { original: u } }) => <Badge tone={u.disabled ? 'red' : 'emerald'}>{u.disabled ? t('已停用', 'Disabled') : t('正常', 'Active')}</Badge> },
+    { id: 'created_at', header: t('创建时间', 'Created At'), meta: { align: 'center' }, accessorFn: (r) => r.created_at || '', cell: ({ row }) => <span className="font-mono text-xs text-slate-500">{formatTime(row.original.created_at, lang)}</span> },
     {
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: u } }) => (
@@ -178,49 +195,69 @@ export function AuthManagePage({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="shrink-0 border-b border-slate-200 bg-white px-7 pt-4 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5"><h1 className="text-[17px] font-semibold tracking-tight">{t('租户与密钥', 'Tenants & Keys')}</h1><Badge><Shield className="h-3 w-3 text-blue-600" />{currentUser.display_name || currentUser.username} · {isAdmin ? t('平台管理员', 'Platform Admin') : t('成员', 'Member')}</Badge></div>
+      <PageHeader
+        title={t('租户与密钥', 'Tenants & Keys')}
+        icon={<KeyRound className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        badge={<Badge><Shield className="h-3 w-3 text-blue-600" />{currentUser.display_name || currentUser.username} · {isAdmin ? t('平台管理员', 'Platform Admin') : t('成员', 'Member')}</Badge>}
+        actions={(
           <Btn onClick={() => { onRefreshTenants(); void loadKeys(); if (tab === 'tenants') void loadMembers(); if (isAdmin) void loadUsers(); }}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
-        </div>
-        <Tabs variant="underline" value={tab} onChange={setTab} items={[
-          { id: 'tenants', label: t('租户空间', 'Tenants'), badge: tenants.length, icon: Building2 },
-          ...(isAdmin ? [{ id: 'users' as const, label: t('用户管理', 'Users'), badge: users.length || undefined, icon: Users }] : []),
-          { id: 'keys', label: 'API Key', badge: keys.length, icon: KeyRound },
-          { id: 'password', label: t('修改密码', 'Password'), icon: Lock },
-        ]} />
-      </header>
+        )}
+        tabs={(
+          <Tabs
+            variant="underline"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'tenants', label: t('租户空间', 'Tenants'), badge: visibleTenants.length, icon: Building2 },
+              ...(isAdmin ? [{ id: 'users' as const, label: t('用户管理', 'Users'), badge: users.length || undefined, icon: Users }] : []),
+              { id: 'keys', label: 'API Key', badge: keys.length, icon: KeyRound },
+              { id: 'password', label: t('修改密码', 'Password'), icon: Lock },
+            ]}
+          />
+        )}
+      />
 
       <div className="flex-1 overflow-y-auto px-7 py-6">
+        <div className="w-full">
         {tab === 'tenants' && (
           <div className="space-y-6">
             {isAdmin && (
               <div className={`${CLS.card} p-5`}>
-                <h3 className="mb-3 text-sm font-semibold">{t('创建租户空间', 'Create Tenant')}</h3>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold">{t('创建租户空间', 'Create Tenant')}</h3>
+                  <Checkbox checked={showAllTenants} onChange={setShowAllTenants} label={t('查看全部空间', 'Show all tenants')} className="text-slate-600 dark:text-zinc-400" />
+                </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.2fr_1.5fr_auto] md:items-end">
                   <Field label={t('空间标识', 'Tenant Slug')}><input value={tf.slug} onChange={(e) => setTF((p) => ({ ...p, slug: e.target.value }))} placeholder="team-infra" className={`${CLS.input} font-mono`} /></Field>
                   <Field label={t('显示名称', 'Display Name')}><input value={tf.name} onChange={(e) => setTF((p) => ({ ...p, name: e.target.value }))} placeholder={t('基础架构组', 'Infrastructure Team')} className={CLS.input} /></Field>
-                  <Field label={t('说明（可选）', 'Description (optional)')}><input value={tf.desc} onChange={(e) => setTF((p) => ({ ...p, desc: e.target.value }))} placeholder={t('独立网关、工作区与实例隔离空间', 'Isolated gateways, workspaces, and instances')} className={CLS.input} /></Field>
+                  <Field label={t('说明', 'Description')}><input value={tf.desc} onChange={(e) => setTF((p) => ({ ...p, desc: e.target.value }))} placeholder={t('独立网关、工作环境与实例隔离空间', 'Isolated gateways, environments, and instances')} className={CLS.input} /></Field>
                   <Btn variant="primary" disabled={tf.saving} onClick={() => void handleCreateTenant()}><Plus className="h-3.5 w-3.5" /> {tf.saving ? t('创建中...', 'Creating...') : t('新建空间', 'Create Tenant')}</Btn>
                 </div>
               </div>
             )}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_1fr]">
               <div className="space-y-2.5">
-                {tenants.map((tn) => {
+                {visibleTenants.map((tn) => {
                   const selected = tn.slug === selectedSlug, cur = tn.slug === activeTenant, cnt = tn.member_count ?? 0;
                   return (
-                    <div key={tn.id} onClick={() => setSelectedSlug(tn.slug)} className={`cursor-pointer rounded-xl border p-4 transition ${selected ? 'border-blue-400 bg-blue-50/40 shadow-xs dark:border-blue-500/50 dark:bg-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900'}`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0"><div className="flex items-center gap-1.5"><span className="truncate text-sm font-semibold">{tn.name}</span>{cur && <Badge tone="blue">{t('当前', 'Active')}</Badge>}</div><div className="mt-0.5 font-mono text-[11px] text-slate-500">atespace: {tn.slug}</div></div>
-                        <Badge>{roleLabel(tn.member_role || 'developer')}</Badge>
-                      </div>
-                      {tn.description && <p className="mt-2 text-xs text-slate-500 dark:text-zinc-400">{tn.description}</p>}
-                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-zinc-800">
+                    <div key={tn.id} className={`rounded-lg border p-4 transition ${selected ? 'border-blue-400 bg-blue-50/40 dark:border-blue-500/50 dark:bg-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900'}`}>
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setSelectedSlug(tn.slug)}
+                        className="block w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0"><div className="flex items-center gap-1.5"><span className="truncate text-sm font-semibold">{tn.name}</span>{cur && <Badge tone="blue">{t('当前', 'Active')}</Badge>}</div><div className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-zinc-400">{t('标识', 'Slug')}: {tn.slug}</div></div>
+                          <Badge>{roleLabel(tn.member_role || 'developer')}</Badge>
+                        </div>
+                        {tn.description && <p className="mt-2 text-xs text-slate-600 dark:text-zinc-400">{tn.description}</p>}
+                      </button>
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-600 dark:border-zinc-800 dark:text-zinc-400">
                         <span>{cnt === 1 ? t('{n} 名成员', '{n} member', { n: cnt }) : t('{n} 名成员', '{n} members', { n: cnt })}</span>
                         <div className="flex items-center gap-1.5">
-                          {!cur && <Btn size="xs" onClick={(e) => { e.stopPropagation(); onSelectTenant(tn.slug); }}><ArrowRightLeft className="h-3 w-3" /> {t('切换', 'Switch')}</Btn>}
-                          {isAdmin && !tn.is_default && <Btn variant="danger" size="icon" title={t('删除租户', 'Delete Tenant')} onClick={(e) => { e.stopPropagation(); void runConfirm({ title: t('删除租户空间', 'Delete Tenant'), target: `${tn.name} (${tn.slug})`, description: t('将删除该租户及其成员配置，操作不可撤销。', 'This will permanently delete the tenant and its member bindings.'), confirmText: t('确认删除', 'Confirm Delete') }, () => hubAPI.deleteTenant(tn.slug), t('已删除租户空间 {slug}', 'Deleted tenant {slug}', { slug: tn.slug }), () => { if (activeTenant === tn.slug) onSelectTenant('default'); onRefreshTenants(); }); }}><Trash2 className="h-3 w-3" /></Btn>}
+                          {!cur && <Btn size="xs" onClick={() => onSelectTenant(tn.slug)}><ArrowRightLeft className="h-3 w-3" /> {t('切换', 'Switch')}</Btn>}
+                          {isAdmin && !tn.is_default && <Btn variant="danger" size="icon" aria-label={t('删除租户 {slug}', 'Delete tenant {slug}', { slug: tn.slug })} title={t('删除租户', 'Delete Tenant')} onClick={() => void runConfirm({ title: t('删除租户空间', 'Delete Tenant'), target: `${tn.name} · ${tn.slug}`, description: t('将删除该租户及其成员配置，操作不可撤销。', 'This will permanently delete the tenant and its member bindings.'), confirmText: t('确认删除', 'Confirm Delete'), requireInput: tn.slug }, () => hubAPI.deleteTenant(tn.slug), t('已删除租户空间 {slug}', 'Deleted tenant {slug}', { slug: tn.slug }), () => { if (activeTenant === tn.slug) onSelectTenant('default'); onRefreshTenants(); })}><Trash2 className="h-3 w-3" /></Btn>}
                         </div>
                       </div>
                     </div>
@@ -238,13 +275,13 @@ export function AuthManagePage({
                     <UserPlus size={15} />{t('添加成员', 'Add member')}
                   </Btn>}
                 </div>
-                {loadingMembers ? <Spinner label={t('加载成员中...', 'Loading members...')} className="py-10" /> : !members.length ? <div className="py-10 text-center text-xs text-slate-400">{t('暂无成员', 'No members yet')}</div> : (
+                {loadingMembers ? <Spinner label={t('加载成员中...', 'Loading members...')} className="py-10" /> : !members.length ? <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">{t('暂无成员', 'No members yet')}</div> : (
                   <div className="divide-y divide-slate-100 dark:divide-zinc-800">
                     {members.map((m) => {
                       const isPlatformAdminMember = m.user_role === 'admin';
                       return (
                         <div key={m.user_id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                          <div><div className="font-semibold">{m.display_name || m.username}<span className="ml-1.5 font-mono text-[11px] font-normal text-slate-500">{m.username}</span></div><div className="text-[11px] text-slate-400">{t('加入时间：{time}', 'Joined: {time}', { time: formatTime(m.created_at, lang) })}</div></div>
+                          <div><div className="font-semibold">{m.display_name || m.username}<span className="ml-1.5 font-mono text-[11px] font-normal text-slate-500 dark:text-zinc-400">{m.username}</span></div><div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('加入时间：{time}', 'Joined: {time}', { time: formatTime(m.created_at, lang) })}</div></div>
                           <div className="flex items-center gap-2">
                             {isPlatformAdminMember ? (
                               <Badge tone="blue">{t('平台管理员', 'Platform Admin')}</Badge>
@@ -272,7 +309,7 @@ export function AuthManagePage({
                                     { value: 'caller', label: t('调用者', 'Caller') },
                                   ]}
                                 />
-                                <Btn variant="danger" size="icon" title={t('移除成员', 'Remove Member')} onClick={() => void runConfirm({ title: t('移除租户成员', 'Remove Tenant Member'), target: `${m.display_name || m.username} (${m.username})`, description: t('移除后该用户将无法访问租户「{slug}」内资源。', 'This user will lose access to resources in tenant "{slug}".', { slug: selectedSlug }), confirmText: t('确认移除', 'Confirm Remove') }, () => hubAPI.deleteTenantMember(m.tenant_id, m.user_id), t('已移除 {user}', 'Removed {user}', { user: m.username }), () => { void loadMembers(); onRefreshTenants(); })}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                                <Btn variant="danger" size="icon" aria-label={t('移除成员 {user}', 'Remove member {user}', { user: m.username })} title={t('移除成员', 'Remove Member')} onClick={() => void runConfirm({ title: t('移除租户成员', 'Remove Tenant Member'), target: `${m.display_name || m.username} · ${m.username}`, description: t('移除后该用户将无法访问租户「{slug}」内资源。', 'This user will lose access to resources in tenant "{slug}".', { slug: selectedSlug }), confirmText: t('确认移除', 'Confirm Remove') }, () => hubAPI.deleteTenantMember(m.tenant_id, m.user_id), t('已移除 {user}', 'Removed {user}', { user: m.username }), () => { void loadMembers(); onRefreshTenants(); })}><Trash2 className="h-3.5 w-3.5" /></Btn>
                               </>
                             ) : (
                               <Badge>{roleLabel(m.role)}</Badge>
@@ -292,14 +329,14 @@ export function AuthManagePage({
           <div className="space-y-6">
             {freshKey && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 text-xs dark:border-emerald-500/30 dark:bg-emerald-950/30">
-                <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4" />{t('已创建「{name}」，明文仅显示一次', 'Created "{name}" — plaintext is shown only once', { name: freshKey.name })}</span><button type="button" onClick={() => setFreshKey(null)} className="text-emerald-700"><X className="h-4 w-4" /></button></div>
+                <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4" />{t('已创建「{name}」，明文仅显示一次', 'Created "{name}" — plaintext is shown only once', { name: freshKey.name })}</span><button type="button" aria-label={t('关闭密钥提示', 'Dismiss key notice')} onClick={() => setFreshKey(null)} className="rounded p-0.5 text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45"><X className="h-4 w-4" /></button></div>
                 <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-xs dark:border-emerald-500/30 dark:bg-zinc-950"><span className="min-w-0 flex-1 select-all break-all">{freshKey.plaintext}</span><Btn variant="emerald" size="xs" onClick={() => handleCopyFreshKey(freshKey.plaintext)}>{freshKeyCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {freshKeyCopied ? t('已复制', 'Copied') : t('复制密钥', 'Copy Key')}</Btn></div>
               </div>
             )}
             <div className={`${CLS.card} p-5`}>
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t('签发细粒度 API Key', 'Issue Scoped API Key')}</h3>
-                {isAdmin && <Checkbox checked={showAllKeys} onChange={setShowAllKeys} label={t('显示所有租户与用户的密钥', 'Show keys across all tenants and users')} className="text-slate-600 dark:text-zinc-400" />}
+                {isAdmin && <Checkbox checked={showAllKeys} onChange={setShowAllKeys} label={t('查看全部租户密钥', 'Show keys across all tenants')} className="text-slate-600 dark:text-zinc-400" />}
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <Field label={t('密钥名称', 'Key Name')}><input value={kf.name} onChange={(e) => setKF((p) => ({ ...p, name: e.target.value }))} placeholder={t('如：ci-code-review-key', 'e.g. ci-code-review-key')} className={CLS.input} /></Field>
@@ -308,8 +345,8 @@ export function AuthManagePage({
                     value={kf.tenant}
                     onChange={(tenant) => setKF((p) => ({ ...p, tenant }))}
                     options={[
-                      ...(isAdmin ? [{ value: '', label: t('全局跨租户（仅平台管理员）', 'Global / All Tenants (Platform Admin only)') }] : []),
-                      ...tenants.map((tn) => ({ value: tn.slug, label: `${tn.name} (${tn.slug})`, searchText: `${tn.name} ${tn.slug}` })),
+                      ...(isAdmin && showAllKeys ? [{ value: '', label: t('全局跨租户', 'Global All Tenants') }] : []),
+                      ...keyScopeTenants.map((tn) => ({ value: tn.slug, label: tn.name === tn.slug ? tn.name : `${tn.name} · ${tn.slug}`, searchText: `${tn.name} ${tn.slug}` })),
                     ]}
                   />
                 </Field>
@@ -345,7 +382,7 @@ export function AuthManagePage({
                   {!kf.allAgents && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {kf.tenant === activeTenant && tasks.map((task) => <ToggleChip key={task.metadata.name} active={kf.agents.includes(task.metadata.name)} label={task.metadata.name} className="font-mono" onClick={() => setKF((p) => ({ ...p, agents: toggleItem(p.agents, task.metadata.name) }))} />)}
-                      <input value={kf.customAgents} onChange={(e) => setKF((p) => ({ ...p, customAgents: e.target.value }))} placeholder={t('或手动输入 Agent 名（逗号分隔）', 'Or enter Agent names (comma-separated)')} className={`${CLS.input} w-56 font-mono`} />
+                      <input value={kf.customAgents} onChange={(e) => setKF((p) => ({ ...p, customAgents: e.target.value }))} placeholder={t('或手动输入 Agent 名，逗号分隔', 'Or enter Agent names, comma-separated')} className={`${CLS.input} w-56 font-mono`} />
                     </div>
                   )}
                 </div>
@@ -369,7 +406,7 @@ export function AuthManagePage({
               <Field label={t('新密码', 'New Password')}>
                 <div className="relative">
                   <input name="reset-user-password" type={showResetPwd ? 'text' : 'password'} autoComplete="new-password" autoFocus value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} placeholder={t('至少 6 位', 'Min 6 characters')} className={`${CLS.input} pr-8`} />
-                  <button type="button" tabIndex={-1} onClick={() => setShowResetPwd((v) => !v)} aria-label={showResetPwd ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')} className="absolute top-1/2 right-1.5 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200">
+                  <button type="button" onClick={() => setShowResetPwd((v) => !v)} aria-label={showResetPwd ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')} className="absolute top-1/2 right-1.5 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-400 dark:hover:text-zinc-200">
                     {showResetPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   </button>
                 </div>
@@ -379,7 +416,7 @@ export function AuthManagePage({
         )}
 
         {accessTarget && (
-          <UserAccessModal target={accessTarget} tenants={tenants} users={users} isAdmin={isAdmin}
+          <UserAccessModal target={accessTarget} tenants={tab === 'users' || showAllTenants ? tenants : visibleTenants} users={users} isAdmin={isAdmin}
             onClose={() => setAccessTarget(null)}
             onSaved={(message, slug) => {
               setAccessTarget(null);
@@ -403,6 +440,7 @@ export function AuthManagePage({
             <div className="flex justify-end pt-1"><Btn type="submit" variant="primary" disabled={pf.saving}>{pf.saving ? t('保存中...', 'Saving...') : t('更新密码', 'Update Password')}</Btn></div>
           </form>
         )}
+        </div>
       </div>
     </div>
   );

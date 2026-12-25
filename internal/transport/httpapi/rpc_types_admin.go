@@ -67,7 +67,25 @@ type rpcTenantMemberDeleteReq struct {
 }
 
 type rpcTenantQuotaUpsertReq struct {
-	domain.TenantQuota
+	TenantID          string  `json:"tenant_id" required:"true"`
+	RPMLimit          int     `json:"rpm_limit,omitempty"`
+	MaxConcurrentRuns int     `json:"max_concurrent_runs,omitempty"`
+	MaxRunningTasks   int     `json:"max_running_tasks,omitempty"`
+	DailyTokenLimit   int64   `json:"daily_token_limit,omitempty"`
+	DailyCostLimit    float64 `json:"daily_cost_limit,omitempty"`
+	MonthlyCostLimit  float64 `json:"monthly_cost_limit,omitempty"`
+}
+
+func (r rpcTenantQuotaUpsertReq) toTenantQuota() domain.TenantQuota {
+	return domain.TenantQuota{
+		TenantID:          r.TenantID,
+		RPMLimit:          r.RPMLimit,
+		MaxConcurrentRuns: r.MaxConcurrentRuns,
+		MaxRunningTasks:   r.MaxRunningTasks,
+		DailyTokenLimit:   r.DailyTokenLimit,
+		DailyCostLimit:    r.DailyCostLimit,
+		MonthlyCostLimit:  r.MonthlyCostLimit,
+	}
 }
 
 type rpcAPIKeyListReq struct {
@@ -90,12 +108,57 @@ type rpcSuspendIdleReq struct {
 }
 
 type rpcTemplateRegisterReq struct {
-	domain.AgentTemplate
+	ID           string                 `json:"id,omitempty"`
+	Name         string                 `json:"name" required:"true"`
+	Badge        string                 `json:"badge,omitempty"`
+	Description  string                 `json:"description,omitempty"`
+	Protocol     string                 `json:"protocol,omitempty"`
+	Session      string                 `json:"session,omitempty"`
+	BaseRunner   string                 `json:"base_runner,omitempty" enum:"builtin-react,omp,pi,acp,cli-json"`
+	Image        string                 `json:"image,omitempty"`
+	DefaultModel string                 `json:"default_model,omitempty"`
+	Command      string                 `json:"command,omitempty"`
+	SystemPrompt string                 `json:"system_prompt,omitempty"`
+	MCPJSON      string                 `json:"mcp_json,omitempty"`
+	MCPBindings  []domain.MCPBinding    `json:"mcp_bindings,omitempty"`
+	SkillIDs     []string               `json:"skill_ids,omitempty"`
+	Skills       []domain.TemplateSkill `json:"skills,omitempty"`
+	Files        []domain.TemplateFile  `json:"files,omitempty"`
+	TenantID     string                 `json:"tenant_id,omitempty"`
+	IsShared     bool                   `json:"is_shared,omitempty"`
+}
+
+func (r rpcTemplateRegisterReq) toAgentTemplate() domain.AgentTemplate {
+	return domain.AgentTemplate{
+		ID:           r.ID,
+		Name:         r.Name,
+		Badge:        r.Badge,
+		Description:  r.Description,
+		Protocol:     r.Protocol,
+		Session:      r.Session,
+		BaseRunner:   r.BaseRunner,
+		Image:        r.Image,
+		DefaultModel: r.DefaultModel,
+		Command:      r.Command,
+		SystemPrompt: r.SystemPrompt,
+		MCPJSON:      r.MCPJSON,
+		MCPBindings:  r.MCPBindings,
+		SkillIDs:     r.SkillIDs,
+		Skills:       r.Skills,
+		Files:        r.Files,
+		TenantID:     r.TenantID,
+		IsShared:     r.IsShared,
+	}
 }
 
 type rpcModelUpsertReq struct {
 	Tenant string `json:"tenant,omitempty" doc:"目标租户空间标识"`
 	domain.UpsertModelConfigRequest
+}
+
+type rpcModelTestReq struct {
+	Tenant string `json:"tenant,omitempty" doc:"目标租户空间标识"`
+	domain.TestModelConfigRequest
 }
 
 type rpcGatewayUpsertReq struct {

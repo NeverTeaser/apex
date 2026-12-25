@@ -9,8 +9,6 @@ type MemorySourceSession struct {
 	SessionID        string `json:"session_id"`
 	StorageSessionID string `json:"storage_session_id,omitempty"`
 	EndUserID        string `json:"end_user_id,omitempty"`
-	SmartAgentID     string `json:"smart_agent_id,omitempty"`
-	SmartAgentName   string `json:"smart_agent_name,omitempty"`
 	Title            string `json:"title,omitempty"`
 }
 
@@ -58,10 +56,10 @@ type MemoryVersion struct {
 type UpsertMemoryRequest struct {
 	ID              string                `json:"id,omitempty"`
 	Slug            string                `json:"slug,omitempty"`
-	Name            string                `json:"name"`
+	Name            string                `json:"name" required:"true"`
 	Description     string                `json:"description,omitempty"`
 	Summary         string                `json:"summary,omitempty"`
-	Content         string                `json:"content"`
+	Content         string                `json:"content" required:"true"`
 	Category        string                `json:"category,omitempty"`
 	InjectMode      string                `json:"inject_mode,omitempty"`
 	SourceSessions  []MemorySourceSession `json:"source_sessions,omitempty"`
@@ -72,7 +70,7 @@ type UpsertMemoryRequest struct {
 
 // DreamMemoryRequest schedules an async PostgreSQL-backed Dreaming job over selected sessions.
 type DreamMemoryRequest struct {
-	Sessions       []MemorySourceSession `json:"sessions"`
+	Sessions       []MemorySourceSession `json:"sessions" required:"true"`
 	TargetMemoryID string                `json:"target_memory_id,omitempty"`
 	ModelConfigID  string                `json:"model_config_id,omitempty"`
 	Template       string                `json:"template,omitempty"` // general | preferences | project | sop
@@ -111,21 +109,74 @@ type MemoryDreamJob struct {
 	FinishedAt          *time.Time            `json:"finished_at,omitempty"`
 }
 
-// SessionConfig holds per-session configuration for reused-instance sessions (memories, env overrides, step budget).
+// SessionConfig holds per-session configuration for reused-instance sessions (environment, memories, env overrides, tools, step budget).
 type SessionConfig struct {
-	Title         string            `json:"title,omitempty"`
-	MemoryIDs     []string          `json:"memory_ids,omitempty"`
-	EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-	ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-	MaxSteps      int               `json:"max_steps,omitempty"`
+	Title               string            `json:"title,omitempty"`
+	WorkspaceName       string            `json:"workspace_name,omitempty"`
+	SandboxIsolation    string            `json:"sandbox_isolation,omitempty"`
+	MemoryIDs           []string          `json:"memory_ids,omitempty"`
+	EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
+	ExtraEnv            map[string]string `json:"extra_env,omitempty"`
+	SkillIDs            []string          `json:"skill_ids,omitempty"`
+	MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
+	SystemPrompt        string            `json:"system_prompt,omitempty"`
+	SystemPromptMode    string            `json:"system_prompt_mode,omitempty"`
+	CollabEnabled       *bool             `json:"collab_enabled,omitempty"`
+	CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
+	ModelConfigID       string            `json:"model_config_id,omitempty"`
+	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+	MaxSteps            int               `json:"max_steps,omitempty"`
+	SnapshotKey         string            `json:"snapshot_key,omitempty"`
+	SnapshotSize        int64             `json:"snapshot_size,omitempty"`
+	SnapshotSHA256      string            `json:"snapshot_sha256,omitempty"`
+	SnapshotDirty       bool              `json:"snapshot_dirty,omitempty"`
+	SnapshotUpdatedAt   *time.Time        `json:"snapshot_updated_at,omitempty"`
+	CompactionSummary   string            `json:"compaction_summary,omitempty"`
+	CompactedBefore     *time.Time        `json:"compacted_before,omitempty"`
+	CompactionCount     int               `json:"compaction_count,omitempty"`
 }
 
-// CreateSessionRequest creates a new session on an existing task instance with optional title, memories, and env overrides.
+// SessionSnapshotResult summarizes a session workspace snapshot save and optional sandbox suspension.
+type SessionSnapshotResult struct {
+	Saved       bool       `json:"saved"`
+	Suspended   bool       `json:"suspended"`
+	SnapshotKey string     `json:"snapshot_key,omitempty"`
+	Size        int64      `json:"size,omitempty"`
+	SHA256      string     `json:"sha256,omitempty"`
+	FileCount   int        `json:"file_count,omitempty"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	Message     string     `json:"message,omitempty"`
+}
+
+// SessionCompactionResult summarizes a manual or automatic session context compaction.
+type SessionCompactionResult struct {
+	Compacted             bool       `json:"compacted"`
+	CompactedMessages     int        `json:"compacted_messages"`
+	RetainedMessages      int        `json:"retained_messages"`
+	EstimatedTokensBefore int        `json:"estimated_tokens_before"`
+	EstimatedTokensAfter  int        `json:"estimated_tokens_after"`
+	Summary               string     `json:"summary,omitempty"`
+	CompactedBefore       *time.Time `json:"compacted_before,omitempty"`
+	CompactionCount       int        `json:"compaction_count"`
+	Message               string     `json:"message,omitempty"`
+}
+
+// CreateSessionRequest creates a new session on an existing task instance with optional environment, memories, tools, and env overrides.
 type CreateSessionRequest struct {
-	SessionID     string            `json:"session_id,omitempty"`
-	Title         string            `json:"title,omitempty"`
-	MemoryIDs     []string          `json:"memory_ids,omitempty"`
-	EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-	ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-	MaxSteps      int               `json:"max_steps,omitempty"`
+	SessionID           string            `json:"session_id,omitempty"`
+	Title               string            `json:"title,omitempty"`
+	WorkspaceName       string            `json:"workspace_name,omitempty"`
+	SandboxIsolation    string            `json:"sandbox_isolation,omitempty"`
+	MemoryIDs           []string          `json:"memory_ids,omitempty"`
+	EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
+	ExtraEnv            map[string]string `json:"extra_env,omitempty"`
+	SkillIDs            []string          `json:"skill_ids,omitempty"`
+	MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
+	SystemPrompt        string            `json:"system_prompt,omitempty"`
+	SystemPromptMode    string            `json:"system_prompt_mode,omitempty"`
+	CollabEnabled       *bool             `json:"collab_enabled,omitempty"`
+	CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
+	ModelConfigID       string            `json:"model_config_id,omitempty"`
+	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+	MaxSteps            int               `json:"max_steps,omitempty"`
 }

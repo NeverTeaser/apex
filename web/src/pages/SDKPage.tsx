@@ -1,7 +1,7 @@
 import { DocsCode } from '../components/DocsCode';
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, Package } from 'lucide-react';
-import { Badge, CLS, Select, Tabs } from '../components/ui';
+import { ArrowLeft, ExternalLink, LogIn, Package } from 'lucide-react';
+import { Badge, Btn, CLS, Select, Tabs } from '../components/ui';
 import { APP_BASE, APP_HOME, FULL_RPC_BASE, getActiveTenant } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { buildSDKCards } from '../lib/snippets';
@@ -13,6 +13,7 @@ export function SDKPage({
   embedded = false,
   selectedTask: controlledTask,
   brandName = 'Apex',
+  onOpenSignIn,
   onCopy,
 }: {
   tasks: AXTask[];
@@ -20,6 +21,7 @@ export function SDKPage({
   embedded?: boolean;
   selectedTask?: string;
   brandName?: string;
+  onOpenSignIn?: () => void;
   onCopy: (text: string) => void;
 }) {
   const { lang, t } = useI18n();
@@ -85,7 +87,7 @@ export function SDKPage({
         {embedded ? (
           <Tabs value={sdkLang} onChange={setSdkLang} items={[{ id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
         ) : (
-          <Badge mono className="hidden sm:inline-flex">RPC: {FULL_RPC_BASE}</Badge>
+          <Badge mono size="md" className="hidden sm:inline-flex">RPC: {FULL_RPC_BASE}</Badge>
         )}
       </div>
 
@@ -110,10 +112,10 @@ export function SDKPage({
               {sdkMatrix.map(([id, cap, goM, tsM, pyM, ep]) => (
                 <tr key={id} className={CLS.tr}>
                   <td className="whitespace-nowrap px-3.5 py-2 text-slate-700 dark:text-zinc-200">{cap}</td>
-                  <td className="px-3.5 py-2 font-mono text-[11px] text-blue-700 dark:text-blue-300">{goM}</td>
-                  <td className="px-3.5 py-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">{tsM}</td>
-                  <td className="px-3.5 py-2 font-mono text-[11px] text-amber-700 dark:text-amber-300">{pyM}</td>
-                  <td className="px-3.5 py-2 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{ep}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-blue-700 dark:text-blue-300">{goM}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-emerald-700 dark:text-emerald-300">{tsM}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-amber-700 dark:text-amber-300">{pyM}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-slate-600 dark:text-zinc-400">{ep}</td>
                 </tr>
               ))}
             </tbody>
@@ -141,7 +143,7 @@ export function SDKPage({
               </a>
             )}
             <h1 className="text-[17px] font-semibold tracking-tight">{t('SDK 集成', 'SDK Integration')}</h1>
-            <Badge mono>Base: {originBase}</Badge>
+            <Badge mono size="md">Base: {originBase}</Badge>
             <a href={`${FULL_RPC_BASE}/docs`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><ExternalLink className="h-3 w-3" /> {t('JSON-RPC 文档', 'JSON-RPC Docs')}</a>
           </div>
           <div className="flex items-center gap-2 text-xs">
@@ -159,6 +161,11 @@ export function SDKPage({
               />
             )}
             <Tabs value={sdkLang} onChange={setSdkLang} items={[{ id: 'ts', label: 'TypeScript SDK' }, { id: 'py', label: 'Python SDK' }, { id: 'go', label: 'Go SDK' }]} />
+            {standalone && onOpenSignIn && (
+              <Btn variant="primary" size="xs" onClick={onOpenSignIn}>
+                <LogIn className="h-3.5 w-3.5" /> {t('登录控制台', 'Sign In')}
+              </Btn>
+            )}
           </div>
         </div>
       </header>

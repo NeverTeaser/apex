@@ -115,6 +115,18 @@ spec:
               value: {{ .Values.config.autoSuspendIdleSeconds | quote }}
             - name: HA_MODE
               value: {{ .Values.config.haMode | quote }}
+            - name: DATABASE_MAX_OPEN_CONNS
+              value: {{ .Values.config.databaseMaxOpenConns | default 32 | quote }}
+            {{- if .Values.config.redisUrl }}
+            - name: REDIS_URL
+              value: {{ .Values.config.redisUrl | quote }}
+            {{- end }}
+            - name: DIRECT_MAX_CONCURRENT_RUNS
+              value: {{ .Values.config.directMaxConcurrentRuns | default 2500 | quote }}
+            - name: LAZY_SANDBOX_IDLE_SECONDS
+              value: {{ .Values.config.lazySandboxIdleSeconds | default 300 | quote }}
+            - name: LAZY_SANDBOX_WARM_POOL_SIZE
+              value: {{ .Values.config.lazySandboxWarmPoolSize | default 0 | quote }}
             - name: DATA_RETENTION_DAYS
               value: {{ .Values.config.dataRetentionDays | quote }}
             - name: DEFAULT_TENANT_RPM

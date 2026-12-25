@@ -30,9 +30,12 @@ func TestOpenAICompatibleModelsAndChatCompletions(t *testing.T) {
 	defer unreg()
 	go func() {
 		for dm := range sess.Downlink {
-			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventThinking, Content: "hmm"})
-			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventDelta, Content: "Hello from Apex!"})
-			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventDone, Timestamp: time.Now().UTC()})
+			exit0 := 0
+			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventToolCall, Step: 1, Tool: "run_shell", ToolInput: `{"command":"echo ok"}`})
+			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventToolResult, Step: 1, Tool: "run_shell", Content: "ok", ExitCode: &exit0, DurationMs: 12})
+			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventThinking, Step: 2, Content: "hmm"})
+			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventDelta, Step: 2, Content: "Hello from Apex!"})
+			svc.RecordBridgeEvent(ctx, protocol.BridgeEvent{Atespace: "default", Task: "helper", ReqID: dm.ReqID, SessionID: dm.SessionID, Type: protocol.EventDone, Step: 2, Timestamp: time.Now().UTC()})
 		}
 	}()
 
@@ -72,11 +75,12 @@ func TestOpenAICompatibleModelsAndChatCompletions(t *testing.T) {
 		t.Fatalf("unexpected completion content: %+v", msg)
 	}
 
-	// 3. Streaming POST /v1/chat/completions.
+	// 3. Streaming POST /v1/chat/completions with reasoning_effort and apex progress chunks.
 	streamBytes, _ := json.Marshal(map[string]any{
-		"model":    "task:helper",
-		"stream":   true,
-		"messages": []any{map[string]any{"role": "user", "content": "Stream hello"}},
+		"model":            "task:helper",
+		"stream":           true,
+		"reasoning_effort": "none",
+		"messages":         []any{map[string]any{"role": "user", "content": "Stream hello"}},
 	})
 	reqStream := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(streamBytes))
 	reqStream.Header.Set("Authorization", "Bearer kak_openai_invoke_key_0123456789")
@@ -87,10 +91,25 @@ func TestOpenAICompatibleModelsAndChatCompletions(t *testing.T) {
 		t.Fatalf("POST /v1/chat/completions stream failed: %d %s", rrStream.Code, rrStream.Body.String())
 	}
 	sseBody := rrStream.Body.String()
-	for _, want := range []string{`"chat.completion.chunk"`, `"reasoning_content":"hmm"`, `"content":"Hello from Apex!"`, `"finish_reason":"stop"`, "data: [DONE]"} {
+	for _, want := range []string{`"chat.completion.chunk"`, `"event":"tool_call"`, `"tool":"run_shell"`, `"step":1`, `"reasoning_content":"hmm"`, `"content":"Hello from Apex!"`, `"finish_reason":"stop"`, "data: [DONE]"} {
 		if !strings.Contains(sseBody, want) {
 			t.Fatalf("stream SSE missing %q\nbody:\n%s", want, sseBody)
 		}
+	}
+
+	// 3b. Invalid reasoning_effort returns HTTP 400.
+	badBytes, _ := json.Marshal(map[string]any{
+		"model":            "task:helper",
+		"reasoning_effort": "invalid-tier",
+		"messages":         []any{map[string]any{"role": "user", "content": "bad"}},
+	})
+	reqBad := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(badBytes))
+	reqBad.Header.Set("Authorization", "Bearer kak_openai_invoke_key_0123456789")
+	reqBad.Header.Set("Content-Type", "application/json")
+	rrBad := httptest.NewRecorder()
+	h.ServeHTTP(rrBad, reqBad)
+	if rrBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected HTTP 400 for invalid reasoning_effort, got %d %s", rrBad.Code, rrBad.Body.String())
 	}
 
 	// 4. After deleting the agent, all API invocation endpoints must immediately return 404 (not 200 or 90s timeout).

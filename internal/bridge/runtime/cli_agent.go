@@ -22,7 +22,7 @@ type CLIAgentSpec struct {
 	CfgMu                                                                                                          *sync.Mutex
 	Locks                                                                                                          *SessionLockMap
 	Bin                                                                                                            *string
-	PrepareConfig                                                                                                  func(homeDir, sessRoot, model, baseURL string, webSearch bool, prof *protocol.BridgeRuntimeProfile) (bool, error)
+	PrepareConfig                                                                                                  func(homeDir, sessRoot, sid, model, baseURL string, webSearch bool, prof *protocol.BridgeRuntimeProfile, sc SessionTurnConfig) (bool, error)
 	ObserveBaseURL                                                                                                 func(baseURL, reqID, sessionID string, emit EmitFunc) (string, func())
 	BuildArgs                                                                                                      func(sessDir, model, toolMode string, enabledTools []string, hasMCP bool, sysPrompt string, override, hasSess bool, userMsg string) []string
 	ExtraEnv                                                                                                       func(homeDir string, prof *protocol.BridgeRuntimeProfile) []string
@@ -102,6 +102,86 @@ func AllowedCollabTargets(prof *protocol.BridgeRuntimeProfile) string {
 		out = append(out, strings.TrimSpace(ca.AgentID), strings.TrimSpace(ca.TaskName))
 	}
 	return strings.Join(slices.DeleteFunc(out, func(s string) bool { return s == "" }), ",")
+}
+
+func splitCollabCSV(items []string) ([]string, bool) {
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range items {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if s == "*" {
+			return nil, true
+		}
+		low := strings.ToLower(s)
+		if !seen[low] {
+			seen[low] = true
+			out = append(out, s)
+		}
+	}
+	return out, false
+}
+
+// EffectiveSessionCollab resolves whether multi-agent collaboration is enabled and the effective
+// comma-separated allowlist (empty = inherit/unrestricted) after applying monotonic session narrowing.
+func EffectiveSessionCollab(cfg bridgecfg.Config, prof *protocol.BridgeRuntimeProfile, sc SessionTurnConfig) (bool, string) {
+	baseEnabled := cfg.Collab.Enabled
+	if prof != nil {
+		baseEnabled = len(prof.CallableAgents) > 0 || strings.TrimSpace(prof.TeamID) != ""
+	}
+	if !baseEnabled {
+		return false, ""
+	}
+	if sc.CollabEnabled != nil && !*sc.CollabEnabled {
+		return false, ""
+	}
+	var baseTargets []string
+	if prof != nil {
+		if raw := AllowedCollabTargets(prof); raw != "" {
+			baseTargets, _ = splitCollabCSV(strings.Split(raw, ","))
+		}
+	} else if len(cfg.Collab.AllowedAgents) > 0 {
+		baseTargets, _ = splitCollabCSV(cfg.Collab.AllowedAgents)
+	}
+	sessTargets, sessStar := splitCollabCSV(sc.CollabAllowedAgents)
+	if sessStar || len(sessTargets) == 0 {
+		return true, strings.Join(baseTargets, ",")
+	}
+	if len(baseTargets) == 0 {
+		return true, strings.Join(sessTargets, ",")
+	}
+	baseSet := make(map[string]bool, len(baseTargets))
+	for _, t := range baseTargets {
+		baseSet[strings.ToLower(t)] = true
+	}
+	var inter []string
+	for _, t := range sessTargets {
+		if baseSet[strings.ToLower(t)] {
+			inter = append(inter, t)
+		}
+	}
+	if len(inter) == 0 {
+		return false, ""
+	}
+	return true, strings.Join(inter, ",")
+}
+
+// MergeSessionSystemPrompt applies session system prompt append/override semantics onto base.
+func MergeSessionSystemPrompt(base string, baseOverride bool, sc SessionTurnConfig) (string, bool) {
+	b := strings.TrimSpace(base)
+	sp := strings.TrimSpace(sc.SystemPrompt)
+	if sp == "" {
+		return b, baseOverride
+	}
+	if strings.EqualFold(strings.TrimSpace(sc.SystemPromptMode), "append") {
+		if b != "" {
+			return b + "\n\n" + sp, baseOverride
+		}
+		return sp, baseOverride
+	}
+	return sp, true
 }
 
 func BuildCLIAgentArgs(eq bool, base []string, offline bool, toolMode string, enabled []string, aliases map[string][]string, skip map[string]bool, hasMCP bool, mcpTool, sysPrompt string, override, hasSess bool, msg string) []string {
@@ -185,6 +265,8 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 	var ws, hasMCP bool
 	var err error
 	var cleanupObs func()
+	sc := SessionTurnConfigFrom(ctx)
+	collabEnabled, collabAllowedCSV := EffectiveSessionCollab(sp.Cfg, prof, sc)
 	WithLock(sp.CfgMu, func() {
 		*sp.Bin = cmp.Or(*sp.Bin, ResolveBinary(sp.ConfiguredBin, sp.Name, sp.WorkspaceDir))
 		bin, ws = *sp.Bin, EffectiveWebSearch(sp.Cfg, prof)
@@ -192,12 +274,12 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 			model = strings.TrimSpace(prof.Model)
 		}
 		baseURL = sp.Cfg.Model.EffectiveBaseURLForWebSearch(ws)
-		if ws && sp.ObserveBaseURL != nil {
+		if sp.ObserveBaseURL != nil {
 			baseURL, cleanupObs = sp.ObserveBaseURL(baseURL, reqID, sid, emit)
 		}
 		if model = cmp.Or(modelOverride, model, sp.Cfg.Model.Model); bin == "" {
 			err = fmt.Errorf("%s", sp.MissingBinErr)
-		} else if hasMCP, err = sp.PrepareConfig(homeDir, sessRoot, model, baseURL, ws, prof); err == nil {
+		} else if hasMCP, err = sp.PrepareConfig(homeDir, sessRoot, sid, model, baseURL, ws, prof, sc); err == nil {
 			err = os.MkdirAll(sessDir, 0o750)
 		}
 	})
@@ -207,11 +289,14 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 	if err != nil {
 		return err
 	}
-	toolMode, enabled, override, parts := sp.Cfg.ToolMode, sp.Cfg.EnabledTools, false, []string{sp.Cfg.SystemPrompt, If(sp.Cfg.Collab.Enabled, sp.StaticCollabHint, "")}
+	toolMode, enabled, basePrompt, baseOverride := sp.Cfg.ToolMode, sp.Cfg.EnabledTools, sp.Cfg.SystemPrompt, false
+	collabHint := If(collabEnabled, sp.StaticCollabHint, "")
 	if prof != nil {
-		toolMode, enabled, override, parts = prof.ToolMode, prof.EnabledTools, prof.PromptMode == "override", []string{prof.SystemPrompt, BuildCallableAgentsHint(prof.CallableAgents)}
+		toolMode, enabled, basePrompt, baseOverride = prof.ToolMode, prof.EnabledTools, prof.SystemPrompt, prof.PromptMode == "override"
+		collabHint = If(collabEnabled, BuildCallableAgentsHint(prof.CallableAgents), "")
 	}
-	sc := SessionTurnConfigFrom(ctx)
+	mergedPrompt, override := MergeSessionSystemPrompt(basePrompt, baseOverride, sc)
+	parts := []string{mergedPrompt, collabHint}
 	if len(sc.Memories) > 0 {
 		memDir, err := SyncSessionMemories(sp.WorkspaceDir, sid, sc.Memories)
 		if err != nil {
@@ -230,7 +315,13 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 	cc := CollabFrom(ctx)
 	cmd.Dir, cmd.Env = EffectiveWorkDir(sp.WorkspaceDir), append(MergeSessionEnv(os.Environ(), sc.Env), "HOME="+homeDir, "OPENAI_API_KEY="+sp.Cfg.Model.APIKey, "OPENAI_BASE_URL="+baseURL,
 		"ANTHROPIC_API_KEY="+sp.Cfg.Model.APIKey, "ANTHROPIC_BASE_URL="+EffectiveBaseURL(baseURL, "anthropic-messages"),
+		"AX_SESSION_ID="+sid, "AX_ENABLE_COLLAB="+If(collabEnabled, "1", "0"),
 		"AX_PARENT_RUN_ID="+reqID, "AX_TRACE_ID="+TraceIDFrom(ctx))
+	if collabEnabled && collabAllowedCSV != "" {
+		cmd.Env = append(cmd.Env, "AX_ALLOWED_COLLAB_AGENTS="+collabAllowedCSV, "AX_COLLAB_ALLOWED_AGENTS="+collabAllowedCSV)
+	} else if !collabEnabled {
+		cmd.Env = append(cmd.Env, "AX_ALLOWED_COLLAB_AGENTS=", "AX_COLLAB_ALLOWED_AGENTS=")
+	}
 	for _, kv := range [][2]string{{"AX_CALLER_AGENT_ID", cc.CallerAgentID}, {"AX_CALLER_AGENT_NAME", cc.CallerAgentName}, {"AX_TEAM_ID", cc.TeamID}, {"AX_CALL_DEPTH", If(cc.CallDepth > 0, fmt.Sprint(cc.CallDepth), "")}} {
 		if kv[1] != "" {
 			cmd.Env = append(cmd.Env, kv[0]+"="+kv[1])

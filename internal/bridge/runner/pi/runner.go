@@ -35,6 +35,10 @@ func (r *Runner) effectiveWebSearch(prof *protocol.BridgeRuntimeProfile) bool {
 }
 
 func (r *Runner) ensureConfig(homeDir, sessRoot, model, baseURL string, ws bool, prof *protocol.BridgeRuntimeProfile) error {
+	return r.ensureConfigForTurn(homeDir, sessRoot, model, baseURL, ws, prof, runtime.SessionTurnConfig{})
+}
+
+func (r *Runner) ensureConfigForTurn(homeDir, sessRoot, model, baseURL string, ws bool, prof *protocol.BridgeRuntimeProfile, sc runtime.SessionTurnConfig) error {
 	agentDir, m := filepath.Join(homeDir, ".pi", "agent"), r.cfg.Model
 	if os.MkdirAll(agentDir, 0o750) != nil || os.MkdirAll(sessRoot, 0o750) != nil {
 		return fmt.Errorf("create pi dirs failed")
@@ -51,13 +55,16 @@ func (r *Runner) ensureConfig(homeDir, sessRoot, model, baseURL string, ws bool,
 		return fmt.Errorf("write models.json: %w", err)
 	}
 	skillsDir := filepath.Join(agentDir, "skills")
-	if prof != nil {
+	if len(sc.Skills) > 0 {
+		err = runtime.CleanAndMaterializeSkills(skillsDir, sc.Skills)
+	} else if prof != nil {
 		err = runtime.CleanAndMaterializeSkills(skillsDir, prof.Skills)
 	} else {
 		err = runtime.MaterializeSkills(skillsDir, r.cfg.SkillsJSON)
 	}
 	if err == nil {
-		if (prof == nil && r.cfg.Collab.Enabled) || (prof != nil && (len(prof.CallableAgents) > 0 || strings.TrimSpace(prof.TeamID) != "")) {
+		collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc)
+		if collabEnabled {
 			runtime.WriteCollabSkill(skillsDir)
 		} else {
 			_ = os.RemoveAll(filepath.Join(skillsDir, "ax-hub-collab"))
@@ -72,8 +79,8 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		Name: "pi", MissingBinErr: "未在沙箱镜像中找到 pi 可执行文件", WebSearchHint: proxy.NativeWebSearchHint,
 		StaticCollabHint: "Call specialist Agents via `" + runtime.ResolveSelfExecutable() + " collab list|call|board-post|board-read`.",
 		Cfg:              r.cfg, WorkspaceDir: r.workspaceDir, DefaultHome: r.piHome, DefaultSessDir: r.sessionDir, CfgMu: &r.cfgMu, Locks: &r.locks, Bin: &r.piBin, ConfiguredBin: r.cfg.PIBin,
-		PrepareConfig: func(h, s, m, baseURL string, ws bool, p *protocol.BridgeRuntimeProfile) (bool, error) {
-			return false, r.ensureConfig(h, s, m, baseURL, ws, p)
+		PrepareConfig: func(h, s, _, m, baseURL string, ws bool, p *protocol.BridgeRuntimeProfile, sc runtime.SessionTurnConfig) (bool, error) {
+			return false, r.ensureConfigForTurn(h, s, m, baseURL, ws, p, sc)
 		},
 		ObserveBaseURL: func(baseURL, reqID, sid string, emit runtime.EmitFunc) (string, func()) {
 			return proxy.RegisterTurnObserver(baseURL, reqID, sid, "pi", emit)

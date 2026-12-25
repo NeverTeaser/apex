@@ -17,7 +17,7 @@ import (
 )
 
 func isInternalObjectKey(k string) bool {
-	return strings.HasPrefix(k, transcriptPrefix) || strings.HasPrefix(k, registryPrefix) || strings.HasPrefix(k, teamsPrefix) || strings.HasPrefix(k, wsBundlePrefix)
+	return strings.HasPrefix(k, "_") || strings.HasPrefix(k, transcriptPrefix) || strings.HasPrefix(k, registryPrefix) || strings.HasPrefix(k, teamsPrefix) || strings.HasPrefix(k, wsBundlePrefix) || strings.HasPrefix(k, skillBundlePrefix) || strings.HasPrefix(k, sessionSnapshotPrefix)
 }
 
 func (s *HubService) StoreArtifact(ctx context.Context, atespace, task, reqID, filename, contentType string, data []byte) (protocol.ArtifactInfo, error) {
@@ -75,6 +75,12 @@ func (s *HubService) validateArtifactKeyAccess(ctx context.Context, key string, 
 		return "", err
 	}
 	if parts := strings.SplitN(clean, "/", 3); len(parts) == 3 && parts[0] != "" && parts[1] != "" {
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(parts[0], activeNS) {
+			return "", errForbid("无权在当前租户空间访问该产物")
+		}
+		if parts[1] == sharedUploadTaskBucket {
+			return clean, s.RequireTenantAccess(ctx, parts[0], pick(manage, "developer", "caller"))
+		}
 		return clean, pick(manage, s.requireTaskManage, s.requireTaskAccess)(ctx, parts[0], parts[1])
 	}
 	return clean, forbidIf(!domain.IsAdmin(ctx), "无权访问该产物")

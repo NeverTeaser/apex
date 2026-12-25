@@ -289,7 +289,7 @@ func TestProp_BUG24_ParseEgressTargetProperties(t *testing.T) {
 
 func TestProp_BUG25_WorkspaceDefaultResourcesAndValidation(t *testing.T) {
 	svc := NewHubService(config.Config{}, nil, nil, nil, NewSessionHub(), nil, "")
-	if svc.defaultTaskCPU() != "500m" || svc.defaultTaskMemory() != "1Gi" {
+	if svc.defaultTaskCPU() != "2" || svc.defaultTaskMemory() != "2Gi" {
 		t.Fatal("unexpected defaults")
 	}
 	testutil.Check(t, "BUG-25 invalid resource rejection", 125, 150,

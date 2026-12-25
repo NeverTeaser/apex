@@ -7,12 +7,14 @@ import hashlib
 import hmac
 import http
 import json
+import mimetypes
 import socket
 import ssl
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, AsyncGenerator, Callable, Generator, Mapping, Optional, Union
 
 from .types import (
@@ -418,9 +420,12 @@ class ApexClient:
         data: Optional[bytes] = None
         req_extra = dict(extra_headers) if extra_headers else {}
         if body is not None:
-            payload = _serialize_body(body)
-            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            req_extra.setdefault("Content-Type", "application/json")
+            if isinstance(body, (bytes, bytearray)):
+                data = bytes(body)
+            else:
+                payload = _serialize_body(body)
+                data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                req_extra.setdefault("Content-Type", "application/json")
 
         headers = self._build_headers(
             tenant_id=tenant_id,
@@ -800,6 +805,10 @@ class ApexClient:
         memory_ids: Optional[Sequence[str]] = None,
         env_profile_ids: Optional[Sequence[str]] = None,
         extra_env: Optional[Mapping[str, str]] = None,
+        system_prompt: Optional[str] = None,
+        system_prompt_mode: Optional[str] = None,
+        collab_enabled: Optional[bool] = None,
+        collab_allowed_agents: Optional[Sequence[str]] = None,
         max_steps: Optional[int] = None,
         tenant_id: Optional[str] = None,
         end_user_id: Optional[str] = None,
@@ -818,6 +827,14 @@ class ApexClient:
             payload["env_profile_ids"] = list(env_profile_ids)
         if extra_env is not None:
             payload["extra_env"] = dict(extra_env)
+        if system_prompt is not None:
+            payload["system_prompt"] = system_prompt
+        if system_prompt_mode is not None:
+            payload["system_prompt_mode"] = system_prompt_mode
+        if collab_enabled is not None:
+            payload["collab_enabled"] = collab_enabled
+        if collab_allowed_agents is not None:
+            payload["collab_allowed_agents"] = list(collab_allowed_agents)
         if max_steps is not None:
             payload["max_steps"] = max_steps
         data = self.call_rpc(
@@ -1132,6 +1149,49 @@ class ApexClient:
         if not isinstance(raw, list):
             return []
         return [ArtifactInfo.from_dict(item) for item in raw if isinstance(item, Mapping)]
+
+    def upload_file(
+        self,
+        filename: str,
+        data: bytes,
+        *,
+        task: Optional[str] = None,
+        content_type: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        end_user_id: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        timeout: Optional[float] = None,
+        options: Optional[CallOptions] = None,
+    ) -> ArtifactInfo:
+        boundary = f"----ApexSDK{uuid.uuid4().hex}"
+        safe_name = (filename or "file").replace('"', "_")
+        guessed_ct = content_type or mimetypes.guess_type(safe_name)[0] or "application/octet-stream"
+        parts: list[bytes] = []
+        if task:
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="task"\r\n\r\n{task}\r\n'.encode("utf-8")
+            )
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{safe_name}"\r\nContent-Type: {guessed_ct}\r\n\r\n'.encode("utf-8")
+            + data
+            + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+        with self._open_request(
+            "POST",
+            "/rpc/v1/files/upload",
+            body=body,
+            extra_headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            tenant_id=tenant_id,
+            end_user_id=end_user_id,
+            trace_id=trace_id,
+            timeout=timeout,
+            options=options,
+        ) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+        parsed = json.loads(raw) if raw.strip() else {}
+        return ArtifactInfo.from_dict(parsed if isinstance(parsed, Mapping) else {})
 
     def download_artifact(
         self,
@@ -1630,6 +1690,10 @@ class AsyncApexClient:
         memory_ids: Optional[Sequence[str]] = None,
         env_profile_ids: Optional[Sequence[str]] = None,
         extra_env: Optional[Mapping[str, str]] = None,
+        system_prompt: Optional[str] = None,
+        system_prompt_mode: Optional[str] = None,
+        collab_enabled: Optional[bool] = None,
+        collab_allowed_agents: Optional[Sequence[str]] = None,
         max_steps: Optional[int] = None,
         tenant_id: Optional[str] = None,
         end_user_id: Optional[str] = None,
@@ -1645,6 +1709,10 @@ class AsyncApexClient:
             memory_ids=memory_ids,
             env_profile_ids=env_profile_ids,
             extra_env=extra_env,
+            system_prompt=system_prompt,
+            system_prompt_mode=system_prompt_mode,
+            collab_enabled=collab_enabled,
+            collab_allowed_agents=collab_allowed_agents,
             max_steps=max_steps,
             tenant_id=tenant_id,
             end_user_id=end_user_id,
@@ -1948,6 +2016,32 @@ class AsyncApexClient:
         return await asyncio.to_thread(
             self._sync.list_artifacts,
             task,
+            tenant_id=tenant_id,
+            end_user_id=end_user_id,
+            trace_id=trace_id,
+            timeout=timeout,
+            options=options,
+        )
+
+    async def upload_file(
+        self,
+        filename: str,
+        data: bytes,
+        *,
+        task: Optional[str] = None,
+        content_type: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        end_user_id: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        timeout: Optional[float] = None,
+        options: Optional[CallOptions] = None,
+    ) -> ArtifactInfo:
+        return await asyncio.to_thread(
+            self._sync.upload_file,
+            filename,
+            data,
+            task=task,
+            content_type=content_type,
             tenant_id=tenant_id,
             end_user_id=end_user_id,
             trace_id=trace_id,

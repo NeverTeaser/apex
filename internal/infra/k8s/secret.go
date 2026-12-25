@@ -20,7 +20,66 @@ import (
 	"time"
 )
 
-const coreDNSServerKey, coreDNSHostsKey = "apex-egress.server", "apex-egress.hosts"
+const (
+	coreDNSServerKey = "apex-egress.server"
+	coreDNSHostsKey  = "apex-egress.hosts"
+)
+
+func buildCoreDNSTemplateBlock(aliasZone string) string {
+	escapedZone := strings.ReplaceAll(aliasZone, ".", `\.`)
+	return fmt.Sprintf(`# BEGIN APEX EGRESS ALIAS
+%s:53 {
+    errors
+    template IN A %s {
+        match ^ip-([0-9]+)-([0-9]+)-([0-9]+)-([0-9]+)\.%s\.$
+        answer "{{ .Name }} 60 IN A {{ index .Match 1 }}.{{ index .Match 2 }}.{{ index .Match 3 }}.{{ index .Match 4 }}"
+    }
+    template IN AAAA %s {
+        match ^ip-([0-9]+)-([0-9]+)-([0-9]+)-([0-9]+)\.%s\.$
+        rcode NOERROR
+    }
+}
+# END APEX EGRESS ALIAS
+`, aliasZone, aliasZone, escapedZone, aliasZone, escapedZone)
+}
+
+// ensureStandardCoreDNSTemplate checks kube-system/coredns Corefile.
+// If the cluster uses standard K8s CoreDNS (without K3s coredns-custom imports), it idempotently
+// appends a template server block for aliasZone and returns handled=true.
+func (c *Client) ensureStandardCoreDNSTemplate(ctx context.Context, aliasZone string) (handled bool, err error) {
+	status, data, gerr := c.doK8s(ctx, http.MethodGet, "kube-system/configmaps/coredns", nil, true, "get configmap kube-system/coredns")
+	if gerr != nil || status == http.StatusNotFound {
+		return false, nil
+	}
+	corefile := data["Corefile"]
+	if strings.TrimSpace(corefile) == "" || strings.Contains(corefile, "/etc/coredns/custom") {
+		return false, nil
+	}
+	if strings.Contains(strings.ToLower(corefile), strings.ToLower(aliasZone)+":53") {
+		return true, nil
+	}
+	if !strings.HasSuffix(corefile, "\n") {
+		corefile += "\n"
+	}
+	data["Corefile"] = corefile + buildCoreDNSTemplateBlock(aliasZone)
+	_, _, err = c.doK8s(ctx, http.MethodPut, "kube-system/configmaps/coredns", map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata":   map[string]any{"name": "coredns", "namespace": "kube-system"},
+		"data":       data,
+	}, false, "sync configmap kube-system/coredns")
+	return true, err
+}
+
+// EnsureCoreDNSEgressZone idempotently ensures standard K8s CoreDNS resolves ip-A-B-C-D.<aliasZone>.
+func (c *Client) EnsureCoreDNSEgressZone(ctx context.Context, aliasZone string) error {
+	aliasZone = cmp.Or(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(aliasZone)), "."), "egress.apex.local")
+	if c == nil || !dnsHostRe.MatchString(aliasZone) {
+		return fmt.Errorf("cannot sync CoreDNS alias zone %q", aliasZone)
+	}
+	_, err := c.ensureStandardCoreDNSTemplate(ctx, aliasZone)
+	return err
+}
 
 var (
 	// INV-17b: strict RFC-1123 name validation prevents K8s API path traversal.
@@ -138,6 +197,9 @@ func (c *Client) SyncCoreDNSIPAliases(ctx context.Context, aliasZone string, ipT
 			return fmt.Errorf("invalid CoreDNS alias entry ip=%q host=%q", ip, host)
 		}
 		cleanEntries[host] = ip
+	}
+	if handled, cerr := c.ensureStandardCoreDNSTemplate(ctx, aliasZone); handled {
+		return cerr
 	}
 	status, data, err := c.doK8s(ctx, http.MethodGet, "kube-system/configmaps/coredns-custom", nil, true, "get configmap kube-system/coredns-custom")
 	if err != nil {

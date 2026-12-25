@@ -120,43 +120,44 @@ func gFilter[V any](mu *sync.Mutex, sp *[]V, keep func(V) bool, limit int) []V {
 
 // MemMeta is a full thread-safe in-memory MetadataStore for unit/integration/property tests.
 type MemMeta struct {
-	Mu               sync.Mutex
-	Templates        map[string]domain.AgentTemplate
-	Workspaces       map[string]domain.UserWorkspaceRecord
-	TaskOwners       map[string]domain.TaskOwnerRecord
-	Teams            map[string]domain.AgentTeam
-	Board            map[string][]domain.TeamBoardMessage
-	Sessions         map[string][]tSess
-	Msgs             map[string][]tMsg
-	Runs             map[string]*domain.AgentRun
-	Events           map[string][]evRec
-	Models           map[string]domain.ModelConfig
-	Users            map[string]domain.User
-	UserSess         map[string]domain.UserSession
-	Keys             map[string]domain.APIKey
-	Tenants          map[string]domain.Tenant
-	Members          map[string]domain.TenantMember
-	Webhooks         map[string]domain.Webhook
-	Deliveries       []domain.WebhookDelivery
-	Skills           map[string]domain.Skill
-	MCPs             map[string]domain.MCPServer
-	EnvProfiles      map[string]domain.EnvProfile
-	Memories         map[string]domain.Memory
-	MemoryVersions   map[string][]domain.MemoryVersion
-	DreamJobs        map[string]domain.MemoryDreamJob
-	SessionConfigs   map[string]domain.SessionConfig
-	Agents           map[string]domain.SmartAgent
-	Artifacts        map[string]protocol.ArtifactInfo
-	Quotas           map[string]domain.TenantQuota
-	AuditLogs        []domain.AuditLog
-	Outbox           map[string]domain.WebhookOutboxItem
-	Approvals        map[string]domain.ToolApproval
-	AgentVersions    map[string][]domain.SmartAgentVersion
-	ApprovalPolicies map[string][]string
-	Starts           map[string]int64
-	NextStartID      int64
-	Stats            domain.RunStats
-	AutoTenant       bool
+	Mu                sync.Mutex
+	Templates         map[string]domain.AgentTemplate
+	Workspaces        map[string]domain.UserWorkspaceRecord
+	TaskOwners        map[string]domain.TaskOwnerRecord
+	Teams             map[string]domain.AgentTeam
+	Board             map[string][]domain.TeamBoardMessage
+	Sessions          map[string][]tSess
+	Msgs              map[string][]tMsg
+	Runs              map[string]*domain.AgentRun
+	Events            map[string][]evRec
+	Models            map[string]domain.ModelConfig
+	Users             map[string]domain.User
+	UserSess          map[string]domain.UserSession
+	Keys              map[string]domain.APIKey
+	Tenants           map[string]domain.Tenant
+	Members           map[string]domain.TenantMember
+	Webhooks          map[string]domain.Webhook
+	Deliveries        []domain.WebhookDelivery
+	Triggers          map[string]domain.AgentTrigger
+	TriggerDeliveries []domain.TriggerDelivery
+	Skills            map[string]domain.Skill
+	MCPs              map[string]domain.MCPServer
+	EnvProfiles       map[string]domain.EnvProfile
+	Memories          map[string]domain.Memory
+	MemoryVersions    map[string][]domain.MemoryVersion
+	DreamJobs         map[string]domain.MemoryDreamJob
+	SessionConfigs    map[string]domain.SessionConfig
+	HarnessAgents     map[string]domain.HarnessAgent
+	SessionSandboxes  map[string]domain.SessionSandboxLease
+	Artifacts         map[string]protocol.ArtifactInfo
+	Quotas            map[string]domain.TenantQuota
+	AuditLogs         []domain.AuditLog
+	Outbox            map[string]domain.WebhookOutboxItem
+	Approvals         map[string]domain.ToolApproval
+	Starts            map[string]int64
+	NextStartID       int64
+	Stats             domain.RunStats
+	AutoTenant        bool
 }
 
 func NewMemMeta() *MemMeta {
@@ -167,22 +168,23 @@ func NewMemMeta() *MemMeta {
 		Msgs: map[string][]tMsg{}, Runs: map[string]*domain.AgentRun{}, Events: map[string][]evRec{},
 		Models: map[string]domain.ModelConfig{}, Users: map[string]domain.User{}, UserSess: map[string]domain.UserSession{},
 		Keys: map[string]domain.APIKey{}, Tenants: map[string]domain.Tenant{"default": {ID: "default", Slug: "default", Name: "Default"}},
-		Members: map[string]domain.TenantMember{}, Webhooks: map[string]domain.Webhook{}, Skills: map[string]domain.Skill{},
+		Members: map[string]domain.TenantMember{}, Webhooks: map[string]domain.Webhook{}, Triggers: map[string]domain.AgentTrigger{}, Skills: map[string]domain.Skill{},
 		MCPs: map[string]domain.MCPServer{}, EnvProfiles: map[string]domain.EnvProfile{}, Memories: map[string]domain.Memory{},
 		MemoryVersions: map[string][]domain.MemoryVersion{}, DreamJobs: map[string]domain.MemoryDreamJob{}, SessionConfigs: map[string]domain.SessionConfig{},
-		Agents:    map[string]domain.SmartAgent{},
-		Artifacts: map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
+		HarnessAgents:    map[string]domain.HarnessAgent{},
+		SessionSandboxes: map[string]domain.SessionSandboxLease{},
+		Artifacts:        map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
 		Outbox: map[string]domain.WebhookOutboxItem{}, Approvals: map[string]domain.ToolApproval{},
-		AgentVersions: map[string][]domain.SmartAgentVersion{}, ApprovalPolicies: map[string][]string{}, Starts: map[string]int64{},
+		Starts: map[string]int64{},
 	}
 }
 
 func (m *MemMeta) Ping(cx) error                             { return nil }
-func (m *MemMeta) CurrentMigrationVersion(cx) (int64, error) { return 24, nil }
-func (m *MemMeta) GetRunStats(cx, string, string, string, string, *time.Time) (domain.RunStats, error) {
+func (m *MemMeta) CurrentMigrationVersion(cx) (int64, error) { return 27, nil }
+func (m *MemMeta) GetRunStats(cx, string, string, string, *time.Time) (domain.RunStats, error) {
 	return m.Stats, nil
 }
-func (m *MemMeta) ListGlobalSessions(cx, string, string, string, string, string, int, int) ([]domain.GlobalSessionSummary, error) {
+func (m *MemMeta) ListGlobalSessions(cx, string, string, string, string, int, int) ([]domain.GlobalSessionSummary, error) {
 	return nil, nil
 }
 func (m *MemMeta) Lifecycle(_ cx, f domain.LifecycleFilter) (domain.LifecycleReport, error) {
@@ -347,7 +349,13 @@ func (m *MemMeta) UpdateRunMetrics(_ cx, runID string, mt domain.RunFinishMetric
 }
 func (m *MemMeta) ListRuns(_ cx, f domain.RunFilter) (domain.RunListResult, error) {
 	out := gRunList(&m.Mu, m.Runs, func(r *domain.AgentRun) bool {
-		return (f.Atespace == "" || r.Atespace == f.Atespace) && (f.TaskName == "" || r.TaskName == f.TaskName) && (f.Status == "" || r.Status == f.Status) && (f.EndUserID == "" || r.EndUserID == f.EndUserID)
+		return (f.Atespace == "" || r.Atespace == f.Atespace) &&
+			(f.TaskName == "" || r.TaskName == f.TaskName) &&
+			(f.SessionID == "" || r.SessionID == f.SessionID) &&
+			(f.Source == "" || r.Source == f.Source) &&
+			(f.Status == "" || r.Status == f.Status) &&
+			(f.EndUserID == "" || r.EndUserID == f.EndUserID) &&
+			(!f.RootOnly || f.Source == domain.RunSourceCollab || (r.ParentRunID == "" && r.Source != domain.RunSourceCollab))
 	})
 	return domain.RunListResult{Runs: out, Total: len(out)}, nil
 }

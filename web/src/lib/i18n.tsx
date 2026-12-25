@@ -98,37 +98,38 @@ const EN_BUILTIN_TEMPLATES: Record<string, Partial<Pick<AgentTemplate, 'name' | 
   'builtin-react': {
     name: 'Default Runtime',
     badge: 'Default',
-    description: 'Built-in pure Go runtime with minimal memory footprint, supporting file tools, Skills, MCP, web search, and multi-agent collaboration.',
-    session: 'Auto-persisted',
+    description: 'Built-in Go harness with stateless turns, on-demand sandboxes, auto context compaction, Skills, MCP, web search, and collaboration.',
+    session: 'Auto-persisted + Auto-compacted',
   },
   omp: {
     name: 'OMP',
-    badge: 'Coding Agent',
-    description: 'Preinstalled omp with MCP & Skills support (auto-enables warm ACP mode on v19+, seamlessly falls back to JSONL on older versions).',
+    badge: 'Developer',
+    description: 'Preinstalled omp coding agent with MCP and Skills support for developers.',
     session: 'Auto-persisted',
   },
   pi: {
     name: 'Pi',
-    badge: 'Coding Agent',
-    description: 'Preinstalled pi-coding-agent + Node 22 with Skills support.',
+    badge: 'Developer',
+    description: 'Preinstalled pi-coding-agent with Node 22 and Skills support for developers.',
     session: 'Auto-persisted',
   },
   acp: {
     name: 'ACP Agent',
-    badge: 'Standard Protocol',
-    description: 'Generic Agent Client Protocol (ACP v1) runtime hosting any ACP-compliant coding agent out of the box with warm sessions, suspend/resume, MCP proxy, Skills sync, and HITL approvals.',
+    badge: 'Developer',
+    description: 'Generic Agent Client Protocol runtime for external ACP coding agents such as OpenCode, Gemini CLI, and Claude Code ACP.',
     session: 'Auto-persisted',
   },
   'cli-json': {
     name: 'Custom CLI',
-    badge: 'Custom',
-    description: 'Host any custom CLI command or script emitting JSONL stdout events.',
+    badge: 'Developer',
+    description: 'Host custom CLI commands or scripts emitting JSONL stdout events for developers.',
     session: 'Auto-persisted',
   },
 };
 
 const EN_BADGE_MAP: Record<string, string> = {
   默认: 'Default',
+  开发者: 'Developer',
   标准协议: 'Standard Protocol',
   自定义: 'Custom',
   自定义脚本: 'Custom Script',

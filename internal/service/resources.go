@@ -155,19 +155,9 @@ func (s *HubService) GetSystemResourceStatus(ctx context.Context, forceRefresh b
 	}
 	wg.Wait()
 
-	// Aggregate pool capacity from ready worker pool pods
-	pool := domain.ResourcePoolSummary{}
-	for _, w := range clusterSnap.Workers {
-		pool.WorkerCount++
-		if w.Ready {
-			pool.ReadyWorkerCount++
-			pool.CapacityCPUMillicores += w.CPULimitMillicores
-			pool.CapacityMemoryBytes += w.MemoryLimitBytes
-			if w.CPULimitMillicores > pool.MaxSingleWorkerCPUMillicores {
-				pool.MaxSingleWorkerCPUMillicores = w.CPULimitMillicores
-			}
-		}
-	}
+	// Aggregate pool capacity from ready worker pool pods.
+	// When a worker pod has no explicit limits, Kubernetes Downward API falls back to its node's allocatable capacity.
+	pool := aggregateWorkerPoolCapacity(clusterSnap.Nodes, clusterSnap.Workers)
 
 	// Inspect all tasks and sum running sandbox allocations
 	runningSandboxes := make([]domain.RunningSandboxResource, 0)
@@ -443,4 +433,59 @@ func (s *HubService) SuspendIdleSandboxes(ctx context.Context, req domain.Suspen
 		s.resourceCache.Delete("admin:resources")
 	}
 	return res, nil
+}
+
+func firstPositive(a, b int64) int64 {
+	if a > 0 {
+		return a
+	}
+	return b
+}
+
+func aggregateWorkerPoolCapacity(nodes []domain.ClusterNodeInfo, workers []domain.WorkerPoolPodInfo) domain.ResourcePoolSummary {
+	nodeByName := make(map[string]domain.ClusterNodeInfo, len(nodes))
+	for _, nd := range nodes {
+		nodeByName[nd.Name] = nd
+	}
+
+	var pool domain.ResourcePoolSummary
+	explicitCPU, explicitMem := map[string]int64{}, map[string]int64{}
+	unboundedCPU, unboundedMem := map[string]int64{}, map[string]int64{}
+	for i := range workers {
+		w := &workers[i]
+		pool.WorkerCount++
+		cpuUnbounded, memUnbounded := w.CPULimitMillicores <= 0, w.MemoryLimitBytes <= 0
+		if nd, ok := nodeByName[w.NodeName]; ok {
+			if cpuUnbounded {
+				w.CPULimitMillicores = firstPositive(nd.CPUAllocatableMillis, nd.CPUCapacityMillicores)
+			}
+			if memUnbounded {
+				w.MemoryLimitBytes = firstPositive(nd.MemoryAllocatableBytes, nd.MemoryCapacityBytes)
+			}
+		}
+		if !w.Ready {
+			continue
+		}
+		pool.ReadyWorkerCount++
+		if cpuUnbounded {
+			unboundedCPU[w.NodeName] = max(unboundedCPU[w.NodeName], w.CPULimitMillicores)
+		} else {
+			pool.CapacityCPUMillicores += w.CPULimitMillicores
+			explicitCPU[w.NodeName] += w.CPULimitMillicores
+		}
+		if memUnbounded {
+			unboundedMem[w.NodeName] = max(unboundedMem[w.NodeName], w.MemoryLimitBytes)
+		} else {
+			pool.CapacityMemoryBytes += w.MemoryLimitBytes
+			explicitMem[w.NodeName] += w.MemoryLimitBytes
+		}
+		pool.MaxSingleWorkerCPUMillicores = max(pool.MaxSingleWorkerCPUMillicores, w.CPULimitMillicores)
+	}
+	for nodeName, nodeCPU := range unboundedCPU {
+		pool.CapacityCPUMillicores += max(int64(0), nodeCPU-explicitCPU[nodeName])
+	}
+	for nodeName, nodeMem := range unboundedMem {
+		pool.CapacityMemoryBytes += max(int64(0), nodeMem-explicitMem[nodeName])
+	}
+	return pool
 }

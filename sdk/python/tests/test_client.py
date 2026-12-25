@@ -642,7 +642,7 @@ class ApexClientTest(unittest.TestCase):
                 enable_collab=True,
                 collab_allowed_agents=["reviewer"],
                 env_profile_ids=["ep-1"],
-                env={"FOO": "bar"},
+                extra_env={"FOO": "bar"},
             )
         )
         self.assertEqual(created["metadata"]["name"], "analyst")
@@ -656,6 +656,7 @@ class ApexClientTest(unittest.TestCase):
         self.assertTrue(self.state.last_body["enable_collab"])
         self.assertEqual(self.state.last_body["collab_allowed_agents"], ["reviewer"])
         self.assertEqual(self.state.last_body["env_profile_ids"], ["ep-1"])
+        self.assertEqual(self.state.last_body["extra_env"], {"FOO": "bar"})
 
         self.assertEqual(client.suspend_task("coder")["status"]["phase"], "Suspended")
         self.assertEqual(client.resume_task("coder")["status"]["phase"], "Running")

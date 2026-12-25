@@ -13,16 +13,16 @@ import (
 
 type (
 	ModelConfig struct {
-		BaseURL, DirectBaseURL, APIKey, Model, Protocol, AuthHeaderMode string
-		ContextWindow, MaxTokens                                        int
-		ReasoningOverride                                               *bool
+		BaseURL, DirectBaseURL, APIKey, Model, Protocol, AuthHeaderMode, ReasoningEffort string
+		ContextWindow, MaxTokens                                                         int
+		ReasoningOverride                                                                *bool
 	}
 	CollabConfig struct {
-		Enabled                                                      bool
-		TeamID, CallerAgentID, CallerAgentName, ParentRunID, TraceID string
-		CallDepth                                                    int
-		AllowedAgents                                                []string
-		AllowedSet                                                   map[string]bool
+		Enabled                                                                 bool
+		TeamID, CallerAgentID, CallerAgentName, SessionID, ParentRunID, TraceID string
+		CallDepth                                                               int
+		AllowedAgents                                                           []string
+		AllowedSet                                                              map[string]bool
 	}
 	Config struct {
 		PlatformURL, TaskName, Atespace, BridgeToken, WorkspaceDir  string
@@ -38,7 +38,7 @@ type (
 	}
 )
 
-const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=builtin-react|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT cli_command=|AGENT_CLI_CMD max_steps=30|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS tool_permissions=|AX_TOOL_PERMISSIONS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID`
+const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=tool-exec|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT agent_description=|AGENT_DESCRIPTION cli_command=|AGENT_CLI_CMD max_steps=0|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS tool_permissions=|AX_TOOL_PERMISSIONS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING ai_reasoning_effort=|AI_REASONING_EFFORT enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME session_id=|AX_SESSION_ID call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID`
 
 func (m ModelConfig) EffectiveBaseURLForWebSearch(ws bool) string {
 	if !ws && strings.TrimSpace(m.DirectBaseURL) != "" {
@@ -83,8 +83,8 @@ func Load(configPath string) (Config, error) {
 	if ctxWin <= 0 {
 		ctxWin = map[bool]int{true: 200000, false: 131072}[proto == "anthropic-messages"]
 	}
-	if maxSteps < 1 || maxSteps > 100 {
-		maxSteps = 30
+	if maxSteps < 0 {
+		maxSteps = 0
 	}
 	var reasoningPtr *bool
 	if b, ok := parseBool(gs("ai_reasoning")); ok {
@@ -103,7 +103,7 @@ func Load(configPath string) (Config, error) {
 		PlatformURL: strings.TrimRight(cmp.Or(gs("platform_url"), "http://ax-platform.ax-system.svc.cluster.local:8080"), "/"),
 		TaskName:    cmp.Or(gs("task_name"), "unknown-task"), Atespace: cmp.Or(gs("atespace"), "default"),
 		BridgeToken: gs("bridge_token"), WorkspaceDir: cmp.Or(gs("workspace_dir"), "/workspace"),
-		Runner: cmp.Or(gs("runner"), "builtin-react"), SystemPrompt: gs("system_prompt"), CLICommand: gs("cli_command"),
+		Runner: cmp.Or(gs("runner"), "tool-exec"), SystemPrompt: cmp.Or(gs("system_prompt"), fallbackAgentDescription(gs("agent_description"))), CLICommand: gs("cli_command"),
 		MaxSteps: maxSteps, Offline: offline, WebSearch: webSearch, OMPBin: gs("omp_bin"), PIBin: gs("pi_bin"),
 		MCPJSON: gs("mcp_json"), SkillsJSON: gs("skills_json"), ToolMode: strings.ToLower(gs("tool_mode")),
 		EnabledTools: splitCSV(gs("enabled_tools")), ApprovalTools: splitCSV(gs("approval_tools")), ToolPermissions: parseToolPermissions(gs("tool_permissions")), EgressIPHints: gs("egress_ip_hints"),
@@ -112,10 +112,11 @@ func Load(configPath string) (Config, error) {
 			APIKey:  cmp.Or(gs("openai_api_key"), "placeholder"), Model: cmp.Or(gs("ai_model"), "gpt-4o-mini"),
 			Protocol: proto, AuthHeaderMode: map[bool]string{true: "x-api-key", false: "bearer"}[strings.EqualFold(gs("ai_auth_header_mode"), "x-api-key")],
 			ContextWindow: ctxWin, MaxTokens: maxTok, ReasoningOverride: reasoningPtr,
+			ReasoningEffort: strings.ToLower(gs("ai_reasoning_effort")),
 		},
 		Collab: CollabConfig{
 			Enabled: enableCollab, TeamID: gs("team_id"), CallerAgentID: gs("caller_agent_id"),
-			CallerAgentName: gs("caller_agent_name"), CallDepth: v.GetInt("call_depth"),
+			CallerAgentName: gs("caller_agent_name"), SessionID: gs("session_id"), CallDepth: v.GetInt("call_depth"),
 			AllowedAgents: allowedList, AllowedSet: allowedSet, ParentRunID: gs("parent_run_id"), TraceID: gs("trace_id"),
 		},
 	}, nil
@@ -164,6 +165,16 @@ func parseToolPermissions(raw string) map[string]string {
 	}
 	return out
 }
+func fallbackAgentDescription(desc string) string {
+	d := strings.TrimSpace(desc)
+	switch d {
+	case "", "Managed AI agent sandbox hosted on AX Agent Hub.", "Stateless-brain managed agent hosted on Apex.":
+		return ""
+	default:
+		return d
+	}
+}
+
 func parseBool(s string) (bool, bool) {
 	switch strings.ToLower(s) {
 	case "":

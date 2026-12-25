@@ -41,20 +41,20 @@ func BenchmarkAnthropicStream_5000Chunks(b *testing.B) {
 	}))
 	defer srv.Close()
 
-	r := New(bridgecfg.Config{
-		WorkspaceDir: b.TempDir(),
-		Model:        bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "claude-sonnet", Protocol: "anthropic"},
-	}, nil)
-	r.httpClient = srv.Client()
-	sess := &persistedSession{SessionID: "s1", Messages: []chatMessage{{Role: "user", Content: "hi"}}}
-	rt := &turnRuntime{model: "claude-sonnet"}
+	req := LLMStreamRequest{
+		ReqID:     "req-1",
+		SessionID: "s1",
+		ModelCfg:  bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "claude-sonnet", Protocol: "anthropic-messages"},
+		Model:     "claude-sonnet",
+		Messages:  []LLMMessage{{Role: "user", Content: "hi"}},
+	}
 	emit := func(protocol.BridgeEvent) {}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var usage runtime.TurnUsageAccumulator
-		msg, err := r.callAnthropicMessagesStream(context.Background(), "req-1", sess, rt, &usage, emit)
+		msg, err := CallLLMStream(context.Background(), srv.Client(), req, &usage, emit)
 		if err != nil || len(msg.ToolCalls) != 1 {
 			b.Fatalf("stream failed: err=%v tc=%d", err, len(msg.ToolCalls))
 		}
@@ -73,12 +73,12 @@ func BenchmarkExecGrepSearch_500Files(b *testing.B) {
 		}
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("file_%03d.go", i)), []byte(content), 0o644)
 	}
-	r := New(bridgecfg.Config{WorkspaceDir: ws}, nil)
+	te := NewToolExecutor(bridgecfg.Config{WorkspaceDir: ws}, nil)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out, code := r.execGrepSearch("UNIQUE_NEEDLE_SENTINEL_99", ".", "*.go", false, 50)
+		out, code := te.execGrepSearch("UNIQUE_NEEDLE_SENTINEL_99", ".", "*.go", false, 50)
 		if code != 0 || !strings.Contains(out, "file_377.go") {
 			b.Fatalf("unexpected grep: code=%d out=%q", code, out)
 		}
@@ -92,12 +92,12 @@ func BenchmarkExecReadFile_4MB_Head50(b *testing.B) {
 		fmt.Fprintf(&sb, "line %06d: payload text for benchmark read_file head window check\n", i+1)
 	}
 	_ = os.WriteFile(filepath.Join(ws, "big.log"), []byte(sb.String()), 0o644)
-	r := New(bridgecfg.Config{WorkspaceDir: ws}, nil)
+	te := NewToolExecutor(bridgecfg.Config{WorkspaceDir: ws}, nil)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out, code := r.execReadFile("big.log", 1, 50)
+		out, code := te.execReadFile("big.log", 1, 50)
 		if code != 0 || !strings.Contains(out, "line 000050") {
 			b.Fatalf("unexpected read: code=%d", code)
 		}

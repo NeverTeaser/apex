@@ -31,6 +31,11 @@ RUN set -eu; \
     mv "/tmp/${asset}" /out-omp && chmod 0755 /out-omp
 
 FROM ${BASE_IMAGE}
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    UV_DEFAULT_INDEX=${PIP_INDEX_URL} \
+    NPM_CONFIG_REGISTRY=${NPM_CONFIG_REGISTRY}
 LABEL org.opencontainers.image.title="Apex OMP Workspace Runner" \
       org.opencontainers.image.description="AX gVisor workspace runner with oh-my-pi (omp) and Apex agent-bridge" \
       org.opencontainers.image.source="https://github.com/NeverTeaser/apex" \
@@ -38,3 +43,7 @@ LABEL org.opencontainers.image.title="Apex OMP Workspace Runner" \
 
 COPY --from=omp-fetcher --chmod=0755 /out-omp /usr/local/bin/omp
 COPY --from=bridge-builder --chmod=0755 /out/agent-bridge /usr/local/bin/agent-bridge
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's|http://deb.debian.org|https://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; fi \
+ && pip_host="$(printf '%s' "${PIP_INDEX_URL}" | sed -E 's|^https?://([^/:]+).*|\1|')" \
+ && printf '[global]\nindex-url = %s\ntrusted-host = %s\ndisable-pip-version-check = true\nroot-user-action = ignore\ntimeout = 60\n' "${PIP_INDEX_URL}" "${pip_host}" > /etc/pip.conf \
+ && printf 'registry=%s\n' "${NPM_CONFIG_REGISTRY}" > /etc/npmrc

@@ -77,15 +77,31 @@ func (s *HubService) UpsertGateway(ctx context.Context, req domain.CreateGateway
 				}
 			}
 		}
-		secretName, secretKey, headerName, headerPrefix := defaultStr(req.SecretName, pick(strings.TrimSpace(req.APIKey) != "", gwName+"-creds", s.cfg.DefaultSecret)), defaultStr(req.SecretKey, "api-key"), strings.TrimSpace(req.HeaderName), req.HeaderPrefix
+		apiKey := strings.TrimSpace(req.APIKey)
+		reqSecretName := strings.TrimSpace(req.SecretName)
+		if reqSecretName != "" && !domain.IsAdmin(ctx) && !(reqSecretName == s.cfg.DefaultSecret && apiKey == "") {
+			return nil, errForbid("仅平台管理员可指定自定义网关凭证 Secret 名称")
+		}
+		autoSecretName := pick(atespace == s.cfg.DefaultAtespace, gwName+"-creds", "gw-"+sanitizeSlug(atespace, 14)+"-"+sanitizeSlug(gwName, 24)+"-creds")
+		secretName, secretKey, headerName, headerPrefix := defaultStr(reqSecretName, pick(apiKey != "", autoSecretName, s.cfg.DefaultSecret)), defaultStr(req.SecretKey, "api-key"), strings.TrimSpace(req.HeaderName), req.HeaderPrefix
 		if headerName == "" {
 			headerName, headerPrefix = pick(existingAIHeader != "", existingAIHeader, "Authorization"), pick(existingAIHeader != "", existingAIPrefix, cmp.Or(headerPrefix, "Bearer "))
 		}
-		if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" {
-			if err := s.putSecret(ctx, secretName, secretKey, apiKey); err != nil {
+		if apiKey != "" {
+			if secretName == s.cfg.DefaultSecret && !domain.IsAdmin(ctx) {
+				return nil, errForbid("无权覆写平台默认凭证 Secret")
+			}
+			if err := s.putScopedSecret(ctx, atespace, secretName, secretKey, apiKey); err != nil {
+				return nil, err
+			}
+		} else if secretName == s.cfg.DefaultSecret {
+			_ = s.ensureSecretScopeLabel(ctx, secretName, "shared")
+		} else if secretName != "" {
+			if err := s.ensureSecretScopeLabel(ctx, secretName, atespace); err != nil {
 				return nil, err
 			}
 		}
+		s.ensureTenantCredentialPolicy(ctx, atespace)
 		makeAuthRule := func(host string, port int, hdr, pfx, sec, key string) map[string]any {
 			r := map[string]any{"hostnames": []string{host}, "effects": gateway.BuildReplaceHeadersEffects(hdr, pfx, sec, key)}
 			mapSetIf(r, "ports", port > 0, map[string]any{"numbers": []int{port}})
@@ -93,12 +109,21 @@ func (s *HubService) UpsertGateway(ctx context.Context, req domain.CreateGateway
 		}
 		egress := append([]any{makeAuthRule(aiHost, aiPort, headerName, headerPrefix, secretName, secretKey)}, preservedAuthRules...)
 		if gitHost != "" {
-			gitSecretName, gitMode := defaultStr(req.GitSecretName, gwName+"-git-creds"), strings.ToLower(defaultStr(req.GitHeaderMode, "basic"))
+			reqGitSecret := strings.TrimSpace(req.GitSecretName)
+			if reqGitSecret != "" && !domain.IsAdmin(ctx) {
+				return nil, errForbid("仅平台管理员可指定自定义 Git 凭证 Secret 名称")
+			}
+			autoGitSecret := pick(atespace == s.cfg.DefaultAtespace, gwName+"-git-creds", "gw-"+sanitizeSlug(atespace, 14)+"-"+sanitizeSlug(gwName, 24)+"-git-creds")
+			gitSecretName, gitMode := defaultStr(reqGitSecret, autoGitSecret), strings.ToLower(defaultStr(req.GitHeaderMode, "basic"))
 			gitHdrs, ok := map[string][2]string{"basic": {"Authorization", "Basic "}, "bearer": {"Authorization", "Bearer "}, "private-token": {"PRIVATE-TOKEN", ""}}[gitMode]
 			if !ok {
 				return nil, errInvalid("不支持的 git_header_mode %q（仅支持 basic / bearer / private-token）", gitMode)
 			} else if tok := strings.TrimSpace(req.GitToken); tok != "" {
-				if err := s.putSecret(ctx, gitSecretName, "git-auth", pick(gitMode == "basic", base64.StdEncoding.EncodeToString([]byte(defaultStr(req.GitUsername, "oauth2")+":"+tok)), tok)); err != nil {
+				if err := s.putScopedSecret(ctx, atespace, gitSecretName, "git-auth", pick(gitMode == "basic", base64.StdEncoding.EncodeToString([]byte(defaultStr(req.GitUsername, "oauth2")+":"+tok)), tok)); err != nil {
+					return nil, err
+				}
+			} else if gitSecretName != "" {
+				if err := s.ensureSecretScopeLabel(ctx, gitSecretName, atespace); err != nil {
 					return nil, err
 				}
 			}
@@ -187,7 +212,7 @@ func (s *HubService) DeleteGateway(ctx context.Context, atespace, name string) e
 }
 
 func (s *HubService) GitProxySignature(secretName, host string) string {
-	return gateway.HMACHex32(s.cfg.BridgeToken+"|git-proxy", secretName+"|"+strings.ToLower(strings.TrimSpace(host)))
+	return gateway.HMACHex32(s.controlPlaneSigningKey("git-proxy"), secretName+"|"+strings.ToLower(strings.TrimSpace(host)))
 }
 
 func (s *HubService) VerifyGitProxySignature(sec, host, sig string) bool {
@@ -214,6 +239,54 @@ func (s *HubService) ensureGatewayPlatformRule(ctx context.Context, atespace, gw
 		s.log.Warn("auto-append platform bridge egress rule failed", "atespace", atespace, "gateway", gwName, "error", err)
 	} else {
 		s.log.Info("auto-appended platform bridge egress rule to gateway", "atespace", atespace, "gateway", gwName, "host", s.cfg.PlatformHost, "port", s.cfg.PlatformPort)
+	}
+}
+
+func (s *HubService) ensureGatewayDefaultMirrorRules(ctx context.Context, atespace, gwName string, existing map[string]any) {
+	if s.ax == nil || existing == nil || strings.TrimSpace(gwName) == "" {
+		return
+	}
+	rawEgress, _ := mapObj(existing, "spec")["egress"].([]any)
+	wantHTTPS := mergeUnique(s.cfg.ExtraDefaultEgressHosts, gateway.DefaultAliyunMirrorHTTPSHosts)
+	wantHTTP := mergeUnique(s.cfg.ExtraDefaultEgressHosts, gateway.DefaultAliyunMirrorHTTPHosts)
+	next, chHTTPS := gateway.EnsurePlainEgressHosts(rawEgress, "https", wantHTTPS)
+	next, chHTTP := gateway.EnsurePlainEgressHosts(next, "http", wantHTTP)
+	next, chPlat := gateway.EnsureHTTPPortRule(next, s.cfg.PlatformHost, s.cfg.PlatformPort)
+	if !chHTTPS && !chHTTP && !chPlat {
+		return
+	}
+	if _, err := s.ax.UpdateGateway(ctx, axResource("Gateway", atespace, gwName, map[string]any{"egress": next})); err != nil {
+		s.log.Warn("auto-append default mirror egress rules failed", "atespace", atespace, "gateway", gwName, "error", err)
+	} else {
+		s.log.Info("auto-appended default mirror egress rules to gateway", "atespace", atespace, "gateway", gwName)
+	}
+}
+
+// SyncDefaultGateways idempotently ensures existing default gateways across all tenants
+// allow the default Aliyun PyPI and npmmirror egress hosts.
+func (s *HubService) SyncDefaultGateways(ctx context.Context) {
+	if s.ax == nil {
+		return
+	}
+	gwName := defaultStr(s.DefaultGatewayName(), "platform-ai-gw")
+	seen := map[string]bool{}
+	syncOne := func(ns string) {
+		ns = strings.TrimSpace(ns)
+		if ns == "" || seen[ns] {
+			return
+		}
+		seen[ns] = true
+		if gw, err := s.findGateway(ctx, ns, gwName); err == nil && gw != nil {
+			s.ensureGatewayDefaultMirrorRules(ctx, ns, gwName, gw)
+		}
+	}
+	syncOne(defaultStr(s.cfg.DefaultAtespace, "default"))
+	if s.meta != nil {
+		if tenants, err := s.meta.ListTenants(ctx); err == nil {
+			for _, tn := range tenants {
+				syncOne(tn.Slug)
+			}
+		}
 	}
 }
 

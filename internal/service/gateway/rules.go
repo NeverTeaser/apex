@@ -13,15 +13,25 @@ import (
 )
 
 var (
+	DefaultAliyunMirrorHTTPSHosts = []string{
+		"mirrors.aliyun.com", "mirrors.cloud.aliyuncs.com",
+		"registry.npmmirror.com", "cdn.npmmirror.com", "npmmirror.com",
+	}
+	DefaultAliyunMirrorHTTPHosts = []string{
+		"mirrors.aliyun.com", "mirrors.cloud.aliyuncs.com",
+		"registry.npmmirror.com", "cdn.npmmirror.com",
+	}
 	DefaultDevHTTPSHosts = []string{
-		"pypi.org", "files.pythonhosted.org", "pypi.tuna.tsinghua.edu.cn", "mirrors.aliyun.com",
-		"registry.npmjs.org", "registry.npmmirror.com", "github.com", "api.github.com",
-		"*.githubusercontent.com", "deb.debian.org", "security.debian.org",
-		"archive.ubuntu.com", "security.ubuntu.com",
+		"pypi.org", "files.pythonhosted.org", "pypi.tuna.tsinghua.edu.cn",
+		"mirrors.aliyun.com", "mirrors.cloud.aliyuncs.com",
+		"registry.npmjs.org", "registry.npmmirror.com", "cdn.npmmirror.com", "npmmirror.com",
+		"github.com", "api.github.com", "*.githubusercontent.com",
+		"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com",
 	}
 	DefaultDevHTTPHosts = []string{
 		"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com",
-		"mirrors.aliyun.com", "pypi.tuna.tsinghua.edu.cn",
+		"mirrors.aliyun.com", "mirrors.cloud.aliyuncs.com", "pypi.tuna.tsinghua.edu.cn",
+		"registry.npmmirror.com", "cdn.npmmirror.com",
 	}
 )
 
@@ -145,6 +155,58 @@ func EnsureHTTPPortRule(rawEgress []any, host string, port int) ([]any, bool) {
 	next := make([]any, 0, len(rawEgress)+1)
 	next = append(next, rawEgress...)
 	next = append(next, map[string]any{"http": map[string]any{"hostnames": []string{host}, "ports": map[string]any{"numbers": []int{port}}}})
+	return next, true
+}
+
+// EnsurePlainEgressHosts idempotently ensures every host in hosts is allowed on the given scheme
+// without duplicating hosts already present in any rule (including auth or port-scoped rules).
+func EnsurePlainEgressHosts(rawEgress []any, scheme string, hosts []string) ([]any, bool) {
+	if scheme == "" || len(hosts) == 0 {
+		return rawEgress, false
+	}
+	seen := make(map[string]bool, len(hosts))
+	plainIdx := -1
+	for i, entry := range rawEgress {
+		em, _ := entry.(map[string]any)
+		rm, _ := em[scheme].(map[string]any)
+		if rm == nil {
+			continue
+		}
+		for _, h := range toStrSlice(rm["hostnames"]) {
+			seen[strings.ToLower(strings.TrimSpace(h))] = true
+		}
+		if plainIdx == -1 && len(ExtractRulePorts(rm)) == 0 {
+			eff, _ := rm["effects"].(map[string]any)
+			if len(eff) == 0 {
+				plainIdx = i
+			}
+		}
+	}
+	var missing []string
+	for _, raw := range hosts {
+		h := strings.TrimSpace(raw)
+		low := strings.ToLower(h)
+		if h == "" || seen[low] {
+			continue
+		}
+		seen[low] = true
+		missing = append(missing, h)
+	}
+	if len(missing) == 0 {
+		return rawEgress, false
+	}
+	next := slices.Clone(rawEgress)
+	if plainIdx >= 0 {
+		em, _ := next[plainIdx].(map[string]any)
+		rm, _ := em[scheme].(map[string]any)
+		clonedRule := maps.Clone(rm)
+		clonedRule["hostnames"] = append(toStrSlice(rm["hostnames"]), missing...)
+		clonedEntry := maps.Clone(em)
+		clonedEntry[scheme] = clonedRule
+		next[plainIdx] = clonedEntry
+		return next, true
+	}
+	next = append(next, map[string]any{scheme: map[string]any{"hostnames": missing}})
 	return next, true
 }
 

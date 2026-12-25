@@ -17,18 +17,29 @@ export interface CallOptions {
 export interface MCPBinding { mcp_id: string; allowed_tools?: string[]; }
 
 export interface CreateTaskRequest {
-  name: string; atespace?: string; workspace?: string; gateway?: string;
+  name: string; atespace?: string; workspace_name?: string; gateway_name?: string;
   runner?: 'builtin-react' | 'omp' | 'pi' | string;
   model_config_id?: string; model?: string; system_prompt?: string;
   cpu_limit?: string; memory_limit?: string;
   tool_preset?: 'full' | 'files' | 'readonly' | 'none' | 'custom';
   enabled_tools?: string[]; approval_tools?: string[]; tool_permissions?: Record<string, 'allow' | 'ask' | 'deny'>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
   enable_collab?: boolean; collab_allowed_agents?: string[];
-  env_profile_ids?: string[]; env?: Record<string, string>;
+  env_profile_ids?: string[]; extra_env?: Record<string, string>;
+}
+
+export interface AttachmentInput {
+  artifact_key?: string; data_base64?: string; url?: string; mime_type?: string; filename?: string;
+}
+
+export interface ResponseFormat {
+  type: 'text' | 'json_object' | 'json_schema' | string;
+  json_schema?: { name?: string; description?: string; schema?: Record<string, unknown>; strict?: boolean };
 }
 
 export interface ChatRequest {
-  message: string; session_id?: string; model?: string; auto_resume?: boolean;
+  message?: string; session_id?: string; model?: string; reasoning_effort?: string;
+  workspace_name?: string; env_profile_ids?: string[]; auto_resume?: boolean;
+  attachments?: AttachmentInput[]; response_format?: ResponseFormat;
 }
 
 export interface InvokeRequest extends ChatRequest {
@@ -42,7 +53,7 @@ export interface ArtifactInfo {
 }
 
 export interface TranscriptStep {
-  kind: string; tool?: string; input?: string; content?: string; exit_code?: number;
+  kind: string; tool?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number;
 }
 
 export interface TranscriptMessage {
@@ -56,20 +67,27 @@ export interface InvokeResult {
   task: string; atespace: string; req_id: string; run_id?: string; trace_id?: string;
   status?: 'running' | 'completed' | 'failed' | 'canceled' | string;
   runner: string; model?: string; session_id: string; end_user_id?: string;
+  current_step?: string; step_summary?: string;
   content: string; steps: TranscriptStep[]; artifacts: ArtifactInfo[];
   duration_ms: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   estimated_cost?: number; cost_currency?: string; callback_url?: string; error?: string;
 }
 
 export interface StreamEvent {
-  id?: string; event: string; type?: string; run_id?: string; req_id?: string; trace_id?: string;
+  id?: string; event: string; type?: string; phase?: string; summary?: string; duration_ms?: number; run_id?: string; req_id?: string; trace_id?: string;
   task?: string; session_id?: string; end_user_id?: string; content?: string; message?: string;
   tool?: string; tool_input?: string; approval_id?: string; exit_code?: number; artifact?: ArtifactInfo;
   error?: string; meta?: Record<string, unknown>;
 }
 
 export interface TaskSessionSummary {
-  session_id: string; end_user_id?: string; message_count: number; last_message?: string; last_updated_at?: string;
+  session_id: string; title?: string; end_user_id?: string; workspace_name?: string; sandbox_isolation?: string;
+  snapshot_key?: string; snapshot_size?: number;
+  skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
+  collab_enabled?: boolean | null; collab_allowed_agents?: string[];
+  model_config_id?: string; reasoning_effort?: string; max_steps?: number;
+  message_count: number; last_message?: string; last_updated_at?: string;
 }
 
 export interface MessagesResponse {
@@ -144,7 +162,7 @@ export interface UpsertWebhookRequest {
 
 export interface MemorySourceSession {
   atespace?: string; task_name: string; session_id: string; end_user_id?: string; storage_session_id?: string;
-  smart_agent_id?: string; smart_agent_name?: string; title?: string;
+  title?: string;
 }
 
 export interface Memory {
@@ -174,12 +192,16 @@ export interface MemoryDreamJob {
 }
 
 export interface SessionConfig {
-  title?: string; memory_ids?: string[]; env_profile_ids?: string[];
-  extra_env?: Record<string, string>; max_steps?: number;
+  title?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string;
+  memory_ids?: string[]; env_profile_ids?: string[];
+  extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
+  system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
+  collab_enabled?: boolean | null; collab_allowed_agents?: string[];
+  model_config_id?: string; reasoning_effort?: string; max_steps?: number;
 }
 
 export interface ToolApproval {
-  id: string; run_id: string; atespace: string; task_name: string; smart_agent_id?: string;
+  id: string; run_id: string; atespace: string; task_name: string;
   tool_name: string; tool_input?: string; status: 'pending' | 'approved' | 'rejected' | 'canceled' | string;
   decision_by?: string; decision_reason?: string; expires_at: string; decided_at?: string; created_at: string;
 }

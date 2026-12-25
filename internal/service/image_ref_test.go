@@ -12,6 +12,7 @@ import (
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/testutil"
 )
 
 func TestParseImageRef(t *testing.T) {
@@ -112,5 +113,42 @@ func TestResolveImageTagToDigestWithBearerAuthAndWorkspaceCreate(t *testing.T) {
 	svc.ResolveConfiguredImages(context.Background())
 	if svc.cfg.DefaultImage != host+"/ax-allinone-runner@"+wantDigest {
 		t.Fatalf("ResolveConfiguredImages got %q, want %q", svc.cfg.DefaultImage, host+"/ax-allinone-runner@"+wantDigest)
+	}
+}
+
+func TestSystemWorkspaceAutoVersionsOnImageChange(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	oldImg := "registry.example.com/ax-runner@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	newImg := "registry.example.com/baseline-runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	svc := NewHubService(config.Config{
+		DefaultAtespace: "default", DefaultImage: oldImg, PlatformHost: "hub.local", PlatformPort: 8080,
+	}, axFake, nil, nil, NewSessionHub(), nil, "")
+
+	ws1, err := svc.ensureSystemWorkspaceForRunner(context.Background(), "default", "platform-go-ws-500m-1gi", "gw", oldImg, "builtin-react", "500m", "1Gi", nil)
+	if err != nil || ws1 != "platform-go-ws-500m-1gi" {
+		t.Fatalf("initial ensureSystemWorkspaceForRunner = %q, err=%v", ws1, err)
+	}
+	poolKeyOld := svc.warmPoolKey("default")
+
+	// Simulate upgrading DEFAULT_WORKSPACE_IMAGE on an existing cluster.
+	svc.cfg.DefaultImage = newImg
+	ws2, err := svc.ensureSystemWorkspaceForRunner(context.Background(), "default", "platform-go-ws-500m-1gi", "gw", newImg, "builtin-react", "500m", "1Gi", nil)
+	if err != nil {
+		t.Fatalf("upgraded ensureSystemWorkspaceForRunner err: %v", err)
+	}
+	if ws2 == ws1 || !strings.HasPrefix(ws2, "platform-go-ws-500m-1gi-i") {
+		t.Fatalf("expected versioned system workspace name, got %q", ws2)
+	}
+	created, err := axFake.GetWorkspace(context.Background(), "default", ws2)
+	if err != nil || mapStr(created, "spec", "profile", "image") != newImg {
+		t.Fatalf("expected versioned workspace image %q, got err=%v ws=%+v", newImg, err, created)
+	}
+	// Idempotent on second call with the same new image.
+	ws3, err := svc.ensureSystemWorkspaceForRunner(context.Background(), "default", "platform-go-ws-500m-1gi", "gw", newImg, "builtin-react", "500m", "1Gi", nil)
+	if err != nil || ws3 != ws2 {
+		t.Fatalf("expected idempotent versioned workspace %q, got %q err=%v", ws2, ws3, err)
+	}
+	if poolKeyNew := svc.warmPoolKey("default"); poolKeyNew == poolKeyOld {
+		t.Fatalf("expected warmPoolKey to isolate old and new default images, both %q", poolKeyNew)
 	}
 }

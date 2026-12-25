@@ -46,14 +46,14 @@ func isInvokeAllowedRoute(method, p string) bool {
 	case http.MethodGet:
 		return p == "/rpc/v1/files/artifacts/download" || p == "/v1/models"
 	case http.MethodPost:
-		return p == "/v1/chat/completions"
+		return p == "/v1/chat/completions" || p == "/rpc/v1/files/upload"
 	}
 	return false
 }
 func (s *Server) isPublicAPIPath(method, p string) bool {
 	if method == http.MethodGet {
 		switch p {
-		case "/rpc/v1/catalog", "/rpc/v1/openapi.json", "/rpc/v1/docs", "/rpc/v1/docs/", "/rpc/v1/docs/scalar.js":
+		case "/rpc/v1/catalog", "/rpc/v1/openapi.json", "/rpc/v1/docs", "/rpc/v1/docs/", "/rpc/v1/docs/scalar.js", "/rpc/v1/docs/agent-skill.zip", "/rpc/v1/docs/agent-skill/SKILL.md":
 			return true
 		}
 	}

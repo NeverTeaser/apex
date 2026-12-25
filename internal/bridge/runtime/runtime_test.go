@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	bridgecfg "github.com/NeverTeaser/apex/internal/bridge/config"
 	"github.com/NeverTeaser/apex/internal/testutil"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -409,5 +410,56 @@ func TestEvaluateToolPolicyAllowAskDeny(t *testing.T) {
 	}
 	if HasRestrictiveToolPolicy(map[string]string{"run_shell": "allow"}, nil) {
 		t.Fatal("expected HasRestrictiveToolPolicy=false when all rules are allow")
+	}
+}
+
+func TestCleanAndMaterializeSkillsPersistsDiskFingerprint(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "skills")
+	skills := []protocol.BridgeRuntimeSkill{{Name: "vehicle-config", Content: "# sku\nuse script"}}
+	if err := CleanAndMaterializeSkills(dir, skills); err != nil {
+		t.Fatalf("first materialize: %v", err)
+	}
+	// Plant a sentinel file inside the skill dir and clear in-memory hash cache to simulate container wake.
+	sentinel := filepath.Join(dir, "vehicle-config", "sentinel.csv")
+	if err := os.WriteFile(sentinel, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	skillsMu.Lock()
+	delete(skillsHashes, dir)
+	skillsMu.Unlock()
+
+	if err := CleanAndMaterializeSkills(dir, skills); err != nil {
+		t.Fatalf("second materialize after wake: %v", err)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("expected disk .fingerprint hit to skip rm -rf and preserve extracted files: %v", err)
+	}
+}
+
+func TestMergeSessionSystemPromptAndEffectiveCollab(t *testing.T) {
+	if got, ov := MergeSessionSystemPrompt("base", false, SessionTurnConfig{SystemPrompt: "extra", SystemPromptMode: "append"}); got != "base\n\nextra" || ov {
+		t.Fatalf("append mismatch: got=%q ov=%v", got, ov)
+	}
+	if got, ov := MergeSessionSystemPrompt("base", false, SessionTurnConfig{SystemPrompt: "only", SystemPromptMode: "override"}); got != "only" || !ov {
+		t.Fatalf("override mismatch: got=%q ov=%v", got, ov)
+	}
+	if got, ov := MergeSessionSystemPrompt("base", false, SessionTurnConfig{SystemPrompt: "legacy"}); got != "legacy" || !ov {
+		t.Fatalf("default legacy override mismatch: got=%q ov=%v", got, ov)
+	}
+
+	bFalse, bTrue := false, true
+	cfgOn := bridgecfg.Config{Collab: bridgecfg.CollabConfig{Enabled: true, AllowedAgents: []string{"worker-a", "worker-b"}}}
+	if en, _ := EffectiveSessionCollab(cfgOn, nil, SessionTurnConfig{CollabEnabled: &bFalse}); en {
+		t.Fatal("expected session collab_enabled=false to disable collab")
+	}
+	if en, csv := EffectiveSessionCollab(cfgOn, nil, SessionTurnConfig{CollabAllowedAgents: []string{"worker-a"}}); !en || csv != "worker-a" {
+		t.Fatalf("expected narrowed allowlist worker-a, got en=%v csv=%q", en, csv)
+	}
+	if en, _ := EffectiveSessionCollab(cfgOn, nil, SessionTurnConfig{CollabAllowedAgents: []string{"worker-c"}}); en {
+		t.Fatal("expected disjoint intersection to disable collab")
+	}
+	cfgOff := bridgecfg.Config{}
+	if en, _ := EffectiveSessionCollab(cfgOff, nil, SessionTurnConfig{CollabEnabled: &bTrue, CollabAllowedAgents: []string{"worker-a"}}); en {
+		t.Fatal("expected session unable to escalate collab when agent has collab disabled")
 	}
 }

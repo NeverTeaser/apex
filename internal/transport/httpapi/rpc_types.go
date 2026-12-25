@@ -39,12 +39,11 @@ type rpcAgentCreateReq struct {
 
 type rpcSessionListReq struct {
 	rpcScopeMeta
-	Task         string `json:"task,omitempty" doc:"按实例名称筛选，留空返回全局会话"`
-	SmartAgentID string `json:"agent_id,omitempty" doc:"按智能体应用 ID 筛选"`
-	SessionID    string `json:"session_id,omitempty" doc:"按会话 ID 筛选"`
-	Query        string `json:"q,omitempty" doc:"关键词搜索"`
-	Limit        int    `json:"limit,omitempty" doc:"返回条数，默认 50"`
-	Offset       int    `json:"offset,omitempty" doc:"分页偏移"`
+	Task      string `json:"task,omitempty" doc:"按实例名称筛选，留空返回全局会话"`
+	SessionID string `json:"session_id,omitempty" doc:"按会话 ID 筛选"`
+	Query     string `json:"q,omitempty" doc:"关键词搜索"`
+	Limit     int    `json:"limit,omitempty" doc:"返回条数，默认 50"`
+	Offset    int    `json:"offset,omitempty" doc:"分页偏移"`
 }
 
 type rpcSessionCreateReq struct {
@@ -61,25 +60,96 @@ type rpcSessionRefReq struct {
 
 type rpcSessionConfigureReq struct {
 	rpcScopeMeta
+	Task                string              `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID           string              `json:"session_id" required:"true" doc:"会话 ID"`
+	Title               string              `json:"title,omitempty"`
+	WorkspaceName       string              `json:"workspace_name,omitempty"`
+	SandboxIsolation    string              `json:"sandbox_isolation,omitempty" enum:"session,persistent,shared"`
+	MemoryIDs           []string            `json:"memory_ids,omitempty"`
+	EnvProfileIDs       []string            `json:"env_profile_ids,omitempty"`
+	ExtraEnv            map[string]string   `json:"extra_env,omitempty"`
+	SkillIDs            []string            `json:"skill_ids,omitempty"`
+	MCPBindings         []domain.MCPBinding `json:"mcp_bindings,omitempty"`
+	SystemPrompt        string              `json:"system_prompt,omitempty"`
+	SystemPromptMode    string              `json:"system_prompt_mode,omitempty" enum:"append,override"`
+	CollabEnabled       *bool               `json:"collab_enabled,omitempty"`
+	CollabAllowedAgents []string            `json:"collab_allowed_agents,omitempty"`
+	ModelConfigID       string              `json:"model_config_id,omitempty"`
+	ReasoningEffort     string              `json:"reasoning_effort,omitempty" enum:"none,minimal,low,medium,high,xhigh"`
+	MaxSteps            int                 `json:"max_steps,omitempty"`
+}
+
+func (r rpcSessionConfigureReq) toSessionConfig() domain.SessionConfig {
+	return domain.SessionConfig{
+		Title:               r.Title,
+		WorkspaceName:       r.WorkspaceName,
+		SandboxIsolation:    r.SandboxIsolation,
+		MemoryIDs:           r.MemoryIDs,
+		EnvProfileIDs:       r.EnvProfileIDs,
+		ExtraEnv:            r.ExtraEnv,
+		SkillIDs:            r.SkillIDs,
+		MCPBindings:         r.MCPBindings,
+		SystemPrompt:        r.SystemPrompt,
+		SystemPromptMode:    r.SystemPromptMode,
+		CollabEnabled:       r.CollabEnabled,
+		CollabAllowedAgents: r.CollabAllowedAgents,
+		ModelConfigID:       r.ModelConfigID,
+		ReasoningEffort:     r.ReasoningEffort,
+		MaxSteps:            r.MaxSteps,
+	}
+}
+
+type rpcSessionCompactReq struct {
+	rpcScopeMeta
+	Task            string `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID       string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	KeepRecentTurns int    `json:"keep_recent_turns,omitempty" doc:"压缩后保留的最近完整对话轮数，默认 2"`
+}
+
+type rpcSessionSnapshotReq struct {
+	rpcScopeMeta
 	Task      string `json:"task" required:"true" doc:"Agent 实例名称"`
-	SessionID string `json:"session_id" required:"true" doc:"会话 ID"`
-	domain.SessionConfig
+	SessionID string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	Suspend   bool   `json:"suspend,omitempty" doc:"保存快照后是否立即休眠释放沙箱算力"`
+}
+
+type rpcSessionWorkspaceTreeReq struct {
+	rpcScopeMeta
+	Task       string `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID  string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	Path       string `json:"path,omitempty" doc:"可选相对子目录路径"`
+	MaxEntries int    `json:"max_entries,omitempty" doc:"最大返回文件条目数，默认 500"`
+}
+
+type rpcSessionWorkspaceFileReq struct {
+	rpcScopeMeta
+	Task      string `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	Path      string `json:"path" required:"true" doc:"工作区内的相对文件路径"`
+	MaxBytes  int    `json:"max_bytes,omitempty" doc:"最大读取字节数，默认 262144"`
+}
+
+type rpcSessionWorkspaceDiffReq struct {
+	rpcScopeMeta
+	Task      string `json:"task" required:"true" doc:"Agent 实例名称"`
+	SessionID string `json:"session_id,omitempty" doc:"会话 ID，留空默认 default"`
+	Path      string `json:"path,omitempty" doc:"可选路径过滤"`
 }
 
 type rpcRunListReq struct {
 	rpcScopeMeta
-	Task         string `json:"task,omitempty" doc:"按实例名称筛选"`
-	SmartAgentID string `json:"agent_id,omitempty" doc:"按智能体应用 ID 筛选"`
-	SessionID    string `json:"session_id,omitempty" doc:"按会话 ID 筛选"`
-	Source       string `json:"source,omitempty" doc:"调用来源：api_invoke / a2a / ui_chat / team / collab"`
-	Status       string `json:"status,omitempty" doc:"运行状态：running / completed / failed / canceled"`
-	Caller       string `json:"caller,omitempty" doc:"发起人用户名"`
-	TraceID      string `json:"trace_id,omitempty" doc:"按链路 ID 筛选"`
-	Query        string `json:"q,omitempty" doc:"关键词检索"`
-	From         string `json:"from,omitempty" doc:"起始时间，RFC3339 或 YYYY-MM-DD"`
-	To           string `json:"to,omitempty" doc:"截止时间，RFC3339 或 YYYY-MM-DD"`
-	Limit        int    `json:"limit,omitempty" doc:"返回条数，默认 30"`
-	Offset       int    `json:"offset,omitempty" doc:"分页偏移"`
+	Task      string `json:"task,omitempty" doc:"按实例名称筛选"`
+	SessionID string `json:"session_id,omitempty" doc:"按会话 ID 筛选"`
+	Source    string `json:"source,omitempty" doc:"调用来源" enum:"api_invoke,a2a,ui_chat,team,collab,openai,trigger"`
+	Status    string `json:"status,omitempty" doc:"运行状态" enum:"running,completed,failed,canceled"`
+	Caller    string `json:"caller,omitempty" doc:"发起人用户名"`
+	TraceID   string `json:"trace_id,omitempty" doc:"按链路 ID 筛选"`
+	Query     string `json:"q,omitempty" doc:"关键词检索"`
+	RootOnly  bool   `json:"root_only,omitempty" doc:"仅返回顶层调用记录，隐藏子 Agent 委派记录"`
+	From      string `json:"from,omitempty" doc:"起始时间，RFC3339 或 YYYY-MM-DD"`
+	To        string `json:"to,omitempty" doc:"截止时间，RFC3339 或 YYYY-MM-DD"`
+	Limit     int    `json:"limit,omitempty" doc:"返回条数，默认 30"`
+	Offset    int    `json:"offset,omitempty" doc:"分页偏移"`
 }
 
 type rpcLifecycleReq struct {
@@ -93,9 +163,8 @@ type rpcLifecycleReq struct {
 
 type rpcRunStatsReq struct {
 	rpcScopeMeta
-	Task         string `json:"task,omitempty" doc:"按实例名称筛选"`
-	SmartAgentID string `json:"agent_id,omitempty" doc:"按智能体应用 ID 筛选"`
-	Range        string `json:"range,omitempty" doc:"统计窗口：24h / 7d / 30d / all" enum:"24h,7d,30d,all"`
+	Task  string `json:"task,omitempty" doc:"按实例名称筛选"`
+	Range string `json:"range,omitempty" doc:"统计窗口：24h / 7d / 30d / all" enum:"24h,7d,30d,all"`
 }
 
 type rpcMemorySaveReq struct {
@@ -171,7 +240,7 @@ type rpcArtifactDeleteReq struct {
 
 type rpcApprovalListReq struct {
 	rpcScopeMeta
-	Status string `json:"status,omitempty" doc:"状态筛选：pending / approved / rejected"`
+	Status string `json:"status,omitempty" doc:"审批状态筛选" enum:"pending,approved,rejected,canceled"`
 	RunID  string `json:"run_id,omitempty" doc:"按运行 ID 筛选"`
 	Limit  int    `json:"limit,omitempty" doc:"返回条数，默认 50"`
 }

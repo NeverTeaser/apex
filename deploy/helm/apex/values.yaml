@@ -19,6 +19,8 @@ rbac:
   create: true
   secretsNamespace: "default"
   manageCoreDNS: true
+  manageCredentialPolicy: true
+  credentialPolicyNamespace: "ate-system"
   clusterReader: true
 
 service:
@@ -84,8 +86,8 @@ config:
   defaultWorkspaceImage: "ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd8f0a9a97c6bb3787407d9947"
   ompWorkspaceImage: "ghcr.io/neverteaser/apex-omp-runner:latest"
   piWorkspaceImage: "ghcr.io/neverteaser/apex-pi-runner:latest"
-  defaultTaskCPU: "500m"
-  defaultTaskMemory: "1Gi"
+  defaultTaskCPU: "2"
+  defaultTaskMemory: "2Gi"
   defaultAISecret: "platform-ai-creds"
   defaultAIBaseURL: "https://api.openai.com/v1"
   defaultAIModel: "gpt-4o-mini"
@@ -94,8 +96,13 @@ config:
   minioAccessKey: "apexadmin"
   adminUsername: "admin"
   autoSuspendIdleSeconds: 1800
-  # Multi-replica HA mode: "local" (single replica) or "postgres" (PG LISTEN/NOTIFY bus)
+  # Multi-replica HA mode: "local", "postgres", or "redis"
   haMode: "local"
+  databaseMaxOpenConns: 32
+  redisUrl: ""
+  directMaxConcurrentRuns: 2500
+  lazySandboxIdleSeconds: 1800
+  lazySandboxWarmPoolSize: 2
   # Automated TTL retention pruning in days (0 = disabled)
   dataRetentionDays: 0
   # Default per-tenant RPM rate limit (0 = unlimited)

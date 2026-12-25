@@ -79,8 +79,8 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
   };
 
   const roles = [
-    { id: 'caller', label: t('调用者', 'Caller'), detail: t('调试和调用 Agent', 'Debug and invoke agents') },
-    { id: 'developer', label: t('开发者', 'Developer'), detail: t('管理实例和工作区', 'Manage agents and workspaces') },
+    { id: 'caller', label: t('调用者', 'Caller'), detail: t('对话与调用 Agent', 'Chat with and invoke agents') },
+    { id: 'developer', label: t('开发者', 'Developer'), detail: t('管理 Agent 与工作环境', 'Manage agents and environments') },
     { id: 'admin', label: t('空间管理员', 'Tenant admin'), detail: t('管理空间成员和密钥', 'Manage members and keys') },
   ] as const;
 

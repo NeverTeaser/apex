@@ -14,8 +14,8 @@ type (
 		Name                string            `json:"name"`
 		Atespace            string            `json:"atespace,omitempty"`
 		Runner              string            `json:"runner,omitempty"`
-		Workspace           string            `json:"workspace,omitempty"`
-		Gateway             string            `json:"gateway,omitempty"`
+		WorkspaceName       string            `json:"workspace_name,omitempty"`
+		GatewayName         string            `json:"gateway_name,omitempty"`
 		ModelConfigID       string            `json:"model_config_id,omitempty"`
 		Model               string            `json:"model,omitempty"`
 		SystemPrompt        string            `json:"system_prompt,omitempty"`
@@ -30,25 +30,52 @@ type (
 		EnableCollab        bool              `json:"enable_collab,omitempty"`
 		CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
 		EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
-		Env                 map[string]string `json:"env,omitempty"`
+		ExtraEnv            map[string]string `json:"extra_env,omitempty"`
+	}
+	Attachment struct {
+		ArtifactKey string `json:"artifact_key,omitempty"`
+		DataBase64  string `json:"data_base64,omitempty"`
+		URL         string `json:"url,omitempty"`
+		MimeType    string `json:"mime_type,omitempty"`
+		Filename    string `json:"filename,omitempty"`
+	}
+	ResponseFormatJSONSchema struct {
+		Name        string         `json:"name,omitempty"`
+		Description string         `json:"description,omitempty"`
+		Schema      map[string]any `json:"schema,omitempty"`
+		Strict      *bool          `json:"strict,omitempty"`
+	}
+	ResponseFormat struct {
+		Type       string                    `json:"type"`
+		JSONSchema *ResponseFormatJSONSchema `json:"json_schema,omitempty"`
 	}
 	InvokeRequest struct {
-		Message         string            `json:"message"`
+		Message         string            `json:"message,omitempty"`
 		SessionID       string            `json:"session_id,omitempty"`
 		Model           string            `json:"model,omitempty"`
+		ReasoningEffort string            `json:"reasoning_effort,omitempty"`
+		WorkspaceName   string            `json:"workspace_name,omitempty"`
+		EnvProfileIDs   []string          `json:"env_profile_ids,omitempty"`
 		AutoResume      *bool             `json:"auto_resume,omitempty"`
 		TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 		InputArtifacts  []string          `json:"input_artifacts,omitempty"`
+		Attachments     []Attachment      `json:"attachments,omitempty"`
+		ResponseFormat  *ResponseFormat   `json:"response_format,omitempty"`
 		Async           bool              `json:"async,omitempty"`
 		CallbackURL     string            `json:"callback_url,omitempty"`
 		CallbackSecret  string            `json:"callback_secret,omitempty"`
 		CallbackHeaders map[string]string `json:"callback_headers,omitempty"`
 	}
 	ChatRequest struct {
-		Message    string `json:"message"`
-		SessionID  string `json:"session_id,omitempty"`
-		Model      string `json:"model,omitempty"`
-		AutoResume *bool  `json:"auto_resume,omitempty"`
+		Message         string          `json:"message,omitempty"`
+		SessionID       string          `json:"session_id,omitempty"`
+		Model           string          `json:"model,omitempty"`
+		ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+		WorkspaceName   string          `json:"workspace_name,omitempty"`
+		EnvProfileIDs   []string        `json:"env_profile_ids,omitempty"`
+		AutoResume      *bool           `json:"auto_resume,omitempty"`
+		Attachments     []Attachment    `json:"attachments,omitempty"`
+		ResponseFormat  *ResponseFormat `json:"response_format,omitempty"`
 	}
 	ArtifactInfo struct {
 		Key          string    `json:"key"`
@@ -61,11 +88,13 @@ type (
 		LastModified time.Time `json:"last_modified,omitempty"`
 	}
 	TranscriptStep struct {
-		Kind     string `json:"kind"`
-		Tool     string `json:"tool,omitempty"`
-		Input    string `json:"input,omitempty"`
-		Content  string `json:"content,omitempty"`
-		ExitCode *int   `json:"exit_code,omitempty"`
+		Kind       string `json:"kind"`
+		Tool       string `json:"tool,omitempty"`
+		Summary    string `json:"summary,omitempty"`
+		Input      string `json:"input,omitempty"`
+		Content    string `json:"content,omitempty"`
+		ExitCode   *int   `json:"exit_code,omitempty"`
+		DurationMs int64  `json:"duration_ms,omitempty"`
 	}
 	TranscriptMessage struct {
 		Role          string           `json:"role"`
@@ -96,6 +125,8 @@ type (
 		Model         string           `json:"model,omitempty"`
 		SessionID     string           `json:"session_id"`
 		EndUserID     string           `json:"end_user_id,omitempty"`
+		CurrentStep   string           `json:"current_step,omitempty"`
+		StepSummary   string           `json:"step_summary,omitempty"`
 		Content       string           `json:"content"`
 		Steps         []TranscriptStep `json:"steps"`
 		Artifacts     []ArtifactInfo   `json:"artifacts"`
@@ -112,6 +143,9 @@ type (
 		ID         string          `json:"id,omitempty"`
 		Event      string          `json:"event"`
 		Type       string          `json:"type,omitempty"`
+		Phase      string          `json:"phase,omitempty"`
+		Summary    string          `json:"summary,omitempty"`
+		DurationMs int64           `json:"duration_ms,omitempty"`
 		RunID      string          `json:"run_id,omitempty"`
 		ReqID      string          `json:"req_id,omitempty"`
 		TraceID    string          `json:"trace_id,omitempty"`
@@ -130,11 +164,25 @@ type (
 		RawData    json.RawMessage `json:"-"`
 	}
 	TaskSessionSummary struct {
-		SessionID     string    `json:"session_id"`
-		EndUserID     string    `json:"end_user_id,omitempty"`
-		MessageCount  int       `json:"message_count"`
-		LastMessage   string    `json:"last_message,omitempty"`
-		LastUpdatedAt time.Time `json:"last_updated_at"`
+		SessionID           string       `json:"session_id"`
+		Title               string       `json:"title,omitempty"`
+		EndUserID           string       `json:"end_user_id,omitempty"`
+		WorkspaceName       string       `json:"workspace_name,omitempty"`
+		SandboxIsolation    string       `json:"sandbox_isolation,omitempty"`
+		SnapshotKey         string       `json:"snapshot_key,omitempty"`
+		SnapshotSize        int64        `json:"snapshot_size,omitempty"`
+		SkillIDs            []string     `json:"skill_ids,omitempty"`
+		MCPBindings         []MCPBinding `json:"mcp_bindings,omitempty"`
+		SystemPrompt        string       `json:"system_prompt,omitempty"`
+		SystemPromptMode    string       `json:"system_prompt_mode,omitempty"`
+		CollabEnabled       *bool        `json:"collab_enabled,omitempty"`
+		CollabAllowedAgents []string     `json:"collab_allowed_agents,omitempty"`
+		ModelConfigID       string       `json:"model_config_id,omitempty"`
+		ReasoningEffort     string       `json:"reasoning_effort,omitempty"`
+		MaxSteps            int          `json:"max_steps,omitempty"`
+		MessageCount        int          `json:"message_count"`
+		LastMessage         string       `json:"last_message,omitempty"`
+		LastUpdatedAt       time.Time    `json:"last_updated_at"`
 	}
 	MessagesResponse struct {
 		SessionID string              `json:"session_id"`
@@ -321,8 +369,6 @@ type (
 		Atespace         string `json:"atespace,omitempty"`
 		TaskName         string `json:"task_name"`
 		SessionID        string `json:"session_id"`
-		SmartAgentID     string `json:"smart_agent_id,omitempty"`
-		SmartAgentName   string `json:"smart_agent_name,omitempty"`
 		Title            string `json:"title,omitempty"`
 	}
 	Memory struct {
@@ -385,26 +431,45 @@ type (
 		FinishedAt          *time.Time            `json:"finished_at,omitempty"`
 	}
 	CreateSessionRequest struct {
-		SessionID     string            `json:"session_id,omitempty"`
-		Title         string            `json:"title,omitempty"`
-		MemoryIDs     []string          `json:"memory_ids,omitempty"`
-		EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-		ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-		MaxSteps      int               `json:"max_steps,omitempty"`
+		SessionID           string            `json:"session_id,omitempty"`
+		Title               string            `json:"title,omitempty"`
+		WorkspaceName       string            `json:"workspace_name,omitempty"`
+		SandboxIsolation    string            `json:"sandbox_isolation,omitempty"`
+		MemoryIDs           []string          `json:"memory_ids,omitempty"`
+		EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
+		ExtraEnv            map[string]string `json:"extra_env,omitempty"`
+		SkillIDs            []string          `json:"skill_ids,omitempty"`
+		MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
+		SystemPrompt        string            `json:"system_prompt,omitempty"`
+		SystemPromptMode    string            `json:"system_prompt_mode,omitempty"`
+		CollabEnabled       *bool             `json:"collab_enabled,omitempty"`
+		CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
+		ModelConfigID       string            `json:"model_config_id,omitempty"`
+		ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+		MaxSteps            int               `json:"max_steps,omitempty"`
 	}
 	SessionConfig struct {
-		Title         string            `json:"title,omitempty"`
-		MemoryIDs     []string          `json:"memory_ids,omitempty"`
-		EnvProfileIDs []string          `json:"env_profile_ids,omitempty"`
-		ExtraEnv      map[string]string `json:"extra_env,omitempty"`
-		MaxSteps      int               `json:"max_steps,omitempty"`
+		Title               string            `json:"title,omitempty"`
+		WorkspaceName       string            `json:"workspace_name,omitempty"`
+		SandboxIsolation    string            `json:"sandbox_isolation,omitempty"`
+		MemoryIDs           []string          `json:"memory_ids,omitempty"`
+		EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
+		ExtraEnv            map[string]string `json:"extra_env,omitempty"`
+		SkillIDs            []string          `json:"skill_ids,omitempty"`
+		MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
+		SystemPrompt        string            `json:"system_prompt,omitempty"`
+		SystemPromptMode    string            `json:"system_prompt_mode,omitempty"`
+		CollabEnabled       *bool             `json:"collab_enabled,omitempty"`
+		CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
+		ModelConfigID       string            `json:"model_config_id,omitempty"`
+		ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+		MaxSteps            int               `json:"max_steps,omitempty"`
 	}
 	ToolApproval struct {
 		ID             string     `json:"id"`
 		RunID          string     `json:"run_id"`
 		Atespace       string     `json:"atespace"`
 		TaskName       string     `json:"task_name"`
-		SmartAgentID   string     `json:"smart_agent_id,omitempty"`
 		ToolName       string     `json:"tool_name"`
 		ToolInput      string     `json:"tool_input,omitempty"`
 		Status         string     `json:"status"`

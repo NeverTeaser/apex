@@ -1,6 +1,6 @@
 import { DocsCode } from '../components/DocsCode';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, BookOpen, Braces, Files, Network, Package, Play, Copy, Download, ExternalLink, Languages, Loader2, Moon, Sun } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Braces, Files, LogIn, Network, Package, Play, Copy, Download, ExternalLink, Languages, Loader2, Moon, Sparkles, Sun } from 'lucide-react';
 import logoImg from '../assets/logo.svg';
 import { InstancePicker } from '../components/InstancePicker';
 import { MarkdownView } from '../components/MarkdownView';
@@ -10,9 +10,10 @@ import { useI18n } from '../lib/i18n';
 import type { CodeLang } from '../lib/snippets';
 import type { AXTask, AgentTeam } from '../types/api';
 import { A2ADocsSection } from './A2ADocsSection';
+import { AgentSkillSection, buildAgentSkillPrompt } from './AgentSkillSection';
 import { SDKPage } from './SDKPage';
 
-export type DocSection = 'rpc' | 'a2a' | 'sdk' | 'protocols' | 'spec' | 'openapi';
+export type DocSection = 'rpc' | 'a2a' | 'sdk' | 'protocols' | 'skill' | 'spec' | 'openapi';
 type EndpointRow = readonly ['GET' | 'POST', string, string, string?, string?];
 
 function methodTone(method: 'GET' | 'POST') {
@@ -133,6 +134,14 @@ function schemaTypeText(s?: RPCMethodSchema): string {
   return s.type || 'object';
 }
 
+const RPC_CATEGORY_DEFS = [
+  { id: 'execution', zh: '执行与会话', en: 'Execution & Sessions', groups: ['agent', 'session', 'run', 'approval', 'team', 'copilot'] },
+  { id: 'capabilities', zh: '能力与存储', en: 'Capabilities & Storage', groups: ['skill', 'mcp', 'memory', 'workspace', 'artifact'] },
+  { id: 'runtime', zh: '平台与配置', en: 'Runtime & Config', groups: ['model', 'gateway', 'template', 'envProfile', 'system'] },
+  { id: 'automation', zh: '自动化集成', en: 'Automation', groups: ['trigger', 'webhook'] },
+  { id: 'governance', zh: '鉴权与治理', en: 'Access & Governance', groups: ['auth', 'tenant', 'user', 'apiKey', 'audit'] },
+] as const;
+
 export function APIDocsPage({
   tasks,
   teams,
@@ -143,6 +152,7 @@ export function APIDocsPage({
   brandName = 'Apex',
   theme,
   onToggleTheme,
+  onOpenSignIn,
   onCopy,
 }: {
   tasks: AXTask[];
@@ -154,8 +164,7 @@ export function APIDocsPage({
   brandName?: string;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
-  defaultGateway?: string;
-  defaultBaseURL?: string;
+  onOpenSignIn?: () => void;
   onCopy: (text: string) => void;
 }) {
   const { lang: uiLang, toggleLang, t } = useI18n();
@@ -195,12 +204,18 @@ export function APIDocsPage({
   useEffect(() => {
     let active = true;
     setLoadingRPC(true);
-    fetchRPCCatalog()
-      .then((c) => { if (active) setRpcMethods(c.methods || []); })
+    setCatalogFailed(false);
+    fetchRPCCatalog(uiLang)
+      .then((c) => {
+        if (!active) return;
+        const list = c.methods || [];
+        setRpcMethods(list);
+        setActiveRPC((prev) => (prev ? list.find((m) => m.method === prev.method) || prev : null));
+      })
       .catch(() => { if (active) setCatalogFailed(true); })
       .finally(() => { if (active) setLoadingRPC(false); });
     return () => { active = false; };
-  }, []);
+  }, [uiLang]);
 
   useEffect(() => {
     const obs = new MutationObserver(() => setIsDark(document.documentElement.classList.contains('dark')));
@@ -220,6 +235,28 @@ export function APIDocsPage({
       ...Array.from(groups, ([value, count]) => ({ value, label: value, count }))];
   }, [rpcMethods, t]);
 
+  const categorizedRPCGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const method of rpcMethods) counts.set(method.group, (counts.get(method.group) ?? 0) + 1);
+    const assigned = new Set<string>();
+    const sections: Array<{ id: string; label: string; items: Array<{ value: string; label: string; count: number }> }> = RPC_CATEGORY_DEFS.map((cat) => {
+      const items = cat.groups
+        .filter((g) => counts.has(g))
+        .map((g) => {
+          assigned.add(g);
+          return { value: String(g), label: String(g), count: counts.get(g) ?? 0 };
+        });
+      return { id: String(cat.id), label: uiLang === 'zh' ? cat.zh : cat.en, items };
+    }).filter((cat) => cat.items.length > 0);
+    const otherItems = Array.from(counts.entries())
+      .filter(([g]) => !assigned.has(g))
+      .map(([value, count]) => ({ value, label: value, count }));
+    if (otherItems.length > 0) {
+      sections.push({ id: 'other', label: t('其他', 'Other'), items: otherItems });
+    }
+    return sections;
+  }, [rpcMethods, uiLang, t]);
+
   const filteredRPCMethods = useMemo(() => {
     const q = endpointQuery.trim().toLowerCase();
     return rpcMethods.filter((m) => {
@@ -230,14 +267,17 @@ export function APIDocsPage({
   }, [rpcMethods, rpcGroup, endpointQuery]);
 
   const protocolEndpoints = useMemo<EndpointRow[]>(() => [
+    ['POST', `${FULL_RPC_BASE}/files/upload`, t('Multipart 上传多模态图片或 PDF 输入文件', 'Upload multimodal image or PDF input via multipart form')],
     ['GET', `${FULL_RPC_BASE}/files/artifacts/download?key=<key>`, t('下载产物二进制文件，inline=1 可在沙箱内预览', 'Download artifact binary; pass inline=1 for sandboxed preview')],
-    ['POST', `${FULL_RPC_BASE}/files/workspaces/upload`, t('Multipart 上传工作区文件或压缩包', 'Upload workspace files or archive via multipart form')],
+    ['POST', `${FULL_RPC_BASE}/files/workspaces/upload`, t('Multipart 上传工作环境文件或压缩包', 'Upload environment files or archive via multipart form')],
     ['POST', `${FULL_RPC_BASE}/files/skills/upload-zip`, t('Multipart 上传技能 Zip 包', 'Upload skill zip package via multipart form')],
     ['POST', `${FULL_RPC_BASE}/files/memories/upload`, t('Multipart 上传 Markdown 记忆文件', 'Upload Markdown memory file via multipart form')],
     ['GET', `${originBase}/v1/models`, t('OpenAI 兼容模型列表，每个运行中实例映射为一个模型', 'OpenAI-compatible models list')],
-    ['POST', `${originBase}/v1/chat/completions`, t('OpenAI 兼容对话接口，支持流式与非流式', 'OpenAI-compatible chat completions')],
+    ['POST', `${originBase}/v1/chat/completions`, t('OpenAI 兼容对话接口，支持流式、图片与 PDF 多模态及 response_format', 'OpenAI-compatible chat completions with streaming, image/PDF multimodal, and response_format')],
     ['GET', `${originBase}/a2a/${tenant}/${taskName}/.well-known/agent-card.json`, t('A2A v1.0.0 Agent Card 发现端点', 'A2A v1.0.0 Agent Card discovery')],
     ['POST', `${originBase}/a2a/${tenant}/${taskName}`, t('A2A v1.0.0 JSON-RPC 调用端点', 'A2A v1.0.0 JSON-RPC endpoint')],
+    ['GET', `${FULL_RPC_BASE}/docs/agent-skill.zip`, t('下载 Coding Agent 接入 Skill 压缩包，内置动态 OpenAPI 探针脚本', 'Download Coding Agent integration Skill zip with live OpenAPI probe script')],
+    ['GET', `${FULL_RPC_BASE}/docs/agent-skill/SKILL.md`, t('获取渲染后的 Agent Skill 主说明文档', 'Fetch rendered Agent Skill SKILL.md markdown')],
   ], [originBase, tenant, taskName, t]);
 
   const filteredProtocols = useMemo(() => {
@@ -250,6 +290,16 @@ export function APIDocsPage({
   const brandSlug = useMemo(
     () => brandName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'apex',
     [brandName],
+  );
+  const skillSlug = useMemo(
+    () => (brandSlug.endsWith('-agent') ? brandSlug : `${brandSlug}-agent`),
+    [brandSlug],
+  );
+  const skillZipURL = `${FULL_RPC_BASE}/docs/agent-skill.zip`;
+  const skillMDURL = `${FULL_RPC_BASE}/docs/agent-skill/SKILL.md`;
+  const agentSkillPrompt = useMemo(
+    () => buildAgentSkillPrompt(brandName, skillZipURL, skillMDURL, uiLang),
+    [brandName, skillZipURL, skillMDURL, uiLang],
   );
   const snippet = useMemo(() => {
     if (section === 'protocols') return buildOpenAISnippet(lang, taskName, uiLang);
@@ -270,7 +320,7 @@ export function APIDocsPage({
   }, [activeRPC]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-slate-50 font-[system-ui] dark:bg-zinc-950">
+    <div className="flex h-full flex-col overflow-hidden bg-slate-50 dark:bg-zinc-950">
       <header className="shrink-0 border-b border-slate-200 bg-white px-4 pt-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -307,22 +357,30 @@ export function APIDocsPage({
               </>
             ) : section === 'spec' ? (
               <Btn size="xs" disabled={!specMD} onClick={() => onCopy(specMD)}><Copy className="h-3 w-3" /> {t('复制 Markdown', 'Copy Markdown')}</Btn>
-            ) : tasks.length > 0 && (
-              <InstancePicker
-                tasks={tasks}
-                value={taskName}
-                onChange={(next) => { if (next) setSelectedTask(next); }}
-                className="w-56"
-              />
+            ) : section === 'skill' ? (
+              <a href={skillZipURL} download={`${skillSlug}.zip`} className="inline-flex h-7 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><Download className="h-3 w-3" /> {skillSlug}.zip</a>
+            ) : (
+              <>
+                {tasks.length > 0 && (
+                  <InstancePicker
+                    tasks={tasks}
+                    value={taskName}
+                    onChange={(next) => { if (next) setSelectedTask(next); }}
+                    className="w-56"
+                  />
+                )}
+                <a href={skillZipURL} download={`${skillSlug}.zip`} title={t('下载给 Coding Agent 使用的接入 Skill 包', 'Download integration Skill zip for Coding Agents')} className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"><Download className="h-3 w-3" /> {t('Agent Skill', 'Agent Skill')}</a>
+              </>
             )}
             {standalone && (
               <>
-                {(section === 'openapi' || section === 'spec' || tasks.length > 0) && <span aria-hidden="true" className="h-4 w-px bg-slate-200 dark:bg-zinc-800" />}
+                <span aria-hidden="true" className="h-4 w-px bg-slate-200 dark:bg-zinc-800" />
                 <button
                   type="button"
                   onClick={toggleLang}
                   title={t('Switch to English', '切换为中文')}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  aria-label={t('Switch to English', '切换为中文')}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   <Languages className="h-3.5 w-3.5 shrink-0" />
                   <span>{uiLang === 'en' ? '中文' : 'EN'}</span>
@@ -332,10 +390,16 @@ export function APIDocsPage({
                     type="button"
                     onClick={onToggleTheme}
                     title={(theme === 'dark' || isDark) ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
-                    className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    aria-label={(theme === 'dark' || isDark) ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   >
                     {(theme === 'dark' || isDark) ? <Sun className="h-3.5 w-3.5 text-amber-500" /> : <Moon className="h-3.5 w-3.5" />}
                   </button>
+                )}
+                {onOpenSignIn && (
+                  <Btn variant="primary" size="xs" onClick={onOpenSignIn}>
+                    <LogIn className="h-3.5 w-3.5" /> {t('登录控制台', 'Sign In')}
+                  </Btn>
                 )}
               </>
             )}
@@ -346,6 +410,7 @@ export function APIDocsPage({
           { id: 'a2a', icon: Network, label: 'A2A v1.0' },
           { id: 'sdk', icon: Package, label: t('SDK 集成', 'SDKs') },
           { id: 'protocols', icon: Files, label: t('协议与文件', 'Protocols & Files') },
+          { id: 'skill', icon: Sparkles, label: 'Agent Skill' },
           { id: 'spec', icon: BookOpen, label: t('开发规范', 'Dev Spec') },
           { id: 'openapi', icon: Play, label: t('在线调试', 'Interactive') },
         ]} />
@@ -361,6 +426,8 @@ export function APIDocsPage({
           onLangChange={setLang}
           onCopy={onCopy}
         />
+      ) : section === 'skill' ? (
+        <AgentSkillSection brandName={brandName} skillSlug={skillSlug} onCopy={onCopy} />
       ) : section === 'spec' ? (
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div className="mx-auto max-w-4xl">
@@ -376,17 +443,36 @@ export function APIDocsPage({
           <iframe key={`${openapiLang}-${isDark}`} title={`${brandName} Interactive RPC Reference`} src={`${rpcDocsURL}&embed=1`} className="h-full w-full border-0" />
         </div>
       ) : section === 'rpc' ? (
-        <div className="mx-auto grid min-h-0 w-full max-w-[1800px] flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[190px_minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="mx-auto grid min-h-0 w-full max-w-[1800px] flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[204px_minmax(0,1.25fr)_minmax(0,1fr)]">
           <nav aria-label={t('方法分组', 'Method groups')} className="hidden overflow-y-auto border-r border-slate-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950 xl:block">
-            <h2 className="px-3 pt-2 pb-3 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-zinc-400">{t('方法分组', 'Method groups')}</h2>
-            {rpcGroups.map(({ value, label, count }) => (
-              <button key={value} type="button" aria-pressed={value === rpcGroup} onClick={() => setRpcGroup(value)}
-                className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition ${value === rpcGroup
-                  ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-zinc-400 dark:hover:bg-zinc-900'}`}>
-                <span className="truncate">{label}</span><span className="text-[11px] tabular-nums opacity-70">{count}</span>
-              </button>
-            ))}
+            <h2 className="px-3 pt-2 pb-2 text-[11px] font-semibold tracking-wider text-slate-600 uppercase dark:text-zinc-400">{t('方法分组', 'Method groups')}</h2>
+            <button
+              type="button"
+              aria-pressed={rpcGroup === 'all'}
+              onClick={() => setRpcGroup('all')}
+              className={`mb-2 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${rpcGroup === 'all'
+                ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+                : 'text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-900'}`}
+            >
+              <span className="truncate">{t('全部方法', 'All methods')}</span>
+              <span className={`text-[11px] tabular-nums ${rpcGroup === 'all' ? 'text-blue-700 dark:text-blue-300' : 'text-slate-600 dark:text-zinc-400'}`}>{rpcMethods.length}</span>
+            </button>
+            <div className="space-y-3">
+              {categorizedRPCGroups.map((cat) => (
+                <div key={cat.id}>
+                  <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">{cat.label}</div>
+                  {cat.items.map(({ value, label, count }) => (
+                    <button key={value} type="button" aria-pressed={value === rpcGroup} onClick={() => setRpcGroup(value)}
+                      className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[12.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${value === rpcGroup
+                        ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-900'}`}>
+                      <span className="truncate">{label}</span>
+                      <span className={`text-[11px] tabular-nums ${value === rpcGroup ? 'text-blue-700 dark:text-blue-300' : 'text-slate-600 dark:text-zinc-400'}`}>{count}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
           </nav>
           <section className="flex min-w-0 flex-col gap-4 p-4 sm:p-5 lg:min-h-0">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -441,6 +527,23 @@ export function APIDocsPage({
               <div>• {t('成功时读取 data，失败时查看 error.code 和 error.message。', 'Read data on success or error.code and error.message on failure.')}</div>
               <div>• {t('租户与终端用户隔离可直接写在 Body 的 tenant 和 end_user_id 字段，也支持 X-Tenant-ID 与 X-End-User-Id 请求头。', 'Pass tenant and end_user_id in the JSON body or via X-Tenant-ID and X-End-User-Id headers.')}</div>
             </div>
+            <div className={`${CLS.card} space-y-2.5 p-4 text-xs`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
+                  <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{t('直接发给 Agent 的提示词', 'Prompt for Your Coding Agent')}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Btn size="xs" variant="primary" onClick={() => onCopy(agentSkillPrompt)}><Copy className="h-3 w-3" /> {t('复制提示词', 'Copy Prompt')}</Btn>
+                  <Btn size="xs" onClick={() => setSection('skill')}>{t('查看 Skill', 'View Skill')}</Btn>
+                </div>
+              </div>
+              <div className="rounded-lg bg-slate-100/80 px-3 py-2.5 dark:bg-zinc-950/70">
+                <p className="leading-5 text-slate-700 select-all dark:text-zinc-300">
+                  {agentSkillPrompt}
+                </p>
+              </div>
+            </div>
           </section>
         </div>
       ) : (
@@ -461,7 +564,7 @@ export function APIDocsPage({
                       </div>
                       <div className="text-xs text-slate-500 dark:text-zinc-400">{summary}</div>
                     </div>
-                    <Btn size="xs" onClick={() => onCopy(url)}><Copy className="h-3 w-3" /></Btn>
+                    <Btn size="xs" aria-label={t('复制端点地址', 'Copy endpoint URL')} onClick={() => onCopy(url)}><Copy className="h-3 w-3" /></Btn>
                   </div>
                 ))}
               </div>
@@ -501,7 +604,7 @@ export function APIDocsPage({
                 </div>
                 <div className="max-h-64 overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-100 text-[11px] text-slate-400 dark:border-zinc-800">
+                    <thead className="border-b border-slate-100 text-[11px] text-slate-600 dark:border-zinc-800 dark:text-zinc-400">
                       <tr>
                         <th className="px-3 py-1.5 font-medium">{t('字段', 'Field')}</th>
                         <th className="px-3 py-1.5 font-medium">{t('类型', 'Type')}</th>
@@ -513,9 +616,9 @@ export function APIDocsPage({
                       {activeRPCFields.map((f) => (
                         <tr key={f.name}>
                           <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-zinc-100">{f.name}</td>
-                          <td className="px-3 py-1.5 font-mono text-slate-500 dark:text-zinc-400">{f.type}</td>
-                          <td className="px-3 py-1.5">{f.required ? <Badge tone="red">{t('是', 'Yes')}</Badge> : <span className="text-slate-400">{t('否', 'No')}</span>}</td>
-                          <td className="px-3 py-1.5 text-slate-600 dark:text-zinc-400">{f.desc || '-'}</td>
+                          <td className="px-3 py-1.5 font-mono text-slate-600 dark:text-zinc-400">{f.type}</td>
+                          <td className="px-3 py-1.5">{f.required ? <Badge tone="red">{t('是', 'Yes')}</Badge> : <span className="text-slate-500 dark:text-zinc-400">{t('否', 'No')}</span>}</td>
+                          <td className="px-3 py-1.5 text-slate-600 dark:text-zinc-300">{f.desc || '-'}</td>
                         </tr>
                       ))}
                     </tbody>

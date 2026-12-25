@@ -59,7 +59,12 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		}
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", r.cmdTemplate)
-	cmd.Dir, cmd.Env = runtime.EffectiveWorkDir(r.workspaceDir), append(os.Environ(), "AGENT_PROMPT="+userMsg, "AX_SESSION_ID="+sid, "AGENT_SESSION_ID="+strings.TrimSpace(string(b)), "AGENT_MODEL_OVERRIDE="+modelOverride)
+	env := append(runtime.MergeSessionEnv(os.Environ(), sc.Env), "AGENT_PROMPT="+userMsg, "AX_SESSION_ID="+sid, "AGENT_SESSION_ID="+strings.TrimSpace(string(b)), "AGENT_MODEL_OVERRIDE="+modelOverride)
+	if sp := strings.TrimSpace(sc.SystemPrompt); sp != "" {
+		mergedPrompt, _ := runtime.MergeSessionSystemPrompt(os.Getenv("AGENT_SYSTEM_PROMPT"), false, sc)
+		env = append(env, "AGENT_SYSTEM_PROMPT="+mergedPrompt, "AGENT_SESSION_SYSTEM_PROMPT="+sp, "AGENT_SESSION_SYSTEM_PROMPT_MODE="+cmp.Or(strings.TrimSpace(sc.SystemPromptMode), "override"))
+	}
+	cmd.Dir, cmd.Env = runtime.EffectiveWorkDir(r.workspaceDir), env
 	if err := runtime.RunJSONLSubprocess(ctx, cmd, r.Name(), reqID, sid, emit, func(obj map[string]any, rawLine string) (protocol.BridgeEvent, bool) {
 		if csid, ok := obj["session_id"].(string); ok && csid != "" {
 			_ = os.WriteFile(sessFile, []byte(csid), 0o600)

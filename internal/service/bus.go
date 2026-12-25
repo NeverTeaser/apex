@@ -19,10 +19,14 @@ const (
 	haKindRunEvent      = "run_event"
 	haKindRunEventRef   = "run_event_ref"
 	haKindRunTerminal   = "run_terminal"
+	haKindApprovalResp  = "approval_resp"
+	haKindToolExecAck   = "tool_exec_ack"
 
 	haMaxInlinePayloadBytes = 6500
 	haRemoteBridgeTTL       = 45 * time.Second
 )
+
+var haToolExecAckTimeout = 2500 * time.Millisecond
 
 // ClusterEnvelope is the compact JSON message broadcast over the multi-replica HA bus.
 type ClusterEnvelope struct {
@@ -69,6 +73,11 @@ type ClusterBusReporter interface {
 	Status() ClusterBusStatus
 }
 
+// ClusterBusPayloadLimit is optionally implemented by ClusterBus backends that allow payloads larger than PG NOTIFY's 8KB limit (e.g. Redis).
+type ClusterBusPayloadLimit interface {
+	MaxPayloadBytes() int
+}
+
 // ClusterBusReconnectHook is optionally implemented to re-sync bridge presence on reconnect.
 type ClusterBusReconnectHook interface {
 	SetOnConnected(fn func())
@@ -81,6 +90,7 @@ type remoteBridgeState struct {
 }
 
 type runEventLoader func(ctx context.Context, runID string, seq int) (*domain.RunEventRecord, error)
+type runEventSaver func(ctx context.Context, runID string, ev protocol.BridgeEvent) (int, error)
 
 // WithClusterBus enables multi-replica HA synchronization on this SessionHub.
 func (h *SessionHub) WithClusterBus(bus ClusterBus, loader runEventLoader) {
@@ -91,6 +101,34 @@ func (h *SessionHub) WithClusterBus(bus ClusterBus, loader runEventLoader) {
 		h.remoteBridges = map[string]remoteBridgeState{}
 	}
 	h.mu.Unlock()
+}
+
+// WithClusterHooks attaches optional persistence fallback and cross-replica approval callbacks.
+func (h *SessionHub) WithClusterHooks(saver runEventSaver, onApproval func(approvalID string, approved bool, reason string)) {
+	h.mu.Lock()
+	h.eventSaver = saver
+	h.onApprovalDecision = onApproval
+	h.mu.Unlock()
+}
+
+// PublishApprovalDecision broadcasts a human approval decision across HA replicas so an
+// in-process harness run paused on a peer replica can resume immediately.
+func (h *SessionHub) PublishApprovalDecision(approvalID, runID string, approved bool, reason string) {
+	if approvalID == "" {
+		return
+	}
+	ap := approved
+	h.publishBus(ClusterEnvelope{
+		Kind:  haKindApprovalResp,
+		RunID: runID,
+		Downlink: &protocol.DownlinkMessage{
+			Type:       protocol.DownlinkApprovalResp,
+			ReqID:      runID,
+			ApprovalID: approvalID,
+			Approved:   &ap,
+			Reason:     reason,
+		},
+	})
 }
 
 // ClusterBusStatus reports the current HA bus mode, attachment, and live readiness.
@@ -209,8 +247,12 @@ func (h *SessionHub) publishDownlinkViaBus(atespace, task string, msg protocol.D
 		Task:     task,
 		Downlink: &msg,
 	}
-	if raw, err := json.Marshal(env); err == nil && len(raw) > 7500 {
-		return fmt.Errorf("cross-replica downlink payload exceeds PG NOTIFY limit (%d bytes)", len(raw))
+	maxBytes := 7500
+	if lim, ok := bus.(ClusterBusPayloadLimit); ok && lim.MaxPayloadBytes() > 0 {
+		maxBytes = lim.MaxPayloadBytes()
+	}
+	if raw, err := json.Marshal(env); err == nil && len(raw) > maxBytes {
+		return fmt.Errorf("cross-replica downlink payload exceeds bus limit (%d > %d bytes)", len(raw), maxBytes)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -222,12 +264,13 @@ func (h *SessionHub) publishDownlinkViaBus(atespace, task string, msg protocol.D
 func (h *SessionHub) EmitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time) {
 	h.publishEventLocal(ev)
 	var rec *domain.RunEventRecord
-	if ev.ReqID != "" {
+	if ev.ReqID != "" && !isInternalToolExecEvent(ev) {
 		r := domain.RunEventRecord{Seq: seq, RunID: ev.ReqID, EventType: ev.Type, Event: ev, CreatedAt: ts}
 		rec = &r
 		h.publishRunRecordLocal(r)
 	}
-	if h.clusterBus() == nil {
+	bus := h.clusterBus()
+	if bus == nil {
 		return
 	}
 	env := ClusterEnvelope{
@@ -237,13 +280,32 @@ func (h *SessionHub) EmitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time
 		Timestamp: ts,
 		Event:     &ev,
 	}
-	if raw, err := json.Marshal(env); err == nil && len(raw) > haMaxInlinePayloadBytes && rec != nil && seq > 0 {
-		// Exceeds safe PG NOTIFY threshold; broadcast lightweight pointer so peer replicas reload from PG.
-		env = ClusterEnvelope{
-			Kind:      haKindRunEventRef,
-			RunID:     ev.ReqID,
-			Seq:       seq,
-			Timestamp: ts,
+	inlineCap := haMaxInlinePayloadBytes
+	if lim, ok := bus.(ClusterBusPayloadLimit); ok && lim.MaxPayloadBytes() > 0 {
+		inlineCap = lim.MaxPayloadBytes()
+	}
+	if raw, err := json.Marshal(env); err == nil && len(raw) > inlineCap {
+		refSeq := seq
+		if ev.Type == protocol.EventToolExecDone && ev.ReqID != "" && refSeq <= 0 {
+			h.mu.RLock()
+			saver := h.eventSaver
+			h.mu.RUnlock()
+			if saver != nil {
+				sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				if dbSeq, serr := saver(sctx, ev.ReqID, ev); serr == nil && dbSeq > 0 {
+					refSeq = dbSeq
+				}
+				cancel()
+			}
+		}
+		if (rec != nil || ev.Type == protocol.EventToolExecDone) && refSeq > 0 {
+			// Exceeds safe PG NOTIFY threshold; broadcast lightweight pointer so peer replicas reload from PG.
+			env = ClusterEnvelope{
+				Kind:      haKindRunEventRef,
+				RunID:     ev.ReqID,
+				Seq:       refSeq,
+				Timestamp: ts,
+			}
 		}
 	}
 	h.publishBus(env)
@@ -285,7 +347,14 @@ func (h *SessionHub) handleClusterEnvelope(env ClusterEnvelope) {
 			return
 		}
 		// Only the replica holding the local bridge delivers the downlink.
-		_ = h.dispatchLocal(env.Atespace, env.Task, *env.Downlink)
+		if err := h.dispatchLocal(env.Atespace, env.Task, *env.Downlink); err == nil && env.Downlink.Type == protocol.DownlinkExecTool && env.Downlink.ExecID != "" {
+			h.publishBus(ClusterEnvelope{Kind: haKindToolExecAck, Atespace: env.Atespace, Task: env.Task, RunID: env.Downlink.ExecID})
+		}
+
+	case haKindToolExecAck:
+		if env.RunID != "" {
+			h.resolveToolExecAck(env.RunID)
+		}
 
 	case haKindRunEvent:
 		if env.Event == nil {
@@ -293,7 +362,7 @@ func (h *SessionHub) handleClusterEnvelope(env ClusterEnvelope) {
 		}
 		ev := *env.Event
 		h.publishEventLocal(ev)
-		if ev.ReqID != "" {
+		if ev.ReqID != "" && ev.Type != protocol.EventToolExecDone {
 			h.publishRunRecordLocal(domain.RunEventRecord{
 				Seq:       env.Seq,
 				RunID:     ev.ReqID,
@@ -320,11 +389,68 @@ func (h *SessionHub) handleClusterEnvelope(env ClusterEnvelope) {
 			return
 		}
 		h.publishEventLocal(rec.Event)
-		h.publishRunRecordLocal(*rec)
+		if rec.Event.Type != protocol.EventToolExecDone {
+			h.publishRunRecordLocal(*rec)
+		}
+
+	case haKindApprovalResp:
+		if env.Downlink == nil || env.Downlink.ApprovalID == "" || env.Downlink.Approved == nil {
+			return
+		}
+		h.mu.RLock()
+		cb := h.onApprovalDecision
+		h.mu.RUnlock()
+		if cb != nil {
+			cb(env.Downlink.ApprovalID, *env.Downlink.Approved, env.Downlink.Reason)
+		}
 
 	case haKindRunTerminal:
 		if env.RunID != "" {
 			h.markRunTerminalLocal(env.RunID, env.Status)
 		}
+	}
+}
+
+func (h *SessionHub) registerToolExecAck(execID string) (chan struct{}, func()) {
+	ch := make(chan struct{})
+	h.mu.Lock()
+	if h.execAcks == nil {
+		h.execAcks = map[string]chan struct{}{}
+	}
+	h.execAcks[execID] = ch
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if h.execAcks[execID] == ch {
+			delete(h.execAcks, execID)
+		}
+		h.mu.Unlock()
+	}
+}
+
+func (h *SessionHub) resolveToolExecAck(execID string) {
+	h.mu.Lock()
+	ch, ok := h.execAcks[execID]
+	if ok {
+		delete(h.execAcks, execID)
+	}
+	h.mu.Unlock()
+	if ok {
+		close(ch)
+	}
+}
+
+func (h *SessionHub) waitToolExecAck(key string, ackCh chan struct{}, unregister func()) error {
+	defer unregister()
+	timer := time.NewTimer(haToolExecAckTimeout)
+	defer timer.Stop()
+	select {
+	case <-ackCh:
+		return nil
+	case <-timer.C:
+		h.mu.Lock()
+		delete(h.remoteBridges, key)
+		h.mu.Unlock()
+		return fmt.Errorf("sandbox bridge for %s did not acknowledge tool-exec", key)
 	}
 }

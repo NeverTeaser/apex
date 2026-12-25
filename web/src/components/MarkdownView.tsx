@@ -87,10 +87,10 @@ function renderInline(text: string): ReactNode[] {
 }
 
 const HEADING_CLS: Record<1 | 2 | 3 | 4, string> = {
-  1: 'border-b border-slate-200 pb-2.5 text-lg font-bold tracking-tight text-slate-900 dark:border-zinc-800 dark:text-zinc-100',
-  2: 'pt-2 text-[15.5px] font-semibold tracking-tight text-slate-900 dark:text-zinc-100',
-  3: 'pt-1 text-[14px] font-semibold text-slate-900 dark:text-zinc-100',
-  4: 'text-[13.5px] font-semibold text-slate-800 dark:text-zinc-200',
+  1: 'border-b border-slate-200 pb-2.5 text-2xl font-bold tracking-tight text-slate-900 dark:border-zinc-800 dark:text-zinc-100',
+  2: 'pt-3 text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100',
+  3: 'pt-1.5 text-[15px] font-semibold text-slate-900 dark:text-zinc-100',
+  4: 'text-sm font-semibold text-slate-800 dark:text-zinc-200',
 };
 
 export const MarkdownView = memo(function MarkdownView({ content, onCopy }: { content: string; onCopy?: (text: string) => void }) {
@@ -101,9 +101,9 @@ export const MarkdownView = memo(function MarkdownView({ content, onCopy }: { co
       {blocks.map((b, idx) => {
         if (b.type === 'code') return (
           <div key={idx} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 font-mono text-[11px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 font-mono text-[11px] text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
               <span>{b.lang}</span>
-              {onCopy && <button type="button" onClick={() => onCopy(b.body)} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800"><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</button>}
+              {onCopy && <button type="button" onClick={() => onCopy(b.body)} className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 py-0.5 text-slate-700 hover:bg-slate-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-200 dark:hover:bg-zinc-800"><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</button>}
             </div>
             <pre className="overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100"><code>{b.body}</code></pre>
           </div>

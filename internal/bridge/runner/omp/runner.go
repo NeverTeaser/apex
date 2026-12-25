@@ -119,10 +119,10 @@ func registerMCPServers(dst map[string]any, scopeID string, servers []protocol.B
 }
 
 func (r *Runner) ensureConfig(homeDir, sessRoot, model, baseURL string, webSearch bool, prof *protocol.BridgeRuntimeProfile) (bool, error) {
-	return r.ensureConfigMode(homeDir, sessRoot, model, baseURL, webSearch, prof, true)
+	return r.ensureConfigMode(homeDir, sessRoot, "", model, baseURL, webSearch, prof, runtime.SessionTurnConfig{}, true)
 }
 
-func (r *Runner) ensureConfigMode(homeDir, sessRoot, model, baseURL string, webSearch bool, prof *protocol.BridgeRuntimeProfile, writeMCPFile bool) (bool, error) {
+func (r *Runner) ensureConfigMode(homeDir, sessRoot, sid, model, baseURL string, webSearch bool, prof *protocol.BridgeRuntimeProfile, sc runtime.SessionTurnConfig, writeMCPFile bool) (bool, error) {
 	agentDir := filepath.Join(homeDir, ".omp", "agent")
 	if os.MkdirAll(agentDir, 0o750) != nil || os.MkdirAll(sessRoot, 0o750) != nil {
 		return false, fmt.Errorf("create omp dirs failed")
@@ -144,35 +144,36 @@ func (r *Runner) ensureConfigMode(homeDir, sessRoot, model, baseURL string, webS
 	} else {
 		_ = os.Remove(cfgPath)
 	}
+	collabEnabled, collabAllowedCSV := runtime.EffectiveSessionCollab(r.cfg, prof, sc)
 	hasMCP := false
 	if writeMCPFile {
 		selfExe, mcpServers := runtime.ResolveSelfExecutable(), map[string]any{}
-		if prof != nil {
+		if len(sc.MCPServers) > 0 {
+			registerMCPServers(mcpServers, "session:"+cmp.Or(sid, r.cfg.TaskName), sc.MCPServers, selfExe)
+		} else if prof != nil {
 			registerMCPServers(mcpServers, prof.ProfileID, prof.MCPServers, selfExe)
-			if len(prof.CallableAgents) > 0 || strings.TrimSpace(prof.TeamID) != "" {
-				mcpEnv := map[string]string{}
-				if targets := runtime.AllowedCollabTargets(prof); targets != "" {
-					mcpEnv["AX_ALLOWED_COLLAB_AGENTS"] = targets
-				}
-				mcpServers["ax-hub"] = map[string]any{"command": selfExe, "args": []string{"mcp-server"}, "env": mcpEnv}
+		} else if r.cfg.MCPJSON != "" {
+			var js map[string]any
+			if err := json.Unmarshal([]byte(r.cfg.MCPJSON), &js); err != nil {
+				return false, fmt.Errorf("invalid AX_MCP_JSON: %w", err)
 			}
-		} else {
-			if r.cfg.MCPJSON != "" {
-				var js map[string]any
-				if err := json.Unmarshal([]byte(r.cfg.MCPJSON), &js); err != nil {
-					return false, fmt.Errorf("invalid AX_MCP_JSON: %w", err)
-				}
-				if parsed := mcpclient.ParseServersFromJSON(r.cfg.MCPJSON); len(parsed) > 0 {
-					registerMCPServers(mcpServers, "task:"+r.cfg.TaskName, parsed, selfExe)
-				} else if inner, ok := js["mcpServers"].(map[string]any); ok {
-					maps.Copy(mcpServers, inner)
-				} else {
-					maps.Copy(mcpServers, js)
-				}
+			if parsed := mcpclient.ParseServersFromJSON(r.cfg.MCPJSON); len(parsed) > 0 {
+				registerMCPServers(mcpServers, "task:"+r.cfg.TaskName, parsed, selfExe)
+			} else if inner, ok := js["mcpServers"].(map[string]any); ok {
+				maps.Copy(mcpServers, inner)
+			} else {
+				maps.Copy(mcpServers, js)
 			}
-			if r.cfg.Collab.Enabled {
-				mcpServers["ax-hub"] = map[string]any{"command": selfExe, "args": []string{"mcp-server"}}
+		}
+		if collabEnabled {
+			mcpEnv := map[string]string{}
+			if sid != "" {
+				mcpEnv["AX_SESSION_ID"] = sid
 			}
+			if collabAllowedCSV != "" {
+				mcpEnv["AX_ALLOWED_COLLAB_AGENTS"] = collabAllowedCSV
+			}
+			mcpServers["ax-hub"] = map[string]any{"command": selfExe, "args": []string{"mcp-server"}, "env": mcpEnv}
 		}
 		if len(mcpServers) > 0 {
 			hasMCP = true
@@ -185,11 +186,13 @@ func (r *Runner) ensureConfigMode(homeDir, sessRoot, model, baseURL string, webS
 	} else {
 		// In `--mode=acp`, MCP servers are passed via ACP `session/new` `mcpServers` to avoid double-registration.
 		_ = os.Remove(mcpPath)
-		hasMCP = strings.TrimSpace(r.cfg.MCPJSON) != "" || r.cfg.Collab.Enabled || (prof != nil && (len(prof.MCPServers) > 0 || len(prof.CallableAgents) > 0 || strings.TrimSpace(prof.TeamID) != ""))
+		hasMCP = strings.TrimSpace(r.cfg.MCPJSON) != "" || len(sc.MCPServers) > 0 || collabEnabled || (prof != nil && len(prof.MCPServers) > 0)
 	}
 	skillsDir := filepath.Join(agentDir, "skills")
 	var err error
-	if prof != nil {
+	if len(sc.Skills) > 0 {
+		err = runtime.CleanAndMaterializeSkills(skillsDir, sc.Skills)
+	} else if prof != nil {
 		err = runtime.CleanAndMaterializeSkills(skillsDir, prof.Skills)
 	} else {
 		err = runtime.MaterializeSkills(skillsDir, r.cfg.SkillsJSON)
@@ -202,6 +205,8 @@ func (r *Runner) ensureConfigMode(homeDir, sessRoot, model, baseURL string, webS
 
 func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userMsg, modelOverride string, emit runtime.EmitFunc) error {
 	prof := runtime.RuntimeProfileFrom(ctx)
+	sc := runtime.SessionTurnConfigFrom(ctx)
+	sid := runtime.NormalizeSessionKey(sessionID)
 	homeDir, sessRoot := r.ompHome, r.sessionDir
 	if prof != nil {
 		homeDir, sessRoot = runtime.ProfileIsolatedDirs(r.workspaceDir, prof.ProfileID, "omp")
@@ -215,7 +220,7 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 
 	var prepErr error
 	runtime.WithLock(&r.cfgMu, func() {
-		_, prepErr = r.ensureConfigMode(homeDir, sessRoot, model, "", ws, prof, false)
+		_, prepErr = r.ensureConfigMode(homeDir, sessRoot, sid, model, "", ws, prof, sc, false)
 	})
 	if prepErr != nil {
 		return prepErr
@@ -274,7 +279,8 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 		cmdParts = append(cmdParts, shellQuote(a))
 	}
 	cmdLine := strings.Join(cmdParts, " ")
-	key := homeDir + "\x00" + cmdLine
+	collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc)
+	key := fmt.Sprintf("%s\x00%t\x00%s", homeDir, collabEnabled, cmdLine)
 
 	r.acpMu.Lock()
 	ar := r.acpRunners[key]
@@ -284,7 +290,7 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 		subCfg.Model.Model = model
 		// Build static hints consistently with RunCLIAgentTurn.
 		parts := []string{strings.TrimSpace(r.cfg.SystemPrompt)}
-		if r.cfg.Collab.Enabled {
+		if collabEnabled {
 			parts = append(parts, strings.TrimSpace(collab.SystemHint))
 		}
 		if ws {
@@ -333,7 +339,10 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 		Name: "omp", MissingBinErr: "未在沙箱镜像中找到 omp 可执行文件（请使用包含 omp 的自定义镜像，例如 docker/Dockerfile.omp，或将 omp 放入 /usr/local/bin/omp）",
 		StaticCollabHint: collab.SystemHint, WebSearchHint: proxy.NativeWebSearchHint,
 		Cfg: r.cfg, WorkspaceDir: r.workspaceDir, DefaultHome: r.ompHome, DefaultSessDir: r.sessionDir,
-		CfgMu: &r.cfgMu, Locks: &r.locks, Bin: &r.ompBin, ConfiguredBin: r.cfg.OMPBin, PrepareConfig: r.ensureConfig,
+		CfgMu: &r.cfgMu, Locks: &r.locks, Bin: &r.ompBin, ConfiguredBin: r.cfg.OMPBin,
+		PrepareConfig: func(h, s, sid, m, baseURL string, ws bool, p *protocol.BridgeRuntimeProfile, sc runtime.SessionTurnConfig) (bool, error) {
+			return r.ensureConfigMode(h, s, sid, m, baseURL, ws, p, sc, true)
+		},
 		ObserveBaseURL: func(baseURL, reqID, sid string, emit runtime.EmitFunc) (string, func()) {
 			return proxy.RegisterTurnObserver(baseURL, reqID, sid, "omp", emit)
 		},

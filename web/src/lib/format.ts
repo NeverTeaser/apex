@@ -27,8 +27,8 @@ export const formatTokens = (n?: number): string =>
 export const getTaskEnv = (task: AXTask | undefined, key: string): string => task?.spec?.env?.find((e) => e.name === key)?.value ?? '-';
 export const getTaskRunner = (task: AXTask): string => task.metadata?.labels?.runner || task.bridge?.runner || 'custom';
 
-const RUNNER_NAMES_ZH: Record<string, string> = { 'builtin-react': '默认运行时', 'smart-agent': '应用协作', omp: 'OMP', pi: 'Pi', acp: 'ACP', 'cli-json': 'CLI' };
-const RUNNER_NAMES_EN: Record<string, string> = { 'builtin-react': 'Default Runtime', 'smart-agent': 'App Collab', omp: 'OMP', pi: 'Pi', acp: 'ACP', 'cli-json': 'CLI' };
+const RUNNER_NAMES_ZH: Record<string, string> = { 'builtin-react': '默认运行时', 'smart-agent': 'Agent 编排', omp: 'OMP', pi: 'Pi', acp: 'ACP', 'cli-json': 'CLI' };
+const RUNNER_NAMES_EN: Record<string, string> = { 'builtin-react': 'Default Runtime', 'smart-agent': 'Orchestrated', omp: 'OMP', pi: 'Pi', acp: 'ACP', 'cli-json': 'CLI' };
 export const runnerDisplayName = (r?: string, lang: Lang = getLang()): string => {
   const map = lang === 'en' ? RUNNER_NAMES_EN : RUNNER_NAMES_ZH;
   return (r && map[r]) || r || 'Agent';
@@ -36,9 +36,18 @@ export const runnerDisplayName = (r?: string, lang: Lang = getLang()): string =>
 
 export function getTaskStatusInfo(task: AXTask, lang: Lang = getLang()): { label: string; tone: 'ok' | 'warn' | 'muted'; pulse?: boolean } {
   const en = lang === 'en';
+  if (task.execution_mode === 'harness') return { label: en ? 'Ready' : '就绪', tone: 'ok' };
   if (task.bridge?.online) return { label: en ? 'Online' : '在线', tone: 'ok' };
-  const raw = (task.status?.state || '').replace('TASK_STATE_', '');
+  const raw = String(task.status?.state ?? '').replace('TASK_STATE_', '');
   if (raw === 'SUSPENDED') return { label: en ? 'Suspended' : '休眠', tone: 'muted' };
   if (raw === 'WORKING') return { label: en ? 'Starting' : '启动中', tone: 'warn', pulse: true };
   return { label: raw || (en ? 'Ready' : '就绪'), tone: 'muted' };
+}
+
+export function getLazySandboxBadge(task: AXTask, lang: Lang = getLang()): { label: string; tone: 'blue' | 'slate' } | null {
+  if (task.execution_mode !== 'harness') return null;
+  const sb = String(task.sandbox_state ?? task.status?.sandbox_state ?? '').toLowerCase();
+  if (sb === 'running') return { label: lang === 'en' ? 'Env Active' : '环境活跃', tone: 'blue' };
+  if (sb === 'suspended') return { label: lang === 'en' ? 'Env Suspended' : '环境休眠', tone: 'slate' };
+  return null;
 }

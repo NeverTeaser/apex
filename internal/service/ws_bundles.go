@@ -127,7 +127,7 @@ func (s *HubService) CreateWorkspaceBundle(ctx context.Context, inputs []BundleI
 	return domain.WorkspaceUploadBundle{BundleID: bundleID, FileCount: fileCount, TotalBytes: totalBytes, SampleFiles: sample}, nil
 }
 func (s *HubService) WorkspaceBundleSignature(bundleID string) string {
-	return hmacHex32(s.cfg.BridgeToken+"|ws-bundle", strings.TrimSpace(bundleID))
+	return hmacHex32(s.controlPlaneSigningKey("ws-bundle"), strings.TrimSpace(bundleID))
 }
 func (s *HubService) VerifyWorkspaceBundleSignature(bundleID, sig string) bool {
 	return bundleIDRegexp.MatchString(bundleID) && hmac.Equal([]byte(s.WorkspaceBundleSignature(bundleID)), []byte(sig))

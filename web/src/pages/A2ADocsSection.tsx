@@ -239,12 +239,13 @@ export function A2ADocsSection({
                   href={cardURL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-label={t('在新标签页查看 Agent Card', 'Open Agent Card in new tab')}
                   title={t('在新标签页查看 Agent Card', 'Open Agent Card in new tab')}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </a>
-                <Btn size="xs" onClick={() => onCopy(cardURL)}><Copy className="h-3 w-3" /></Btn>
+                <Btn size="xs" aria-label={t('复制 Agent Card 地址', 'Copy Agent Card URL')} onClick={() => onCopy(cardURL)}><Copy className="h-3 w-3" /></Btn>
               </div>
             </div>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
@@ -255,7 +256,7 @@ export function A2ADocsSection({
                 </div>
                 <div className="text-xs text-slate-500 dark:text-zinc-400">{t('A2A v1.0 JSON-RPC 2.0 端点', 'A2A v1.0 JSON-RPC 2.0 endpoint')}</div>
               </div>
-              <Btn size="xs" onClick={() => onCopy(rpcURL)}><Copy className="h-3 w-3" /></Btn>
+              <Btn size="xs" aria-label={t('复制 A2A RPC 地址', 'Copy A2A RPC URL')} onClick={() => onCopy(rpcURL)}><Copy className="h-3 w-3" /></Btn>
             </div>
           </div>
 
@@ -325,10 +326,10 @@ export function A2ADocsSection({
               <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('JSON-RPC 2.0 错误码', 'JSON-RPC 2.0 Error Codes')}</div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {errorCodes.map(([code, name, desc]) => (
-                  <div key={code} className="flex items-center gap-2 text-slate-600 dark:text-zinc-400">
-                    <code className="shrink-0 font-mono text-[11px] font-semibold text-slate-900 dark:text-zinc-100">{code}</code>
-                    <span className="truncate font-mono text-[11px] text-slate-500 dark:text-zinc-400">{name}</span>
-                    <span className="truncate text-[11px]">· {desc}</span>
+                  <div key={code} className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
+                    <code className="shrink-0 font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">{code}</code>
+                    <span className="truncate font-mono text-xs text-slate-600 dark:text-zinc-400">{name}</span>
+                    <span className="truncate text-xs">· {desc}</span>
                   </div>
                 ))}
               </div>
@@ -347,7 +348,7 @@ export function A2ADocsSection({
             <div>• {t('鉴权统一使用 Authorization: Bearer <API_KEY>，响应头固定返回 A2A-Version: 1.0。', 'Authenticate with Authorization: Bearer <API_KEY>. Responses include A2A-Version: 1.0.')}</div>
             <div>• {t('默认租户同时兼容简写路径 /a2a/{slug} 与 /a2a/{slug}/.well-known/agent-card.json。', 'The default tenant also accepts shorthand /a2a/{slug} and /a2a/{slug}/.well-known/agent-card.json paths.')}</div>
             <div>• {t('message.contextId 自动映射为 {brand} 会话 ID；携带 X-End-User-Id 可按终端用户隔离会话。', 'message.contextId maps to a {brand} session ID. Pass X-End-User-Id to isolate sessions per end user.', { brand: brandName })}</div>
-            <div>• {t('沙箱写入 /workspace/outputs 的文件会自动作为 Task artifacts[].parts[].url 返回。', 'Files written to /workspace/outputs are exposed as Task artifacts[].parts[].url.')}</div>
+            <div>• {t('写入 /workspace/outputs 的文件会自动作为 Task artifacts[].parts[].url 返回。', 'Files written to /workspace/outputs are exposed as Task artifacts[].parts[].url.')}</div>
             <div>• {t('跨实例互调通过 X-Apex-Hop 防循环计数，最大允许 3 跳。', 'Cross-instance calls track recursion via X-Apex-Hop with a maximum depth of 3 hops.')}</div>
           </div>
         </div>

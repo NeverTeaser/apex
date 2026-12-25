@@ -25,7 +25,7 @@ type EnvProfile struct {
 }
 type UpsertEnvProfileRequest struct {
 	ID            string        `json:"id,omitempty"`
-	Name          string        `json:"name"`
+	Name          string        `json:"name" required:"true"`
 	Description   string        `json:"description,omitempty"`
 	Entries       []EnvVarEntry `json:"entries"`
 	AutoInject    bool          `json:"auto_inject"`

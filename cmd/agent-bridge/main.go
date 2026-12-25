@@ -14,6 +14,10 @@ import (
 )
 
 func main() {
+	if os.Getenv("AX_SANDBOX_SHELL") == "1" {
+		fmt.Fprintln(os.Stderr, "[agent-bridge] nested execution inside sandbox shell is restricted")
+		os.Exit(1)
+	}
 	if len(os.Args) >= 2 {
 		switch os.Args[1] {
 		case "mcp-server":
@@ -36,6 +40,9 @@ func main() {
 			os.Exit(collab.RunCLI(os.Args[2:], cfg))
 		case "mcp-filter":
 			os.Exit(proxy.RunMCPFilterStdioSubcommand(os.Args[2:]))
+		default:
+			fmt.Fprintf(os.Stderr, "[agent-bridge] unsupported argument %q\n", os.Args[1])
+			os.Exit(2)
 		}
 	}
 

@@ -21,11 +21,11 @@ import (
 
 type (
 	Client struct {
-		platformURL, bridgeToken, atespace, callerTask, teamID, callerAgentID, callerAgentName, parentRunID, traceID, workspaceDir string
-		callDepth                                                                                                                  int
-		allowedSet                                                                                                                 map[string]bool
-		httpClient, probeClient                                                                                                    *http.Client
-		pollInterval                                                                                                               time.Duration
+		platformURL, bridgeToken, atespace, callerTask, teamID, callerAgentID, callerAgentName, sessionID, parentRunID, traceID, workspaceDir string
+		callDepth                                                                                                                             int
+		allowedSet                                                                                                                            map[string]bool
+		httpClient, probeClient                                                                                                               *http.Client
+		pollInterval                                                                                                                          time.Duration
 	}
 	CallArgs struct {
 		TargetAgentID      string   `json:"target_agent_id,omitempty"`
@@ -75,8 +75,8 @@ type (
 )
 
 const (
-	collabToolsJSON = `[{"name":"hub_list_agents","description":"Discover available Smart Agents (kind='smart_agent'), specialist runtime templates (kind='template'), and online sandbox instances (kind='online_task').","inputSchema":{"type":"object","properties":{}}},{"name":"hub_call_agent","description":"Delegate a subtask to a Smart Agent (target_agent_id), a specialist template (target_template, auto-spawns a sub-sandbox), or an existing online task (task_name).","inputSchema":{"type":"object","required":["prompt"],"properties":{"target_agent_id":{"type":"string","description":"Smart Agent ID from hub_list_agents where kind='smart_agent'."},"target_template":{"type":"string","description":"Template ID from hub_list_agents where kind='template' (e.g. 'opencode', 'omp', 'pi'). Auto-spawns a dedicated sub-sandbox."},"task_name":{"type":"string","description":"Existing task name from hub_list_agents where kind='online_task', OR an optional short slug alias when combined with target_template."},"workspace_name":{"type":"string","description":"Optional AX workspace name override."},"workspace_path":{"type":"string","description":"Optional workspace mount path override."},"prompt":{"type":"string","description":"Self-contained task instruction for the delegated agent."},"input_artifacts":{"type":"array","items":{"type":"string"},"description":"Optional artifact keys to download into /workspace/inputs/ before execution."},"idle_timeout_seconds":{"type":"integer","description":"Max idle seconds without activity before timeout (default 180, max 600)."},"async":{"type":"boolean","description":"Dispatch asynchronously and return run_id immediately (poll with hub_check_run) for parallel delegation."}}}},{"name":"hub_check_run","description":"Probe status and result of an async sub-agent run.","inputSchema":{"type":"object","required":["run_id"],"properties":{"run_id":{"type":"string","description":"The run_id returned by an async hub_call_agent call."}}}},{"name":"hub_fetch_artifact","description":"Download an artifact produced by another agent into /workspace/inputs/ so you can inspect or reuse it without rewriting.","inputSchema":{"type":"object","required":["artifact_key"],"properties":{"artifact_key":{"type":"string","description":"Artifact object key returned by a sub-agent or Team Board (e.g. default/sub-agent/report.md)."},"save_to":{"type":"string","description":"Optional relative filename under /workspace/inputs/."}}}},{"name":"hub_board_post","description":"Post a note or handoff summary to the Team Board.","inputSchema":{"type":"object","required":["content"],"properties":{"to":{"type":"string","description":"Optional recipient name or 'all'."},"content":{"type":"string","description":"Message body to post on the Team Board."},"artifacts":{"type":"array","items":{"type":"string"},"description":"Optional artifact keys or paths to attach."}}}},{"name":"hub_board_read","description":"Read recent messages from the Team Board.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","description":"Max recent messages to return (default 20)."}}}}]`
-	SystemHint      = "You are connected to AX Agent Hub Dynamic Collaboration (MCP server \"ax-hub\"). Tools: hub_list_agents, hub_call_agent, hub_check_run, hub_fetch_artifact, hub_board_post, hub_board_read. Discover agents with hub_list_agents, then call hub_call_agent using target_template for kind='template' (auto-spawns sub-sandbox; task_name optional alias), target_agent_id for kind='smart_agent', or task_name for kind='online_task' (use async=true + hub_check_run for parallel work, pass input_artifacts for /workspace/inputs/). Use hub_fetch_artifact to inspect sub-agent artifacts in /workspace/inputs/ instead of rewriting them; only write final consolidated deliverables to /workspace/outputs/."
+	collabToolsJSON = `[{"name":"hub_list_agents","description":"Discover available specialist runtime templates (kind='template') and online instances (kind='online_task').","inputSchema":{"type":"object","properties":{}}},{"name":"hub_call_agent","description":"Delegate a subtask to a specialist template (target_template, auto-spawns a sub-sandbox) or an existing online task (task_name).","inputSchema":{"type":"object","required":["prompt"],"properties":{"target_template":{"type":"string","description":"Template ID from hub_list_agents where kind='template' (e.g. 'opencode', 'omp', 'pi'). Auto-spawns a dedicated sub-sandbox."},"task_name":{"type":"string","description":"Existing task name from hub_list_agents where kind='online_task', OR an optional short slug alias when combined with target_template."},"workspace_name":{"type":"string","description":"Optional AX workspace name override."},"workspace_path":{"type":"string","description":"Optional workspace mount path override."},"prompt":{"type":"string","description":"Self-contained task instruction for the delegated agent."},"input_artifacts":{"type":"array","items":{"type":"string"},"description":"Optional artifact keys to download into /workspace/inputs/ before execution."},"idle_timeout_seconds":{"type":"integer","description":"Max idle seconds without activity before timeout (default 180, max 600)."},"async":{"type":"boolean","description":"Dispatch asynchronously and return run_id immediately (poll with hub_check_run) for parallel delegation."}}}},{"name":"hub_check_run","description":"Probe status and result of an async sub-agent run.","inputSchema":{"type":"object","required":["run_id"],"properties":{"run_id":{"type":"string","description":"The run_id returned by an async hub_call_agent call."}}}},{"name":"hub_fetch_artifact","description":"Download an artifact produced by another agent into /workspace/inputs/ so you can inspect or reuse it without rewriting.","inputSchema":{"type":"object","required":["artifact_key"],"properties":{"artifact_key":{"type":"string","description":"Artifact object key returned by a sub-agent or Team Board (e.g. default/sub-agent/report.md)."},"save_to":{"type":"string","description":"Optional relative filename under /workspace/inputs/."}}}},{"name":"hub_board_post","description":"Post a note or handoff summary to the Team Board.","inputSchema":{"type":"object","required":["content"],"properties":{"to":{"type":"string","description":"Optional recipient name or 'all'."},"content":{"type":"string","description":"Message body to post on the Team Board."},"artifacts":{"type":"array","items":{"type":"string"},"description":"Optional artifact keys or paths to attach."}}}},{"name":"hub_board_read","description":"Read recent messages from the Team Board.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","description":"Max recent messages to return (default 20)."}}}}]`
+	SystemHint      = "You are connected to AX Agent Hub Dynamic Collaboration (MCP server \"ax-hub\"). Tools: hub_list_agents, hub_call_agent, hub_check_run, hub_fetch_artifact, hub_board_post, hub_board_read. Discover agents with hub_list_agents, then call hub_call_agent using target_template for kind='template' (auto-spawns sub-sandbox; task_name optional alias) or task_name for kind='online_task' (use async=true + hub_check_run for parallel work, pass input_artifacts for /workspace/inputs/). Use hub_fetch_artifact to inspect sub-agent artifacts in /workspace/inputs/ instead of rewriting them; only write final consolidated deliverables to /workspace/outputs/."
 )
 
 var (
@@ -88,7 +88,7 @@ func init() { _ = json.Unmarshal([]byte(collabToolsJSON), &cachedToolDefs) }
 func NewClient(cfg bridgecfg.Config) *Client {
 	return &Client{
 		strings.TrimRight(cfg.PlatformURL, "/"), cfg.BridgeToken, cfg.Atespace, cfg.TaskName, cfg.Collab.TeamID,
-		cfg.Collab.CallerAgentID, cfg.Collab.CallerAgentName, cfg.Collab.ParentRunID, cfg.Collab.TraceID,
+		cfg.Collab.CallerAgentID, cfg.Collab.CallerAgentName, cfg.Collab.SessionID, cfg.Collab.ParentRunID, cfg.Collab.TraceID,
 		cmp.Or(strings.TrimSpace(cfg.WorkspaceDir), "/workspace"),
 		cfg.Collab.CallDepth, cfg.Collab.AllowedSet, &http.Client{Timeout: 120 * time.Second}, &http.Client{Timeout: 35 * time.Second}, 0,
 	}
@@ -123,7 +123,12 @@ func (c *Client) callerMeta(ctx context.Context) (string, string, string) {
 func (c *Client) ListAgents(ctx context.Context) (string, error) {
 	team, id, _ := c.callerMeta(ctx)
 	q := url.Values{"caller": {c.callerTask}, "atespace": {c.atespace}}
-	for k, v := range map[string]string{"team": team, "caller_agent": id} {
+	for k, v := range map[string]string{
+		"team":          team,
+		"caller_agent":  id,
+		"session_id":    c.sessionID,
+		"parent_run_id": cmp.Or(runtime.ParentRunIDFrom(ctx), c.parentRunID),
+	} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -154,7 +159,7 @@ func (c *Client) CallAgent(ctx context.Context, args CallArgs) (string, error) {
 	idle = runtime.If(idle > 0 && idle <= 600, idle, 180)
 	team, cid, cname := c.callerMeta(ctx)
 	raw, err := c.doJSON(ctx, c.httpClient, http.MethodPost, "/internal/collab/call", map[string]any{
-		"caller_task": c.callerTask, "caller_agent_id": cid, "caller_agent_name": cname, "atespace": c.atespace, "team_id": team,
+		"caller_task": c.callerTask, "caller_session_id": c.sessionID, "caller_agent_id": cid, "caller_agent_name": cname, "atespace": c.atespace, "team_id": team,
 		"parent_run_id": cmp.Or(runtime.ParentRunIDFrom(ctx), c.parentRunID), "trace_id": cmp.Or(runtime.TraceIDFrom(ctx), c.traceID),
 		"call_depth": cmp.Or(runtime.CollabFrom(ctx).CallDepth, c.callDepth), "target_agent_id": tid, "target_template": tpl, "task_name": tn,
 		"workspace_name": strings.TrimSpace(args.WorkspaceName), "workspace_path": strings.TrimSpace(args.WorkspacePath), "prompt": args.Prompt,

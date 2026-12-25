@@ -18,7 +18,7 @@ func setEnvs(t *testing.T, kv map[string]string) {
 }
 func TestBridgeConfigDefaultsAndFallbacks(t *testing.T) {
 	setEnvs(t, map[string]string{"AX_BRIDGE_CONFIG_FILE": "", "AGENT_OFFLINE": "", "OMP_OFFLINE": "", "PI_OFFLINE": "", "AI_WEB_SEARCH": "", "AI_API_PROTOCOL": "", "AI_REASONING": ""})
-	if cfg, err := LoadFromEnv(); err != nil || cfg.Runner != "builtin-react" || cfg.MaxSteps != 30 || !cfg.Offline || cfg.WebSearch || cfg.Model.Protocol != "openai-completions" || cfg.Model.ContextWindow != 131072 || !cfg.Model.EffectiveReasoning(true) || cfg.Model.EffectiveReasoning(false) {
+	if cfg, err := LoadFromEnv(); err != nil || cfg.Runner != "tool-exec" || cfg.MaxSteps != 0 || !cfg.Offline || cfg.WebSearch || cfg.Model.Protocol != "openai-completions" || cfg.Model.ContextWindow != 131072 || !cfg.Model.EffectiveReasoning(true) || cfg.Model.EffectiveReasoning(false) {
 		t.Fatalf("unexpected defaults: err=%v cfg=%+v", err, cfg)
 	}
 }
@@ -29,6 +29,23 @@ func TestBridgeConfigEnvAliasesAndAnthropic(t *testing.T) {
 	cfg2, err2 := LoadFromEnv()
 	if err != nil || err2 != nil || cfg.Offline || !cfg.WebSearch || cfg.Model.Protocol != "anthropic-messages" || cfg.Model.ContextWindow != 200000 || cfg.Model.AuthHeaderMode != "x-api-key" || !cfg.Model.EffectiveReasoning(false) || cfg.MaxSteps != 45 || !cfg.Collab.Enabled || !cfg.Collab.AllowedSet["agt-1"] || !cfg.Collab.AllowedSet["task-a"] || !cfg2.Offline || !cfg2.WebSearch {
 		t.Fatalf("alias/anthropic failed: %v %v %+v %+v", err, err2, cfg, cfg2)
+	}
+}
+func TestBridgeConfigDescriptionFallback(t *testing.T) {
+	setEnvs(t, map[string]string{"AGENT_SYSTEM_PROMPT": "", "AGENT_DESCRIPTION": "负责车型数据查询"})
+	cfg, err := LoadFromEnv()
+	if err != nil || cfg.SystemPrompt != "负责车型数据查询" {
+		t.Fatalf("expected description fallback when prompt empty: err=%v got=%q", err, cfg.SystemPrompt)
+	}
+	setEnvs(t, map[string]string{"AGENT_SYSTEM_PROMPT": "自定义系统提示词", "AGENT_DESCRIPTION": "负责车型数据查询"})
+	cfg2, err := LoadFromEnv()
+	if err != nil || cfg2.SystemPrompt != "自定义系统提示词" {
+		t.Fatalf("expected explicit prompt to take precedence: err=%v got=%q", err, cfg2.SystemPrompt)
+	}
+	setEnvs(t, map[string]string{"AGENT_SYSTEM_PROMPT": "", "AGENT_DESCRIPTION": "Managed AI agent sandbox hosted on AX Agent Hub."})
+	cfg3, err := LoadFromEnv()
+	if err != nil || cfg3.SystemPrompt != "" {
+		t.Fatalf("expected generic placeholder to be ignored: err=%v got=%q", err, cfg3.SystemPrompt)
 	}
 }
 func TestBridgeConfigYAMLFileAndEnvOverride(t *testing.T) {

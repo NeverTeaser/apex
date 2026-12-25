@@ -1,6 +1,6 @@
 package docs
 
-import _ "embed"
+import "embed"
 
 // ScalarStandaloneJSGz holds the gzipped Scalar API Reference standalone bundle served at /rpc/v1/docs/scalar.js.
 //
@@ -11,3 +11,8 @@ var ScalarStandaloneJSGz []byte
 //
 //go:embed AGENT_SPEC.md
 var AgentSpecMD string
+
+// AgentSkillFS holds the embedded Agent integration skill bundle served from developer docs.
+//
+//go:embed all:skill
+var AgentSkillFS embed.FS

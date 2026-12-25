@@ -128,14 +128,13 @@ export function DreamModal({
     const q = search.trim().toLowerCase();
     if (!q) return allSessions;
     return allSessions.filter((s) =>
-      `${s.title || ''} ${s.task_name} ${s.smart_agent_name || ''} ${s.session_id} ${s.last_prompt || ''} ${s.last_message || ''}`.toLowerCase().includes(q),
+      `${s.title || ''} ${s.task_name} ${s.session_id} ${s.last_prompt || ''} ${s.last_message || ''}`.toLowerCase().includes(q),
     );
   }, [allSessions, search]);
 
   const toggleSession = (s: GlobalSessionSummary) => {
     const ref: MemorySourceSession = {
-      atespace: s.atespace, task_name: s.task_name, session_id: s.session_id,
-      smart_agent_id: s.smart_agent_id, smart_agent_name: s.smart_agent_name, title: s.title,
+      atespace: s.atespace, task_name: s.task_name, session_id: s.session_id, title: s.title,
     };
     const k = sessionKey(ref);
     setSelected((prev) => (prev.some((x) => sessionKey(x) === k) ? prev.filter((x) => sessionKey(x) !== k) : [...prev, ref]));
@@ -157,7 +156,7 @@ export function DreamModal({
       setComparison(null);
       setDraftInject('');
       setJob(created);
-      onNotify(t('已提交异步 Dreaming 任务 ({id})', 'Queued async Dreaming job ({id})', { id: created.id }), 'ok');
+      onNotify(t('已提交异步 Dreaming 任务 · {id}', 'Queued async Dreaming job · {id}', { id: created.id }), 'ok');
     } catch (err) {
       onNotify(t('提交 Dreaming 失败: {err}', 'Failed to start Dreaming: {err}', { err: (err as Error).message }), 'err');
     } finally {
@@ -200,7 +199,7 @@ export function DreamModal({
         change_note: job ? `dream:${job.id}` : 'dream',
         expected_version: merging ? expectedVersion : undefined,
       });
-      onNotify(t('记忆「{name}」已保存 (v{v})', 'Memory "{name}" saved (v{v})', { name: saved.name, v: saved.version }), 'ok');
+      onNotify(t('记忆「{name}」已保存 · v{v}', 'Memory "{name}" saved · v{v}', { name: saved.name, v: saved.version }), 'ok');
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -219,7 +218,7 @@ export function DreamModal({
       <Btn disabled={submitting} onClick={onClose}>{t('取消', 'Cancel')}</Btn>
       <Btn variant="primary" disabled={!selected.length || submitting} onClick={() => void handleStartDream()}>
         {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-        {t('开始 Dreaming ({n} 个会话)', 'Start Dreaming ({n} sessions)', { n: selected.length })}
+        {t('开始 Dreaming · {n} 个会话', 'Start Dreaming · {n} sessions', { n: selected.length })}
       </Btn>
     </>
   ) : isRunning ? (
@@ -252,13 +251,13 @@ export function DreamModal({
       {!job ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-violet-200/70 bg-violet-50/50 px-3.5 py-2.5 text-xs text-violet-900 dark:border-violet-500/25 dark:bg-violet-500/10 dark:text-violet-200">
-            {t('选择有价值的历史会话，后台异步队列将自动调用大模型去噪、去重与消歧，提炼为可挂载到任意会话的结构化 Markdown 记忆。',
-              'Select valuable historical sessions. The async worker will consolidate, deduplicate, and distill them into a structured Markdown memory you can mount on any session.')}
+            {t('选择历史会话后，后台将自动整理并提炼为结构化 Markdown 记忆，可按需挂载到任意会话。',
+              'Select historical sessions to consolidate and distill into a structured Markdown memory for any session.')}
           </div>
 
-          <Field label={t('选择历史会话 ({n}/20)', 'Select Sessions ({n}/20)', { n: selected.length })}>
+          <Field label={t('选择历史会话 · {n}/20', 'Select Sessions · {n}/20', { n: selected.length })}>
             <div className="space-y-2">
-              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索实例、会话标题或消息内容', 'Search instance, session title, or message')} className="w-full" />
+              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索 Agent、会话标题或消息内容', 'Search Agent, session title, or message')} className="w-full" />
               <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2 dark:border-zinc-800 dark:bg-zinc-950/40">
                 {loadingSessions ? (
                   <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-400">
@@ -286,7 +285,7 @@ export function DreamModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-xs font-medium text-slate-800 dark:text-zinc-100">{s.title || s.last_prompt || s.session_id}</span>
-                            <Badge mono>{s.smart_agent_name || s.task_name}</Badge>
+                            <Badge mono>{s.task_name}</Badge>
                             <span className="text-[11px] text-slate-400">{t('{n} 条消息', '{n} msgs', { n: s.message_count })}</span>
                           </div>
                           {s.last_message && <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">{s.last_message}</p>}
@@ -307,7 +306,7 @@ export function DreamModal({
                 onChange={setTargetMemID}
                 options={[
                   { value: '', label: t('新建一份记忆文档', 'Create a new memory document') },
-                  ...memories.map((m) => ({ value: m.id, label: t('增量融合到：{name} (v{v})', 'Merge into: {name} (v{v})', { name: m.name, v: m.version }) })),
+                  ...memories.map((m) => ({ value: m.id, label: t('增量融合到：{name} · v{v}', 'Merge into: {name} · v{v}', { name: m.name, v: m.version }) })),
                 ]}
               />
             </Field>
@@ -317,7 +316,7 @@ export function DreamModal({
                 onChange={setModelID}
                 options={[
                   { value: '', label: t('使用平台默认模型', 'Use platform default model') },
-                  ...models.map((m) => ({ value: m.id, label: `${m.name} (${m.model_id})`, searchText: `${m.name} ${m.model_id}` })),
+                  ...models.map((m) => ({ value: m.id, label: `${m.name} · ${m.model_id}`, searchText: `${m.name} ${m.model_id}` })),
                 ]}
               />
             </Field>
@@ -337,29 +336,29 @@ export function DreamModal({
                 ]}
               />
             </Field>
-            <Field label={t('记忆标题（可选）', 'Memory Name (optional)')}>
+            <Field label={t('记忆标题', 'Memory Name')}>
               <input value={memoryName} onChange={(e) => setMemoryName(e.target.value)} placeholder={t('留空由模型自动命名', 'Auto-generated if empty')} className={CLS.input} />
             </Field>
           </div>
 
-          <Field label={t('自定义提炼要求（可选）', 'Custom Instruction (optional)')}>
+          <Field label={t('自定义提炼要求', 'Custom Instruction')}>
             <textarea rows={2} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={t('例如：重点保留接口约定和排障命令，忽略前端样式讨论', 'e.g. Keep API contracts and debug commands, ignore CSS tweaks')} className={CLS.input} />
           </Field>
 
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
             <input type="checkbox" checked={autoSave} onChange={(e) => setAutoSave(e.target.checked)} className="rounded border-slate-300 text-blue-600" />
-            {t('提炼完成后自动直接保存（不勾选则先预览/微调再保存）', 'Auto-save when completed (leave unchecked to preview & edit first)')}
+            {t('提炼完成后自动保存', 'Auto-save when completed')}
           </label>
         </div>
       ) : isRunning ? (
         <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
           <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
           <div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
-            {job.status === 'pending' ? t('任务已进入 PostgreSQL 异步队列，等待 Worker 认领…', 'Queued in PostgreSQL async worker, waiting to start...') : t('正在执行 Dreaming 提炼与记忆整合…', 'Dreaming and consolidating session memories...')}
+            {job.status === 'pending' ? t('任务已进入异步队列，等待 Dreaming 执行…', 'Queued for async Dreaming...') : t('正在执行 Dreaming 提炼与记忆整合…', 'Dreaming and consolidating session memories...')}
           </div>
           <p className="max-w-md text-xs text-slate-500 dark:text-zinc-400">
-            {t('任务 ID：{id} · 已选 {n} 个会话。您可以关闭弹窗去处理其他事情，稍后在「Dreaming 任务记录」查看结果。',
-              'Job ID: {id} · {n} session(s). You can close this dialog and inspect the result later under Dreaming Jobs.',
+            {t('任务 ID：{id} · 已选 {n} 个会话。可以关闭弹窗，稍后在「Dreaming 任务记录」查看结果。',
+              'Job ID: {id} · {n} sessions. You can close this dialog and inspect the result later under Dreaming Jobs.',
               { id: job.id, n: job.sessions?.length || 0 })}
           </p>
         </div>
@@ -375,8 +374,8 @@ export function DreamModal({
             <span className="flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="h-4 w-4" />
               {job.saved_memory_id
-                ? t('Dreaming 提炼完成，已自动保存记忆 ({id})', 'Dreaming completed and saved memory ({id})', { id: job.saved_memory_id })
-                : t('Dreaming 提炼完成！请审核或微调后保存。', 'Dreaming completed! Review or tweak before saving.')}
+                ? t('Dreaming 提炼完成，已自动保存记忆 · {id}', 'Dreaming completed and saved memory · {id}', { id: job.saved_memory_id })
+                : t('Dreaming 提炼完成，请确认或微调后保存。', 'Dreaming completed. Review or edit before saving.')}
             </span>
             {(job.input_tokens || job.output_tokens) ? (
               <span className="font-mono text-[11px] opacity-80">Tokens: {job.input_tokens || 0} in / {job.output_tokens || 0} out</span>
@@ -401,7 +400,7 @@ export function DreamModal({
                   searchable={false}
                   options={[
                     { value: '', label: targetID ? t('保留原设置', 'Keep existing mode') : t('使用默认设置', 'Use default mode') },
-                    { value: 'auto', label: t('智能（小文档内联，大文档按需）', 'Auto (inline small, mount large)') },
+                    { value: 'auto', label: t('智能挂载', 'Auto') },
                     { value: 'inline', label: t('优先内联，超出预算按需读取', 'Prefer inline, load on demand above the limit') },
                     { value: 'on_demand', label: t('按需读取', 'On-demand') },
                   ]}
@@ -433,7 +432,7 @@ export function DreamModal({
           {resultTab === 'diff' && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <div className="mb-2 text-[11px] font-semibold text-slate-500">{mergeBase ? t('最新版本 v{v}，请将需要保留的修改复制到草稿', 'Latest v{v}. Copy changes you want to keep into the draft.', { v: mergeBase.version }) : t('合并前（原记忆）', 'Before (Existing)')}</div>
+                <div className="mb-2 text-[11px] font-semibold text-slate-500">{mergeBase ? t('最新版本 v{v}，请将需要保留的修改复制到草稿', 'Latest v{v}. Copy changes you want to keep into the draft.', { v: mergeBase.version }) : t('合并前', 'Before Merge')}</div>
                 <pre className="max-h-80 overflow-y-auto font-mono text-[11.5px] whitespace-pre-wrap text-slate-600 dark:text-zinc-400">{mergeBase?.content ?? job.previous_content}</pre>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/20">

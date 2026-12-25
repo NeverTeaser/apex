@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/service"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
@@ -183,4 +186,78 @@ func (s *Server) handleDownloadSkillBundle(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.tar.gz"`, id))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) //nolint:gosec // gzip archive download with attachment + nosniff
+}
+
+func (s *Server) handlePutSessionSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBridgeAuth(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	ns, task, sid := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("task")), strings.TrimSpace(q.Get("session_id"))
+	if task == "" {
+		writeError(w, http.StatusBadRequest, "task is required")
+		return
+	}
+	if !s.svc.VerifySessionSnapshotSignature("put", ns, task, sid, q.Get("exp"), q.Get("sig")) {
+		writeError(w, http.StatusForbidden, "invalid or expired session snapshot signature")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, service.MaxSessionSnapshotBytes))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "snapshot exceeds 256 MiB limit")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "read snapshot failed: "+err.Error())
+		return
+	}
+	res, err := s.svc.PutSessionSnapshot(r.Context(), ns, task, sid, data)
+	respond(w, res, err)
+}
+
+func (s *Server) handleGetSessionSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBridgeAuth(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	ns, task, sid := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("task")), strings.TrimSpace(q.Get("session_id"))
+	if task == "" {
+		writeError(w, http.StatusBadRequest, "task is required")
+		return
+	}
+	if !s.svc.VerifySessionSnapshotSignature("get", ns, task, sid, q.Get("exp"), q.Get("sig")) {
+		writeError(w, http.StatusForbidden, "invalid or expired session snapshot signature")
+		return
+	}
+	data, _, err := s.svc.GetSessionSnapshot(r.Context(), ns, task, sid)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) //nolint:gosec // internal bridge gzip download
+}
+
+func (s *Server) handleGetMountArchive(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBridgeAuth(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	ns, ws, mnt := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("workspace")), strings.TrimSpace(q.Get("mount"))
+	if !s.svc.VerifyMountArchiveSignature(ns, ws, mnt, q.Get("exp"), q.Get("sig")) {
+		writeError(w, http.StatusForbidden, "invalid or expired mount archive signature")
+		return
+	}
+	data, err := s.svc.BuildWorkspaceMountArchive(r.Context(), ns, ws, mnt)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) //nolint:gosec // internal bridge mount archive
 }

@@ -164,6 +164,125 @@ func TestActionJSONRPCv1CatalogOpenAPIAndSecurity(t *testing.T) {
 	}
 }
 
+func TestPublicDocsAndBrandNameSubstitution(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	meta := testutil.NewMemMeta()
+	cfg := config.Config{DefaultAtespace: "default", BrandName: "Acme Cloud"}
+	svc := service.NewHubService(cfg, axFake, nil, nil, service.NewSessionHub(), nil, "# Apex 自定义 Agent 开发与接入规范（v1）\n注册到 **Apex** 后生效").WithMetadataStore(meta)
+	h := NewServer(svc, nil, nil).Handler()
+
+	// 1. Unauthenticated system.spec returns branded markdown.
+	reqSpec := httptest.NewRequest(http.MethodPost, "/rpc/v1/system.spec", strings.NewReader(`{}`))
+	reqSpec.Header.Set("Content-Type", "application/json")
+	rrSpec := httptest.NewRecorder()
+	h.ServeHTTP(rrSpec, reqSpec)
+	if rrSpec.Code != http.StatusOK || !strings.Contains(rrSpec.Body.String(), "Acme Cloud 自定义 Agent 开发与接入规范") || strings.Contains(rrSpec.Body.String(), "Apex") {
+		t.Fatalf("unexpected public system.spec response: code=%d body=%s", rrSpec.Code, rrSpec.Body.String())
+	}
+
+	// 2. Unauthenticated OpenAPI and Scalar docs reflect configured BrandName.
+	rrOA := httptest.NewRecorder()
+	h.ServeHTTP(rrOA, httptest.NewRequest(http.MethodGet, "/rpc/v1/openapi.json?lang=zh", nil))
+	if rrOA.Code != http.StatusOK || !strings.Contains(rrOA.Body.String(), "Acme Cloud Action JSON-RPC v1") {
+		t.Fatalf("unexpected OpenAPI title: code=%d", rrOA.Code)
+	}
+	rrDocs := httptest.NewRecorder()
+	h.ServeHTTP(rrDocs, httptest.NewRequest(http.MethodGet, "/rpc/v1/docs", nil))
+	if rrDocs.Code != http.StatusOK || !strings.Contains(rrDocs.Body.String(), "Acme Cloud JSON-RPC v1 Docs") {
+		t.Fatalf("unexpected RPC docs HTML: code=%d", rrDocs.Code)
+	}
+}
+
+func TestOpenAPIAllEndpointsHaveTypedSchemasAndBilingualFieldDocs(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	meta := testutil.NewMemMeta()
+	svc := service.NewHubService(config.Config{DefaultAtespace: "default"}, axFake, nil, nil, service.NewSessionHub(), nil, "# Spec").WithMetadataStore(meta)
+	h := NewServer(svc, nil, nil).Handler()
+
+	for _, lang := range []string{"zh", "en"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/rpc/v1/openapi.json?lang="+lang, nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("openapi lang=%s failed: %d", lang, rr.Code)
+		}
+		var oa map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &oa); err != nil {
+			t.Fatalf("unmarshal openapi lang=%s: %v", lang, err)
+		}
+		paths, _ := oa["paths"].(map[string]any)
+		if len(paths) < 90 {
+			t.Fatalf("expected >=90 RPC paths, got %d", len(paths))
+		}
+		missing := map[string]bool{}
+		cjkInEN := map[string]string{}
+		var opaque []string
+
+		var walk func(s map[string]any)
+		walk = func(s map[string]any) {
+			if s == nil {
+				return
+			}
+			if props, ok := s["properties"].(map[string]any); ok {
+				for name, raw := range props {
+					child, ok := raw.(map[string]any)
+					if !ok {
+						continue
+					}
+					desc, _ := child["description"].(string)
+					if strings.TrimSpace(desc) == "" {
+						missing[name] = true
+					} else if lang == "en" && containsCJK(desc) {
+						cjkInEN[name] = desc
+					}
+					walk(child)
+					if items, ok := child["items"].(map[string]any); ok {
+						walk(items)
+					}
+					if ap, ok := child["additionalProperties"].(map[string]any); ok {
+						walk(ap)
+					}
+				}
+			}
+		}
+
+		for pathKey, itemRaw := range paths {
+			item, _ := itemRaw.(map[string]any)
+			post, _ := item["post"].(map[string]any)
+			rb, _ := post["requestBody"].(map[string]any)
+			rbContent, _ := rb["content"].(map[string]any)
+			rbJSON, _ := rbContent["application/json"].(map[string]any)
+			reqSchema, _ := rbJSON["schema"].(map[string]any)
+			walk(reqSchema)
+
+			resps, _ := post["responses"].(map[string]any)
+			r200, _ := resps["200"].(map[string]any)
+			r200Content, _ := r200["content"].(map[string]any)
+			if r200JSON, ok := r200Content["application/json"].(map[string]any); ok {
+				respSchema, _ := r200JSON["schema"].(map[string]any)
+				walk(respSchema)
+				rProps, _ := respSchema["properties"].(map[string]any)
+				dataSchema, _ := rProps["data"].(map[string]any)
+				if dProps, _ := dataSchema["properties"].(map[string]any); len(dProps) == 0 {
+					opaque = append(opaque, pathKey)
+				}
+			}
+		}
+		if len(opaque) > 0 {
+			t.Errorf("lang=%s found %d opaque data={} responses: %v", lang, len(opaque), opaque)
+		}
+		if len(missing) > 0 {
+			keys := make([]string, 0, len(missing))
+			for k := range missing {
+				keys = append(keys, k)
+			}
+			t.Errorf("lang=%s found %d undocumented fields: %v", lang, len(keys), keys)
+		}
+		if len(cjkInEN) > 0 {
+			t.Errorf("lang=en contains Chinese descriptions in %d fields: %v", len(cjkInEN), cjkInEN)
+		}
+	}
+}
+
 func TestCustomBrandNameDocsAndSpec(t *testing.T) {
 	svc := service.NewHubService(
 		config.Config{DefaultAtespace: "default", BrandName: "NovaHub"},
@@ -195,5 +314,155 @@ func TestCustomBrandNameDocsAndSpec(t *testing.T) {
 	h.ServeHTTP(rrSpec, reqSpec)
 	if rrSpec.Code != http.StatusOK || !strings.Contains(rrSpec.Body.String(), "# NovaHub Spec") || strings.Contains(rrSpec.Body.String(), "Apex") {
 		t.Fatalf("system.spec did not render custom brand: %d %s", rrSpec.Code, rrSpec.Body.String())
+	}
+}
+
+func TestRPCExamplesMatchSchemasAndNoObsoleteAPIs(t *testing.T) {
+	svc := service.NewHubService(config.Config{DefaultAtespace: "default"}, testutil.NewMemAX(), nil, nil, service.NewSessionHub(), nil, "# Spec").WithMetadataStore(testutil.NewMemMeta())
+	srv := NewServer(svc, nil, nil)
+	h := srv.Handler()
+
+	// 1. Removed stub endpoint must return 404.
+	rrDead := httptest.NewRecorder()
+	h.ServeHTTP(rrDead, httptest.NewRequest(http.MethodPost, "/rpc/v1/system.newApiStatus", strings.NewReader(`{}`)))
+	if rrDead.Code != http.StatusNotFound {
+		t.Fatalf("system.newApiStatus should be removed, got %d", rrDead.Code)
+	}
+
+	// 2. Validate catalog localization and check every RPC method's Example against its InputSchema.
+	usedFields := map[string]bool{}
+	var collectFields func(s map[string]any)
+	collectFields = func(s map[string]any) {
+		if s == nil {
+			return
+		}
+		if props, ok := s["properties"].(map[string]any); ok {
+			for k, raw := range props {
+				usedFields[k] = true
+				if child, ok := raw.(map[string]any); ok {
+					collectFields(child)
+					if items, ok := child["items"].(map[string]any); ok {
+						collectFields(items)
+					}
+					if ap, ok := child["additionalProperties"].(map[string]any); ok {
+						collectFields(ap)
+					}
+				}
+			}
+		}
+	}
+
+	var validateExample func(method, prefix string, ex any, schema map[string]any)
+	validateExample = func(method, prefix string, ex any, schema map[string]any) {
+		if ex == nil || schema == nil {
+			return
+		}
+		if m, ok := ex.(map[string]any); ok {
+			props, _ := schema["properties"].(map[string]any)
+			if len(props) == 0 && schema["additionalProperties"] != nil {
+				return
+			}
+			for k, v := range m {
+				rawProp, exists := props[k]
+				if !exists {
+					t.Errorf("%s example key %q not in input_schema.properties", method, prefix+k)
+					continue
+				}
+				prop, _ := rawProp.(map[string]any)
+				if enumVals, ok := prop["enum"].([]any); ok && len(enumVals) > 0 {
+					matched := false
+					for _, ev := range enumVals {
+						if ev == v {
+							matched = true
+							break
+						}
+					}
+					if !matched {
+						t.Errorf("%s example key %q value %v not in enum %v", method, prefix+k, v, enumVals)
+					}
+				}
+				validateExample(method, prefix+k+".", v, prop)
+			}
+		}
+		if arr, ok := ex.([]any); ok {
+			if items, ok := schema["items"].(map[string]any); ok {
+				for _, elem := range arr {
+					validateExample(method, prefix+"[].", elem, items)
+				}
+			}
+		}
+	}
+
+	for _, lang := range []string{"zh", "en"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/rpc/v1/catalog?lang="+lang, nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("catalog lang=%s failed: %d", lang, rr.Code)
+		}
+		var cat struct {
+			Methods []struct {
+				Method       string         `json:"method"`
+				InputSchema  map[string]any `json:"input_schema"`
+				OutputSchema map[string]any `json:"output_schema"`
+				Example      any            `json:"example"`
+			} `json:"methods"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &cat); err != nil {
+			t.Fatalf("unmarshal catalog lang=%s: %v", lang, err)
+		}
+		for _, m := range cat.Methods {
+			if m.Method == "system.newApiStatus" {
+				t.Errorf("obsolete method %s still in catalog", m.Method)
+			}
+			validateExample(m.Method, "", m.Example, m.InputSchema)
+			collectFields(m.InputSchema)
+			collectFields(m.OutputSchema)
+			if m.Method == "agent.create" {
+				props, _ := m.InputSchema["properties"].(map[string]any)
+				for _, removed := range []string{"ai_base_url", "api_protocol", "auth_header_mode"} {
+					if _, exists := props[removed]; exists {
+						t.Errorf("agent.create still exposes removed field %q", removed)
+					}
+				}
+				mcProp, _ := props["model_config_id"].(map[string]any)
+				desc, _ := mcProp["description"].(string)
+				if strings.TrimSpace(desc) == "" {
+					t.Errorf("catalog lang=%s agent.create.model_config_id missing localized description", lang)
+				}
+				if lang == "en" && containsCJK(desc) {
+					t.Errorf("catalog lang=en agent.create.model_config_id has CJK description: %q", desc)
+				}
+			}
+			if m.Method == "session.configure" {
+				props, _ := m.InputSchema["properties"].(map[string]any)
+				for _, ro := range []string{"snapshot_key", "snapshot_sha256", "compaction_summary"} {
+					if _, exists := props[ro]; exists {
+						t.Errorf("session.configure exposes read-only field %q", ro)
+					}
+				}
+			}
+			if m.Method == "template.register" {
+				props, _ := m.InputSchema["properties"].(map[string]any)
+				for _, ro := range []string{"builtin", "files_count", "owner_id", "created_at"} {
+					if _, exists := props[ro]; exists {
+						t.Errorf("template.register exposes read-only field %q", ro)
+					}
+				}
+			}
+		}
+	}
+
+	// 3. No duplicate keys across rpcFieldDocsA and rpcFieldDocsB, and no dead dictionary entries.
+	for k := range rpcFieldDocsA {
+		if _, dup := rpcFieldDocsB[k]; dup {
+			t.Errorf("duplicate field doc key %q in both rpcFieldDocsA and rpcFieldDocsB", k)
+		}
+	}
+	for _, dict := range []map[string][2]string{rpcFieldDocsA, rpcFieldDocsB} {
+		for k := range dict {
+			if !usedFields[k] && k != "code" && k != "ok" {
+				t.Errorf("unused field doc key %q not present in any RPC schema", k)
+			}
+		}
 	}
 }

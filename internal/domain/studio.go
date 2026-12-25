@@ -26,9 +26,9 @@ type Webhook struct {
 type UpsertWebhookRequest struct {
 	ID       string            `json:"id,omitempty"`
 	TenantID string            `json:"tenant_id,omitempty"`
-	Name     string            `json:"name"`
+	Name     string            `json:"name" required:"true"`
 	TaskName string            `json:"task_name,omitempty"`
-	URL      string            `json:"url"`
+	URL      string            `json:"url" required:"true"`
 	Secret   *string           `json:"secret,omitempty"`
 	Events   []string          `json:"events,omitempty"`
 	Headers  map[string]string `json:"headers,omitempty"`
@@ -115,10 +115,10 @@ type UpsertSkillRequest struct {
 	ID          string `json:"id,omitempty"`
 	TenantID    string `json:"tenant_id,omitempty"`
 	Slug        string `json:"slug,omitempty"`
-	Name        string `json:"name"`
+	Name        string `json:"name" required:"true"`
 	Description string `json:"description,omitempty"`
 	Category    string `json:"category,omitempty"`
-	Content     string `json:"content"`
+	Content     string `json:"content" required:"true"`
 	SourceType  string `json:"source_type,omitempty"`
 	ExternalID  string `json:"external_id,omitempty"`
 	SourceURL   string `json:"source_url,omitempty"`
@@ -166,9 +166,9 @@ type UpsertMCPServerRequest struct {
 	ID                  string            `json:"id,omitempty"`
 	TenantID            string            `json:"tenant_id,omitempty"`
 	Slug                string            `json:"slug,omitempty"`
-	Name                string            `json:"name"`
+	Name                string            `json:"name" required:"true"`
 	Description         string            `json:"description,omitempty"`
-	Transport           string            `json:"transport"`
+	Transport           string            `json:"transport" required:"true" enum:"http,sse,stdio"`
 	Endpoint            string            `json:"endpoint,omitempty"`
 	Command             string            `json:"command,omitempty"`
 	Args                []string          `json:"args,omitempty"`
@@ -187,114 +187,15 @@ type UpsertMCPServerRequest struct {
 	IsShared            *bool             `json:"is_shared,omitempty"`
 	Enabled             *bool             `json:"enabled,omitempty"`
 }
-type SmartAgentMCPBinding struct {
+type MCPBinding struct {
 	MCPID        string   `json:"mcp_id"`
 	AllowedTools []string `json:"allowed_tools,omitempty"`
-}
-type SmartAgentCallableAgent struct {
-	AgentID     string `json:"agent_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	TaskName    string `json:"task_name,omitempty"`
-	Description string `json:"description,omitempty"`
-}
-type SmartAgent struct {
-	ID               string                    `json:"id"`
-	Atespace         string                    `json:"atespace"`
-	Name             string                    `json:"name"`
-	Description      string                    `json:"description,omitempty"`
-	Icon             string                    `json:"icon,omitempty"`
-	Visibility       string                    `json:"visibility"`
-	WelcomeMessage   string                    `json:"welcome_message,omitempty"`
-	SuggestedPrompts []string                  `json:"suggested_prompts,omitempty"`
-	TargetTask       string                    `json:"target_task,omitempty"`
-	IsolationMode    string                    `json:"isolation_mode"`
-	ModelConfigID    string                    `json:"model_config_id,omitempty"`
-	WebSearch        *bool                     `json:"web_search,omitempty"`
-	PromptMode       string                    `json:"prompt_mode"`
-	SystemPrompt     string                    `json:"system_prompt,omitempty"`
-	ToolPreset       string                    `json:"tool_preset"`
-	EnabledTools     []string                  `json:"enabled_tools,omitempty"`
-	ApprovalTools    []string                  `json:"approval_tools,omitempty"`
-	SkillIDs         []string                  `json:"skill_ids,omitempty"`
-	MCPBindings      []SmartAgentMCPBinding    `json:"mcp_bindings,omitempty"`
-	CallableAgents   []SmartAgentCallableAgent `json:"callable_agents,omitempty"`
-	ConfigVersion    int64                     `json:"config_version"`
-	OwnerID          string                    `json:"owner_id,omitempty"`
-	OwnerUsername    string                    `json:"owner_username,omitempty"`
-	Online           bool                      `json:"online,omitempty"`
-	CanEdit          bool                      `json:"can_edit,omitempty"`
-	ModelName        string                    `json:"model_name,omitempty"`
-	SkillCount       int                       `json:"skill_count,omitempty"`
-	MCPCount         int                       `json:"mcp_count,omitempty"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
-}
-type UpsertSmartAgentRequest struct {
-	ID               string                    `json:"id,omitempty"`
-	Name             string                    `json:"name"`
-	Description      string                    `json:"description,omitempty"`
-	Icon             string                    `json:"icon,omitempty"`
-	Visibility       string                    `json:"visibility,omitempty"`
-	WelcomeMessage   string                    `json:"welcome_message,omitempty"`
-	SuggestedPrompts []string                  `json:"suggested_prompts,omitempty"`
-	TargetTask       string                    `json:"target_task,omitempty"`
-	BaseRunner       string                    `json:"base_runner,omitempty"`
-	IsolationMode    string                    `json:"isolation_mode,omitempty"`
-	ModelConfigID    string                    `json:"model_config_id,omitempty"`
-	WebSearch        *bool                     `json:"web_search,omitempty"`
-	PromptMode       string                    `json:"prompt_mode,omitempty"`
-	SystemPrompt     string                    `json:"system_prompt,omitempty"`
-	ToolPreset       string                    `json:"tool_preset,omitempty"`
-	EnabledTools     []string                  `json:"enabled_tools,omitempty"`
-	ApprovalTools    []string                  `json:"approval_tools,omitempty"`
-	ChangeNote       string                    `json:"change_note,omitempty"`
-	SkillIDs         []string                  `json:"skill_ids,omitempty"`
-	MCPBindings      []SmartAgentMCPBinding    `json:"mcp_bindings,omitempty"`
-	CallableAgents   []SmartAgentCallableAgent `json:"callable_agents,omitempty"`
-}
-type SmartAgentPublicView struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	Description      string    `json:"description,omitempty"`
-	Icon             string    `json:"icon,omitempty"`
-	Visibility       string    `json:"visibility"`
-	WelcomeMessage   string    `json:"welcome_message,omitempty"`
-	SuggestedPrompts []string  `json:"suggested_prompts,omitempty"`
-	ToolPreset       string    `json:"tool_preset"`
-	Online           bool      `json:"online"`
-	SkillCount       int       `json:"skill_count"`
-	MCPCount         int       `json:"mcp_count"`
-	ModelName        string    `json:"model_name,omitempty"`
-	WebSearch        *bool     `json:"web_search,omitempty"`
-	OwnerUsername    string    `json:"owner_username,omitempty"`
-	CanEdit          bool      `json:"can_edit,omitempty"`
-	UpdatedAt        time.Time `json:"updated_at"`
-}
-type SmartAgentInvokeResult struct {
-	AgentID       string                  `json:"agent_id"`
-	AgentName     string                  `json:"agent_name"`
-	RunID         string                  `json:"run_id"`
-	TraceID       string                  `json:"trace_id,omitempty"`
-	SessionID     string                  `json:"session_id"`
-	Status        string                  `json:"status"`
-	Content       string                  `json:"content,omitempty"`
-	Steps         []TranscriptStep        `json:"steps,omitempty"`
-	Artifacts     []protocol.ArtifactInfo `json:"artifacts,omitempty"`
-	DurationMs    int64                   `json:"duration_ms,omitempty"`
-	FirstTokenMs  int64                   `json:"first_token_ms,omitempty"`
-	InputTokens   int64                   `json:"input_tokens,omitempty"`
-	OutputTokens  int64                   `json:"output_tokens,omitempty"`
-	EstimatedCost float64                 `json:"estimated_cost,omitempty"`
-	CostCurrency  string                  `json:"cost_currency,omitempty"`
-	CallbackURL   string                  `json:"callback_url,omitempty"`
-	Error         string                  `json:"error,omitempty"`
 }
 type ToolApproval struct {
 	ID             string     `json:"id"`
 	RunID          string     `json:"run_id"`
 	Atespace       string     `json:"atespace"`
 	TaskName       string     `json:"task_name"`
-	SmartAgentID   string     `json:"smart_agent_id,omitempty"`
 	ToolName       string     `json:"tool_name"`
 	ToolInput      string     `json:"tool_input,omitempty"`
 	Status         string     `json:"status"`
@@ -307,15 +208,4 @@ type ToolApproval struct {
 type ApprovalDecisionRequest struct {
 	Approved bool   `json:"approved"`
 	Reason   string `json:"reason,omitempty"`
-}
-type SmartAgentVersion struct {
-	AgentID    string     `json:"agent_id"`
-	Version    int64      `json:"version"`
-	Snapshot   SmartAgent `json:"snapshot"`
-	EditedBy   string     `json:"edited_by,omitempty"`
-	ChangeNote string     `json:"change_note,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-}
-type RollbackSmartAgentRequest struct {
-	ChangeNote string `json:"change_note,omitempty"`
 }

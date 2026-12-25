@@ -43,8 +43,8 @@ type MetadataStore interface {
 	UpdateRunMetrics(ctx context.Context, runID string, metrics domain.RunFinishMetrics) error
 	ListRuns(ctx context.Context, filter domain.RunFilter) (domain.RunListResult, error)
 	ListRunsByTrace(ctx context.Context, traceID string) ([]domain.AgentRun, error)
-	GetRunStats(ctx context.Context, atespace, taskName, smartAgentID, rangeStr string, from *time.Time) (domain.RunStats, error)
-	ListGlobalSessions(ctx context.Context, atespace, taskName, smartAgentID, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, error)
+	GetRunStats(ctx context.Context, atespace, taskName, rangeStr string, from *time.Time) (domain.RunStats, error)
+	ListGlobalSessions(ctx context.Context, atespace, taskName, sessionID, query string, limit, offset int) ([]domain.GlobalSessionSummary, error)
 	ListModelConfigs(ctx context.Context) ([]domain.ModelConfig, error)
 	GetModelConfig(ctx context.Context, id string) (*domain.ModelConfig, error)
 	UpsertModelConfig(ctx context.Context, m domain.ModelConfig) error
@@ -97,8 +97,4 @@ type MetadataStore interface {
 	GetEnvProfile(ctx context.Context, id string) (*domain.EnvProfile, error)
 	UpsertEnvProfile(ctx context.Context, p domain.EnvProfile) error
 	DeleteEnvProfile(ctx context.Context, id string) (bool, error)
-	ListSmartAgents(ctx context.Context, atespace string) ([]domain.SmartAgent, error)
-	GetSmartAgent(ctx context.Context, id string) (*domain.SmartAgent, error)
-	UpsertSmartAgent(ctx context.Context, a domain.SmartAgent) (domain.SmartAgent, error)
-	DeleteSmartAgent(ctx context.Context, id string) (bool, error)
 }

@@ -29,6 +29,9 @@ func (s *HubService) ResolveTenantRole(ctx context.Context, atespace string) (st
 	if p.AuthType == "api_key" && p.TenantID != "" && !strings.EqualFold(p.TenantID, ns) {
 		return "", errForbid("当前 API Key 仅限租户空间 %q 使用，无权访问 %q", p.TenantID, ns)
 	}
+	if p.AuthType == "trigger" && (p.TenantID == "" || !strings.EqualFold(p.TenantID, ns)) {
+		return "", errForbid("当前触发器仅限租户空间 %q 使用，无权访问 %q", p.TenantID, ns)
+	}
 	if p.User.Role != "admin" {
 		if t, err := s.meta.GetTenant(ctx, ns); err != nil {
 			return "", errUp(err)
@@ -84,6 +87,9 @@ func (s *HubService) requireTeamAccess(ctx context.Context, teamID string) (*dom
 	if team == nil {
 		return nil, errNotFound("团队 %q 不存在", teamID)
 	}
+	if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(defaultStr(team.Atespace, s.cfg.DefaultAtespace), activeNS) {
+		return nil, errForbid("团队 %q 不属于当前租户空间", teamID)
+	}
 	p, ok := domain.AuthPrincipalFrom(ctx)
-	return team, firstErr(s.RequireTenantAccess(ctx, team.Atespace, "caller"), forbidIf(ok && !domain.PrincipalAllowsAllAgents(p) && !domain.PrincipalAllowsAgent(p, team.LeaderTask) && !domain.PrincipalAllowsAgent(p, team.LeaderAgentID) && !domain.PrincipalAllowsAgent(p, team.ID), "当前 API Key 未授权访问协作团队 %q", teamID))
+	return team, firstErr(s.RequireTenantAccess(ctx, team.Atespace, "caller"), forbidIf(ok && !domain.PrincipalAllowsAllAgents(p) && !domain.PrincipalAllowsAgent(p, team.LeaderTask) && !domain.PrincipalAllowsAgent(p, team.ID), "当前 API Key 未授权访问协作团队 %q", teamID))
 }

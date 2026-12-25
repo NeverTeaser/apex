@@ -11,29 +11,6 @@ import (
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
-func (s *HubService) callerCollabAllowlist(ctx context.Context, atespace, callerTask string) map[string]bool {
-	if callerTask = strings.TrimSpace(callerTask); callerTask == "" || s.ax == nil {
-		return nil
-	}
-	taskObj, err := s.ax.GetTask(ctx, atespace, callerTask)
-	if err != nil || taskObj == nil {
-		return nil
-	}
-	allow := map[string]bool{}
-	for part := range strings.SplitSeq(firstNonEmpty(taskEnvValue(taskObj, "AX_COLLAB_ALLOWED_AGENTS"), taskEnvValue(taskObj, "AX_ALLOWED_COLLAB_AGENTS")), ",") {
-		if item := strings.TrimSpace(part); item == "*" {
-			return nil
-		} else if item != "" {
-			allow[strings.ToLower(item)] = true
-		}
-	}
-	return pick(len(allow) > 0, allow, nil)
-}
-
-func allowSetContains(allow map[string]bool, key string) bool {
-	return allow == nil || allow[strings.ToLower(strings.TrimSpace(key))]
-}
-
 func (s *HubService) templatesForAtespace(ctx context.Context, ns string) []domain.AgentTemplate {
 	list := s.builtinTemplates()
 	for _, ct := range s.loadCustomTemplates(ctx) {
@@ -58,63 +35,27 @@ func (s *HubService) isKnownTemplateForAtespace(ctx context.Context, ns, id stri
 	return false
 }
 
-func (s *HubService) ListCollabAgents(ctx context.Context, atespace, teamID, callerTask, callerAgentID string) []domain.CollabAgentCard {
-	ns, callerAgentID, cards := s.normalizeAtespace(atespace), strings.TrimSpace(callerAgentID), []domain.CollabAgentCard{}
-	addSACard := func(seen map[string]bool, aid, overrideDesc string) {
-		if low := strings.ToLower(strings.TrimSpace(aid)); low != "" && !seen[low] {
-			if sa, err := s.meta.GetSmartAgent(ctx, aid); err == nil && sa != nil {
-				seen[low], cards = true, append(cards, domain.CollabAgentCard{Kind: "smart_agent", ID: sa.ID, AgentID: sa.ID, Name: sa.Name, Description: defaultStr(overrideDesc, sa.Description), Runner: "smart-agent"})
-			}
-		}
-	}
-	appendCallable := func(seen map[string]bool, list []domain.SmartAgentCallableAgent) {
-		for _, ca := range list {
-			if aid := strings.TrimSpace(ca.AgentID); aid != "" {
-				addSACard(seen, aid, ca.Description)
-			} else if tn := strings.TrimSpace(ca.TaskName); tn != "" {
-				cards = append(cards, domain.CollabAgentCard{Kind: "online_task", ID: tn, Name: tn, Description: ca.Description})
-			}
-		}
+func (s *HubService) ListCollabAgentsForSession(ctx context.Context, atespace, teamID, callerTask, _, callerSessionID, parentRunID string) []domain.CollabAgentCard {
+	ns, cards := s.normalizeAtespace(atespace), []domain.CollabAgentCard{}
+	pol := s.resolveSessionCollabPolicy(ctx, ns, teamID, callerTask, callerSessionID, parentRunID)
+	if !pol.enabled || pol.denyAll {
+		return cards
 	}
 	var team *domain.AgentTeam
 	if teamID != "" {
-		team = s.findTeam(ctx, teamID)
-	}
-	if s.meta != nil {
-		var callerSA *domain.SmartAgent
-		if callerAgentID != "" {
-			callerSA, _ = s.meta.GetSmartAgent(ctx, callerAgentID)
-		}
-		if isSmartTeam(team) {
-			seen := map[string]bool{strings.ToLower(callerAgentID): true}
-			for _, mid := range team.MemberAgentIDs {
-				addSACard(seen, mid, "")
-			}
-			if callerSA != nil {
-				appendCallable(seen, callerSA.CallableAgents)
-			}
-			return cards
-		}
-		if callerSA != nil && len(callerSA.CallableAgents) > 0 {
-			appendCallable(map[string]bool{strings.ToLower(callerAgentID): true}, callerSA.CallableAgents)
-			return cards
+		if cand := s.findTeam(ctx, teamID); cand != nil && (cand.Atespace == "" || strings.EqualFold(cand.Atespace, ns)) {
+			team = cand
 		}
 	}
-	callerAllow := s.callerCollabAllowlist(ctx, ns, callerTask)
+	callerAllow := pol.allow
 	var allowedTpl []string
 	if team != nil {
 		allowedTpl = team.AllowedTemplates
 	}
-	if s.meta != nil && len(allowedTpl) == 0 {
-		if allSA, err := s.meta.ListSmartAgents(ctx, ns); err == nil {
-			for _, sa := range allSA {
-				appendIf(&cards, (callerAgentID == "" || !strings.EqualFold(sa.ID, callerAgentID)) && allowSetContains(callerAllow, sa.ID), domain.CollabAgentCard{Kind: "smart_agent", ID: sa.ID, AgentID: sa.ID, Name: sa.Name, Description: sa.Description, Runner: "smart-agent"})
-			}
-		}
-	}
 	for _, tpl := range s.templatesForAtespace(ctx, ns) {
 		appendIf(&cards, tpl.ID != "cli-json" && tpl.ID != "acp" && (len(allowedTpl) == 0 || slices.Contains(allowedTpl, tpl.ID)) && allowSetContains(callerAllow, tpl.ID), domain.CollabAgentCard{Kind: "template", ID: tpl.ID, Name: tpl.Name, Description: tpl.Description, Runner: tpl.ID})
 	}
+	cards = append(cards, s.listHarnessCollabCards(ctx, ns, callerTask, callerAllow)...)
 	if s.ax != nil {
 		teamSubPrefix := ""
 		if team != nil {
@@ -177,11 +118,10 @@ func (s *HubService) reserveCollabBudget(scopeKey, workerTask string, maxCalls, 
 }
 
 func (s *HubService) dispatchCollabExecution(ctx context.Context, req domain.CollabCallRequest, d collabDispatchSpec) (domain.CollabCallResult, error) {
-	targetLabel := defaultStr(d.targetAgentName, d.workerTask)
 	boardSID := s.resolveBoardSessionID(ctx, req.ParentRunID, "")
-	_, _ = s.PostTeamBoard(ctx, d.boardTeam, domain.TeamBoardMessage{SessionID: boardSID, Kind: "delegate", From: d.callerLabel, To: targetLabel, Template: d.templateOrAgentID, Content: req.Prompt})
+	_, _ = s.PostTeamBoard(ctx, d.boardTeam, domain.TeamBoardMessage{SessionID: boardSID, Kind: "delegate", From: d.callerLabel, To: d.workerTask, Template: d.template, Content: req.Prompt})
 	postErr := func(msg string) {
-		_, _ = s.PostTeamBoard(ctx, d.boardTeam, domain.TeamBoardMessage{SessionID: boardSID, Kind: "error", From: targetLabel, To: d.callerLabel, Template: d.templateOrAgentID, Content: msg})
+		_, _ = s.PostTeamBoard(ctx, d.boardTeam, domain.TeamBoardMessage{SessionID: boardSID, Kind: "error", From: d.workerTask, To: d.callerLabel, Template: d.template, Content: msg})
 	}
 	if req.Async && s.meta != nil {
 		wakeCtx, cancelWake := context.WithTimeout(ctx, 90*time.Second)
@@ -197,9 +137,9 @@ func (s *HubService) dispatchCollabExecution(ctx context.Context, req domain.Col
 		if err := s.EnsureBridgeOnline(wakeCtx, d.ns, d.workerTask, sid, true, nil); err != nil {
 			return failAsync("启动失败: ", err)
 		}
-		traceID := s.StartRunWithOptions(ctx, StartRunOptions{RunID: runID, TraceID: req.TraceID, ParentRunID: req.ParentRunID, Atespace: d.ns, TaskName: d.workerTask, SmartAgentID: d.targetAgentID, SmartAgentName: d.targetAgentName, TeamID: d.rawTeamID, SessionID: sid, Prompt: req.Prompt, Source: domain.RunSourceCollab, CallerType: "agent", CallerID: d.callerAgentID, CallerName: d.callerLabel, Model: d.targetModel, ModelConfigID: d.targetModelConfigID})
-		// INV-28: Always propagate CallDepth = req.CallDepth + 1 across both SmartAgent and Task branches.
-		if err := s.hub.DispatchAsync(d.ns, d.workerTask, protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: runID, TraceID: traceID, ProfileID: d.targetAgentID, ConfigVersion: d.configVersion, TeamID: d.rawTeamID, CallDepth: d.nextDepth, SessionID: sid, Content: req.Prompt, Model: d.targetModel, InputArtifacts: req.InputArtifacts}); err != nil {
+		traceID := s.StartRunWithOptions(ctx, StartRunOptions{RunID: runID, TraceID: req.TraceID, ParentRunID: req.ParentRunID, Atespace: d.ns, TaskName: d.workerTask, TeamID: d.rawTeamID, SessionID: sid, Prompt: req.Prompt, Source: domain.RunSourceCollab, CallerType: "agent", CallerName: d.callerLabel, Model: d.targetModel, ModelConfigID: d.targetModelConfigID})
+		s.notifyParentSubAgentStarted(d.ns, req.ParentRunID, runID, d.workerTask, "", "", req.TargetTemplate)
+		if err := s.DispatchAsyncRun(ctx, d.ns, d.workerTask, protocol.DownlinkMessage{Type: protocol.DownlinkUserMsg, ReqID: runID, TraceID: traceID, TeamID: d.rawTeamID, CallDepth: d.nextDepth, SessionID: sid, Content: req.Prompt, Model: d.targetModel, InputArtifacts: req.InputArtifacts}); err != nil {
 			s.failOrphanedRun(ctx, runID, err.Error())
 			return failAsync("派发失败: ", errUp(err))
 		}
@@ -213,71 +153,54 @@ func (s *HubService) dispatchCollabExecution(ctx context.Context, req domain.Col
 		}
 		s.startAsyncCollabWatchdog(d.ns, d.workerTask, runID, idleSec, idleTimeout, hardCap, d.rollbackBudget)
 		_, runnerName, _ := s.hub.IsOnline(d.ns, d.workerTask)
-		return domain.CollabCallResult{RunID: runID, Status: "running", TargetAgentID: d.targetAgentID, TargetAgentName: d.targetAgentName, WorkerTask: d.workerTask, Template: req.TargetTemplate, Runner: runnerName, LastStep: "dispatched"}, nil
+		return domain.CollabCallResult{RunID: runID, Status: "running", WorkerTask: d.workerTask, Template: req.TargetTemplate, Runner: runnerName, LastStep: "dispatched"}, nil
 	}
 	idleSec, autoResume := pick(req.IdleTimeoutSeconds > 0, req.IdleTimeoutSeconds, req.TimeoutSeconds), true
-	invRes, err := s.invokeTask(ctx, invokeOpts{atespace: d.ns, taskName: d.workerTask, smartAgentID: d.targetAgentID, smartAgentName: d.targetAgentName, configVersion: d.configVersion, teamID: d.rawTeamID, callDepth: d.nextDepth, source: domain.RunSourceCollab, parentRunID: req.ParentRunID, traceID: req.TraceID, callerType: "agent", callerName: d.callerLabel, req: domain.InvokeRequest{Message: req.Prompt, SessionID: d.sessionID, Model: d.targetModel, AutoResume: &autoResume, TimeoutSeconds: pick(idleSec > 0 && idleSec <= 600, idleSec, 180), InputArtifacts: req.InputArtifacts}})
+	invRes, err := s.invokeTask(ctx, invokeOpts{atespace: d.ns, taskName: d.workerTask, teamID: d.rawTeamID, callDepth: d.nextDepth, source: domain.RunSourceCollab, parentRunID: req.ParentRunID, traceID: req.TraceID, callerType: "agent", callerName: d.callerLabel, req: domain.InvokeRequest{Message: req.Prompt, SessionID: d.sessionID, Model: d.targetModel, AutoResume: &autoResume, TimeoutSeconds: pick(idleSec > 0 && idleSec <= 600, idleSec, 180), InputArtifacts: req.InputArtifacts}})
 	if err != nil {
-		if d.targetAgentID == "" && (s.meta == nil || invRes.ReqID == "") {
+		if s.meta == nil || invRes.ReqID == "" {
 			postErr("子 Agent 执行失败: " + err.Error())
 		}
 		return domain.CollabCallResult{}, err
 	}
-	if d.targetAgentID == "" && s.meta == nil {
+	if s.meta == nil {
 		_, _ = s.PostTeamBoard(ctx, d.boardTeam, domain.TeamBoardMessage{SessionID: boardSID, Kind: "result", From: d.workerTask, To: d.callerLabel, Template: req.TargetTemplate, Content: invRes.Content, Artifacts: invRes.Artifacts, DurationMs: invRes.DurationMs})
 	}
-	return domain.CollabCallResult{RunID: invRes.ReqID, Status: "completed", TargetAgentID: d.targetAgentID, TargetAgentName: d.targetAgentName, WorkerTask: d.workerTask, Template: req.TargetTemplate, Runner: invRes.Runner, Content: invRes.Content, Artifacts: nonNil(invRes.Artifacts), DurationMs: invRes.DurationMs}, nil
+	return domain.CollabCallResult{RunID: invRes.ReqID, Status: "completed", WorkerTask: d.workerTask, Template: req.TargetTemplate, Runner: invRes.Runner, Content: invRes.Content, Artifacts: nonNil(invRes.Artifacts), DurationMs: invRes.DurationMs}, nil
 }
 
 func (s *HubService) CallSubAgent(ctx context.Context, req domain.CollabCallRequest) (domain.CollabCallResult, error) {
 	req.Prompt, req.TargetAgentID, req.TargetTemplate, req.TaskName = strings.TrimSpace(req.Prompt), strings.TrimSpace(req.TargetAgentID), strings.TrimSpace(req.TargetTemplate), strings.TrimSpace(req.TaskName)
-	req.CallerTask, req.CallerAgentID, req.CallerAgentName = strings.TrimSpace(req.CallerTask), strings.TrimSpace(req.CallerAgentID), strings.TrimSpace(req.CallerAgentName)
+	req.CallerTask = strings.TrimSpace(req.CallerTask)
 	if err := firstErr(
 		invalidIf(req.Prompt == "", "prompt is required"),
-		invalidIf(req.TargetAgentID == "" && req.TargetTemplate == "" && req.TaskName == "", "target_agent_id, target_template, or task_name is required"),
-		invalidIf(req.CallDepth >= maxSmartAgentCallDepth, "已达到多智能体嵌套调用深度上限 (%d)，已触发防递归护栏", maxSmartAgentCallDepth),
+		invalidIf(req.TargetAgentID == "" && req.TargetTemplate == "" && req.TaskName == "", "target_template or task_name is required"),
+		invalidIf(req.CallDepth >= maxCollabCallDepth, "已达到多智能体嵌套调用深度上限 (%d)，已触发防递归护栏", maxCollabCallDepth),
 	); err != nil {
 		return domain.CollabCallResult{}, err
 	}
 	ns := s.normalizeAtespace(req.Atespace)
-	if req.TargetAgentID != "" {
-		// Instance-mode callers (CallerAgentID == "") occasionally put a template ID or existing task name into target_agent_id.
-		// Only auto-promote when no SmartAgent matches; SmartAgent callers never bypass INV-29b.
-		if req.CallerAgentID == "" {
-			hasSA := false
-			if s.meta != nil {
-				if sa, err := s.meta.GetSmartAgent(ctx, req.TargetAgentID); err == nil && sa != nil {
-					hasSA = true
-				}
-			}
-			if !hasSA {
-				if req.TargetTemplate == "" && s.isKnownTemplateForAtespace(ctx, ns, req.TargetAgentID) {
-					req.TargetTemplate, req.TargetAgentID = req.TargetAgentID, ""
-				} else if req.TaskName == "" && s.ax != nil {
-					if _, err := s.ax.GetTask(ctx, ns, req.TargetAgentID); err == nil {
-						req.TaskName, req.TargetAgentID = req.TargetAgentID, ""
-					}
-				}
-			}
+	if req.TeamID != "" {
+		if team := s.findTeam(ctx, req.TeamID); team != nil && team.Atespace != "" && !strings.EqualFold(team.Atespace, ns) {
+			return domain.CollabCallResult{}, errForbid("禁止跨租户访问协作团队 %q", req.TeamID)
 		}
-		if req.TargetAgentID != "" {
-			return s.callSmartAgentCollaborator(ctx, req)
+	}
+	pol := s.resolveSessionCollabPolicy(ctx, ns, req.TeamID, req.CallerTask, req.CallerSessionID, req.ParentRunID)
+	if !pol.enabled || pol.denyAll {
+		return domain.CollabCallResult{}, errForbid("当前会话未启用多 Agent 协作或无可用协作目标")
+	}
+	if req.TargetAgentID != "" {
+		if req.TargetTemplate == "" && s.isKnownTemplateForAtespace(ctx, ns, req.TargetAgentID) {
+			req.TargetTemplate, req.TargetAgentID = req.TargetAgentID, ""
+		} else if req.TaskName == "" {
+			req.TaskName, req.TargetAgentID = req.TargetAgentID, ""
 		}
 	}
 	if strings.HasPrefix(req.CallerTask, "sub-") {
 		return domain.CollabCallResult{}, errInvalid("子 Agent 不允许再次派生下级沙箱（已触发防递归护栏）")
 	}
-	// INV-29b: Prevent SmartAgent callers from bypassing CallableAgents via Branch B.
-	if req.CallerAgentID != "" && s.meta != nil {
-		if callerSA, _ := s.meta.GetSmartAgent(ctx, req.CallerAgentID); callerSA != nil && len(callerSA.CallableAgents) > 0 && !slices.ContainsFunc(callerSA.CallableAgents, func(ca domain.SmartAgentCallableAgent) bool {
-			return req.TaskName != "" && strings.EqualFold(strings.TrimSpace(ca.TaskName), req.TaskName)
-		}) {
-			return domain.CollabCallResult{}, errForbid("目标不在当前智能体授权协作列表中")
-		}
-	}
-	// Determine whether req.TaskName refers to an existing task or is a caller-chosen alias for spawning req.TargetTemplate.
-	existingTargetTask := req.TaskName != "" && s.ax != nil
-	if existingTargetTask {
+	existingTargetTask := req.TaskName != "" && s.isHarnessAgent(ctx, ns, req.TaskName)
+	if !existingTargetTask && req.TaskName != "" && s.ax != nil {
 		_, err := s.ax.GetTask(ctx, ns, req.TaskName)
 		existingTargetTask = err == nil
 	}
@@ -290,18 +213,16 @@ func (s *HubService) CallSubAgent(ctx context.Context, req domain.CollabCallRequ
 	}
 	spawnFromTemplate := req.TargetTemplate != "" && !existingTargetTask
 
-	if ca := s.callerCollabAllowlist(ctx, ns, req.CallerTask); ca != nil {
-		if err := firstErr(
-			forbidIf(!spawnFromTemplate && req.TaskName != "" && !allowSetContains(ca, req.TaskName), "实例 %q 不在 %q 允许协作的 Agent 列表中", req.TaskName, req.CallerTask),
-			forbidIf(spawnFromTemplate && !allowSetContains(ca, req.TargetTemplate), "运行时 %q 不在 %q 允许协作的 Agent 列表中", req.TargetTemplate, req.CallerTask),
-		); err != nil {
-			return domain.CollabCallResult{}, err
-		}
+	if err := checkCollabBranchAllowed(pol, spawnFromTemplate, req.TaskName, req.TargetTemplate, req.CallerTask); err != nil {
+		return domain.CollabCallResult{}, err
 	}
-	gwName, teamModelConfigID, teamLeaderModel, teamWSName, teamWSPath, maxSub, maxCalls, boardTeam, teamOwnerID, teamOwnerUsername := s.DefaultGatewayName(), "", "", "", "", 4, 16, defaultStr(req.TeamID, "global"), "", ""
+	gwName, teamModelConfigID, teamLeaderModel, teamWSName, teamWSPath, maxSub, maxCalls, boardTeam, teamOwnerID, teamOwnerUsername := s.DefaultGatewayName(), "", "", "", "", 4, 16, defaultStr(req.TeamID, standaloneBoardID(ns)), "", ""
 	if req.TeamID != "" {
 		if team := s.findTeam(ctx, req.TeamID); team != nil {
-			teamOwnerID, teamOwnerUsername, ns, gwName, teamModelConfigID, teamLeaderModel, teamWSName, teamWSPath, maxSub, maxCalls = team.OwnerID, team.OwnerUsername, team.Atespace, defaultStr(team.GatewayName, gwName), team.ModelConfigID, team.LeaderModel, team.WorkspaceName, team.WorkspacePath, pick(team.MaxSubagents > 0, team.MaxSubagents, maxSub), pick(team.MaxCalls > 0, team.MaxCalls, maxCalls)
+			if team.Atespace != "" && !strings.EqualFold(team.Atespace, ns) {
+				return domain.CollabCallResult{}, errForbid("禁止跨租户访问协作团队 %q", req.TeamID)
+			}
+			teamOwnerID, teamOwnerUsername, gwName, teamModelConfigID, teamLeaderModel, teamWSName, teamWSPath, maxSub, maxCalls = team.OwnerID, team.OwnerUsername, defaultStr(team.GatewayName, gwName), team.ModelConfigID, team.LeaderModel, team.WorkspaceName, team.WorkspacePath, pick(team.MaxSubagents > 0, team.MaxSubagents, maxSub), pick(team.MaxCalls > 0, team.MaxCalls, maxCalls)
 			if spawnFromTemplate && len(team.AllowedTemplates) > 0 && !slices.Contains(team.AllowedTemplates, req.TargetTemplate) {
 				return domain.CollabCallResult{}, errInvalid("模板 %q 不在该协作团队允许列表中", req.TargetTemplate)
 			}
@@ -315,7 +236,7 @@ func (s *HubService) CallSubAgent(ctx context.Context, req domain.CollabCallRequ
 	if workerTask == req.CallerTask {
 		return domain.CollabCallResult{}, errInvalid("不能自我委派调用")
 	}
-	scopeKey := pick(boardTeam == "global" && req.CallerTask != "", "caller:"+req.CallerTask, boardTeam)
+	scopeKey := pick(strings.HasPrefix(boardTeam, "global:") && req.CallerTask != "", "caller:"+ns+":"+req.CallerTask, boardTeam)
 	if pid := strings.TrimSpace(req.ParentRunID); pid != "" {
 		scopeKey += ":" + pid
 	}
@@ -350,7 +271,7 @@ func (s *HubService) CallSubAgent(ctx context.Context, req domain.CollabCallRequ
 			}
 		}
 	}
-	return s.dispatchCollabExecution(ctx, req, collabDispatchSpec{ns: ns, boardTeam: boardTeam, rawTeamID: strings.TrimSpace(req.TeamID), workerTask: workerTask, sessionID: "default", templateOrAgentID: req.TargetTemplate, nextDepth: req.CallDepth + 1, callerLabel: req.CallerTask, errPrefix: "子 Agent ", rollbackBudget: rollback})
+	return s.dispatchCollabExecution(ctx, req, collabDispatchSpec{ns: ns, boardTeam: boardTeam, rawTeamID: strings.TrimSpace(req.TeamID), workerTask: workerTask, sessionID: "default", template: req.TargetTemplate, nextDepth: req.CallDepth + 1, callerLabel: req.CallerTask, errPrefix: "子 Agent ", rollbackBudget: rollback})
 }
 
 func (s *HubService) startAsyncCollabWatchdog(ns, workerTask, runID string, idleSec int, idleTimeout, hardCap time.Duration, rollbackBudget func()) {
@@ -422,6 +343,9 @@ func (s *HubService) ProbeCollabRun(ctx context.Context, runID string) (domain.C
 	if err != nil {
 		return domain.CollabCallResult{}, err
 	}
+	if expectedNS := domain.ActiveTenantFrom(ctx); expectedNS != "" && !strings.EqualFold(run.Atespace, expectedNS) {
+		return domain.CollabCallResult{}, errForbid("禁止跨租户查询执行记录")
+	}
 	if run.Status == "running" && s.CheckStaleRun(ctx, run.ID) {
 		if refreshed, rerr := s.meta.GetRun(ctx, run.ID); rerr == nil && refreshed != nil {
 			run = refreshed
@@ -440,7 +364,7 @@ func (s *HubService) ProbeCollabRun(ctx context.Context, runID string) (domain.C
 		eventCount, lastActivity, lastStep = len(events), maxTime(lastActivity, last.CreatedAt), stepLabelForEvent(last.Event)
 	}
 	now := time.Now().UTC()
-	return domain.CollabCallResult{RunID: run.ID, Status: run.Status, TargetAgentID: run.SmartAgentID, TargetAgentName: run.SmartAgentName, WorkerTask: run.TaskName, Runner: run.Runner, Content: run.Content, Artifacts: nonNil(run.Artifacts), DurationMs: pick(run.Status == "running", max(int64(0), now.Sub(run.CreatedAt).Milliseconds()), run.DurationMs), IdleSeconds: max(int64(0), int64(now.Sub(lastActivity).Seconds())), ElapsedSeconds: max(int64(0), int64(now.Sub(run.CreatedAt).Seconds())), EventCount: eventCount, LastStep: lastStep, Error: run.ErrorMessage}, nil
+	return domain.CollabCallResult{RunID: run.ID, Status: run.Status, WorkerTask: run.TaskName, Runner: run.Runner, Content: run.Content, Artifacts: nonNil(run.Artifacts), DurationMs: pick(run.Status == "running", max(int64(0), now.Sub(run.CreatedAt).Milliseconds()), run.DurationMs), IdleSeconds: max(int64(0), int64(now.Sub(lastActivity).Seconds())), ElapsedSeconds: max(int64(0), int64(now.Sub(run.CreatedAt).Seconds())), EventCount: eventCount, LastStep: lastStep, Error: run.ErrorMessage}, nil
 }
 
 func (s *HubService) WaitProbeCollabRun(ctx context.Context, runID string, waitTimeout time.Duration) (domain.CollabCallResult, error) {
@@ -450,51 +374,4 @@ func (s *HubService) WaitProbeCollabRun(ctx context.Context, runID string, waitT
 	}
 	s.hub.WaitRunDone(ctx, strings.TrimSpace(runID), waitTimeout)
 	return s.ProbeCollabRun(ctx, runID)
-}
-
-func (s *HubService) callSmartAgentCollaborator(ctx context.Context, req domain.CollabCallRequest) (domain.CollabCallResult, error) {
-	if err := firstErr(s.requireMeta("PostgreSQL 未启用，无法调用智能体"), invalidIf(req.CallerAgentID != "" && strings.EqualFold(req.CallerAgentID, req.TargetAgentID), "智能体不能自我委派调用")); err != nil {
-		return domain.CollabCallResult{}, err
-	}
-	targetSA, err := mustGet(ctx, req.TargetAgentID, s.meta.GetSmartAgent, "目标智能体不存在")
-	// INV-29a: Enforce strict tenant isolation for SmartAgent-to-SmartAgent delegation.
-	if err = firstErr(err, rejectf(targetSA != nil && strings.TrimSpace(targetSA.TargetTask) == "", errUna, "目标智能体「%s」尚未绑定运行底座", ptrOr(targetSA, domain.SmartAgent{}).Name), forbidIf(targetSA != nil && strings.TrimSpace(req.Atespace) != "" && targetSA.Atespace != "" && !strings.EqualFold(strings.TrimSpace(req.Atespace), targetSA.Atespace), "禁止跨租户调用智能体「%s」", ptrOr(targetSA, domain.SmartAgent{}).Name)); err != nil {
-		return domain.CollabCallResult{}, err
-	}
-	ns := defaultStr(targetSA.Atespace, s.normalizeAtespace(req.Atespace))
-	if req.CallerAgentID == "" && req.CallerTask != "" {
-		if ca := s.callerCollabAllowlist(ctx, ns, req.CallerTask); ca != nil && !allowSetContains(ca, targetSA.ID) && !allowSetContains(ca, targetSA.TargetTask) {
-			return domain.CollabCallResult{}, errForbid("智能体「%s」(%s) 不在 %q 允许协作的 Agent 列表中", targetSA.Name, targetSA.ID, req.CallerTask)
-		}
-	}
-	var callerSA *domain.SmartAgent
-	if req.CallerAgentID != "" {
-		callerSA, _ = s.meta.GetSmartAgent(ctx, req.CallerAgentID)
-		if callerSA != nil && callerSA.Atespace != "" && targetSA.Atespace != "" && !strings.EqualFold(callerSA.Atespace, targetSA.Atespace) {
-			return domain.CollabCallResult{}, errForbid("禁止跨租户调用智能体「%s」", targetSA.Name)
-		}
-	}
-	maxCalls, boardTeam, team := 12, defaultStr(req.TeamID, "global"), (*domain.AgentTeam)(nil)
-	if req.TeamID != "" {
-		if team = s.findTeam(ctx, req.TeamID); team != nil {
-			if team.Atespace != "" && targetSA.Atespace != "" && !strings.EqualFold(team.Atespace, targetSA.Atespace) {
-				return domain.CollabCallResult{}, errForbid("禁止跨租户调用智能体「%s」", targetSA.Name)
-			}
-			if team.MaxCalls > 0 {
-				maxCalls = team.MaxCalls
-			}
-		}
-	}
-	inCallable := callerSA != nil && slices.ContainsFunc(callerSA.CallableAgents, func(ca domain.SmartAgentCallableAgent) bool {
-		return strings.EqualFold(strings.TrimSpace(ca.AgentID), targetSA.ID)
-	})
-	if (isSmartTeam(team) && !inCallable && !slices.ContainsFunc(team.MemberAgentIDs, func(mid string) bool { return strings.EqualFold(strings.TrimSpace(mid), targetSA.ID) })) || (!isSmartTeam(team) && callerSA != nil && len(callerSA.CallableAgents) > 0 && !inCallable) {
-		return domain.CollabCallResult{}, errForbid("智能体「%s」(%s) 不在当前授权协作列表中", targetSA.Name, targetSA.ID)
-	}
-	scopeKey := pick(boardTeam == "global", pick(req.CallerAgentID != "", "sa:"+req.CallerAgentID, pick(req.CallerTask != "", "caller:"+req.CallerTask, boardTeam)), boardTeam)
-	rollback, err := s.reserveCollabBudget(scopeKey, "", maxCalls, 0)
-	if err != nil {
-		return domain.CollabCallResult{}, err
-	}
-	return s.dispatchCollabExecution(ctx, req, collabDispatchSpec{ns: ns, boardTeam: boardTeam, rawTeamID: strings.TrimSpace(req.TeamID), workerTask: targetSA.TargetTask, sessionID: "sa_collab_" + sanitizeSlug(NewReqID(), 24), templateOrAgentID: targetSA.ID, targetAgentID: targetSA.ID, targetAgentName: targetSA.Name, targetModel: s.lookupModelID(ctx, targetSA.ModelConfigID), targetModelConfigID: targetSA.ModelConfigID, configVersion: targetSA.ConfigVersion, nextDepth: req.CallDepth + 1, callerLabel: firstNonEmpty(req.CallerAgentName, ptrOr(callerSA, domain.SmartAgent{}).Name, req.CallerAgentID, req.CallerTask), callerAgentID: req.CallerAgentID, errPrefix: "子智能体", rollbackBudget: rollback})
 }

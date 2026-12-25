@@ -28,4 +28,35 @@ func TestGatewayRuleHelpers(t *testing.T) {
 	if changed2 || len(again) != 4 {
 		t.Fatalf("expected EnsureHTTPPortRule idempotent, changed=%v len=%d", changed2, len(again))
 	}
+
+	// EnsurePlainEgressHosts appends missing Aliyun PyPI/npmmirror hosts into existing plain rule
+	// without colliding with auth rules or duplicating existing entries.
+	legacy := []any{
+		map[string]any{"https": map[string]any{"hostnames": []string{"ai.example.com"}, "effects": BuildReplaceHeadersEffects("Authorization", "Bearer ", "sec", "api-key")}},
+		map[string]any{"https": map[string]any{"hostnames": []string{"pypi.org", "mirrors.aliyun.com", "registry.npmmirror.com"}}},
+	}
+	patched, ch := EnsurePlainEgressHosts(legacy, "https", DefaultAliyunMirrorHTTPSHosts)
+	if !ch || len(patched) != 2 {
+		t.Fatalf("expected in-place plain https patch, changed=%v len=%d", ch, len(patched))
+	}
+	hosts := toStrSlice(patched[1].(map[string]any)["https"].(map[string]any)["hostnames"])
+	for _, want := range []string{"mirrors.aliyun.com", "mirrors.cloud.aliyuncs.com", "registry.npmmirror.com", "cdn.npmmirror.com", "npmmirror.com"} {
+		found := false
+		for _, h := range hosts {
+			if h == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing %q in patched https hosts %v", want, hosts)
+		}
+	}
+	if _, chAgain := EnsurePlainEgressHosts(patched, "https", DefaultAliyunMirrorHTTPSHosts); chAgain {
+		t.Fatalf("expected EnsurePlainEgressHosts to be idempotent")
+	}
+	patchedHTTP, chHTTP := EnsurePlainEgressHosts(patched, "http", DefaultAliyunMirrorHTTPHosts)
+	if !chHTTP || len(patchedHTTP) != 3 {
+		t.Fatalf("expected new plain http rule appended, changed=%v len=%d", chHTTP, len(patchedHTTP))
+	}
 }

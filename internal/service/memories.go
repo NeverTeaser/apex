@@ -45,6 +45,10 @@ type (
 		GetSessionConfig(ctx context.Context, atespace, taskName, sessionID string) (*domain.SessionConfig, error)
 		UpsertSessionConfig(ctx context.Context, atespace, taskName, sessionID string, cfg domain.SessionConfig) error
 	}
+	sessionCompactionStore interface {
+		SaveSessionCompaction(ctx context.Context, atespace, taskName, sessionID, summary string, compactedBefore time.Time) error
+		ClearSessionCompaction(ctx context.Context, atespace, taskName, sessionID string) error
+	}
 	dreamLLMResult struct {
 		Content      string
 		InputTokens  int64
@@ -71,10 +75,14 @@ func (s *HubService) canViewMemory(ctx context.Context, m domain.Memory) bool {
 	if m.IsShared {
 		return true
 	}
+	resTenant := defaultStr(m.TenantID, s.cfg.DefaultAtespace)
+	if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(resTenant, activeNS) {
+		return false
+	}
 	if domain.IsAdmin(ctx) && domain.EndUserIDFrom(ctx) == "" {
 		return true
 	}
-	return strings.EqualFold(m.TenantID, s.activeTenantOf(ctx, "")) && s.RequireTenantAccess(ctx, m.TenantID, "caller") == nil
+	return strings.EqualFold(resTenant, s.activeTenantOf(ctx, "")) && s.RequireTenantAccess(ctx, resTenant, "caller") == nil
 }
 
 func (s *HubService) canEditMemory(ctx context.Context, m domain.Memory) bool {
@@ -82,13 +90,19 @@ func (s *HubService) canEditMemory(ctx context.Context, m domain.Memory) bool {
 	if m.EndUserID != domain.EndUserIDFrom(ctx) {
 		return false
 	}
+	resTenant := defaultStr(m.TenantID, s.cfg.DefaultAtespace)
+	if !m.IsShared {
+		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(resTenant, activeNS) {
+			return false
+		}
+	}
 	if domain.IsAdmin(ctx) && m.EndUserID == "" {
 		return true
 	}
 	if m.IsShared {
 		return false
 	}
-	return m.TenantID != "" && strings.EqualFold(m.TenantID, s.activeTenantOf(ctx, "")) && s.RequireTenantAccess(ctx, m.TenantID, "developer") == nil
+	return m.TenantID != "" && strings.EqualFold(resTenant, s.activeTenantOf(ctx, "")) && s.RequireTenantAccess(ctx, resTenant, "developer") == nil
 }
 
 func canMountMemory(ctx context.Context, ns string, m domain.MemoryMount) bool {

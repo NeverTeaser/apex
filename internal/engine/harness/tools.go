@@ -1,0 +1,289 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/NeverTeaser/apex/internal/bridge/mcpclient"
+	"github.com/NeverTeaser/apex/internal/bridge/runtime"
+	"github.com/NeverTeaser/apex/pkg/protocol"
+)
+
+var (
+	readSkillSchema = map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "read_skill",
+			"description": "Load full SKILL.md instructions for an available Skill.",
+			"parameters": map[string]any{
+				"type":       "object",
+				"required":   []string{"name"},
+				"properties": map[string]any{"name": map[string]any{"type": "string"}},
+			},
+		},
+	}
+	readMemorySchema = map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "read_memory",
+			"description": "Load full Markdown content of a mounted session Memory by slug or name.",
+			"parameters": map[string]any{
+				"type":       "object",
+				"required":   []string{"name"},
+				"properties": map[string]any{"name": map[string]any{"type": "string"}},
+			},
+		},
+	}
+	sandboxToolSchemas = []map[string]any{
+		{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Run a sh command inside the on-demand isolated sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"command"}, "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_seconds": map[string]any{"type": "integer"}}}}},
+		{"type": "function", "function": map[string]any{"name": "read_file", "description": "Read a text file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "start_line": map[string]any{"type": "integer"}, "end_line": map[string]any{"type": "integer"}}}}},
+		{"type": "function", "function": map[string]any{"name": "write_file", "description": "Create or overwrite a text file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path", "content"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}}}},
+		{"type": "function", "function": map[string]any{"name": "edit_file", "description": "Exact search-and-replace edit on a file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path", "old_text", "new_text"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "old_text": map[string]any{"type": "string"}, "new_text": map[string]any{"type": "string"}, "replace_all": map[string]any{"type": "boolean"}}}}},
+		{"type": "function", "function": map[string]any{"name": "find_files", "description": "Find files matching a glob pattern inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "pattern": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer"}}}}},
+		{"type": "function", "function": map[string]any{"name": "grep_search", "description": "Regex search text files inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"pattern"}, "properties": map[string]any{"pattern": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "include": map[string]any{"type": "string"}, "case_insensitive": map[string]any{"type": "boolean"}, "max_results": map[string]any{"type": "integer"}}}}},
+		{"type": "function", "function": map[string]any{"name": "publish_artifact", "description": "Persist a file from the sandbox workspace to MinIO.", "parameters": map[string]any{"type": "object", "required": []string{"path"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}}}}},
+	}
+	sandboxToolSet = map[string]bool{
+		"run_shell": true, "read_file": true, "write_file": true, "edit_file": true,
+		"find_files": true, "grep_search": true, "publish_artifact": true,
+	}
+	sandboxAllowAliases = map[string][]string{
+		"read": {"read_file"}, "read_file": {"read_file"},
+		"write": {"write_file", "publish_artifact"}, "write_file": {"write_file", "publish_artifact"},
+		"edit": {"edit_file"}, "edit_file": {"edit_file"},
+		"grep": {"grep_search"}, "grep_search": {"grep_search"},
+		"glob": {"find_files"}, "find": {"find_files"}, "ls": {"find_files"}, "find_files": {"find_files"},
+		"bash": {"run_shell"}, "shell": {"run_shell"}, "run_shell": {"run_shell"},
+		"publish_artifact": {"publish_artifact"},
+	}
+	readOnlyHarnessTools = map[string]bool{
+		"read_file": true, "find_files": true, "grep_search": true,
+		"read_skill": true, "read_memory": true, "hub_list_agents": true,
+		"hub_board_read": true, "hub_check_run": true,
+		"platform_get_run_trace": true, "platform_list_runs": true,
+		"platform_get_session_messages": true, "platform_get_agent_config": true,
+		"platform_list_agents": true, "platform_list_resources": true,
+		"platform_get_lifecycle": true,
+	}
+)
+
+func isReadOnlyHarnessTool(name string) bool {
+	return readOnlyHarnessTools[strings.ToLower(strings.TrimSpace(name))]
+}
+
+func toLowerSet(items []string) map[string]bool {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(items))
+	for _, it := range items {
+		if k := strings.ToLower(strings.TrimSpace(it)); k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func needsApproval(toolName string, set map[string]bool) bool {
+	if len(set) == 0 {
+		return false
+	}
+	n := strings.ToLower(strings.TrimSpace(toolName))
+	return set["*"] || set[n]
+}
+
+// filterRemoteMCPServers enforces INV-H6: only HTTP/SSE MCP servers are allowed in the stateless brain.
+func filterRemoteMCPServers(servers []protocol.BridgeRuntimeMCPServer) []protocol.BridgeRuntimeMCPServer {
+	if len(servers) == 0 {
+		return nil
+	}
+	out := make([]protocol.BridgeRuntimeMCPServer, 0, len(servers))
+	for _, s := range servers {
+		tr := strings.ToLower(strings.TrimSpace(s.Transport))
+		if tr == "" && strings.TrimSpace(s.Endpoint) != "" {
+			tr = "http"
+		}
+		if (tr == "http" || tr == "sse") && strings.TrimSpace(s.Endpoint) != "" {
+			s.Transport = tr
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func resolveAllowedSandboxTools(toolMode string, enabledTools, deniedTools []string, hasSandbox bool) map[string]bool {
+	if !hasSandbox {
+		return nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(toolMode))
+	if mode == "none" {
+		return nil
+	}
+	var out map[string]bool
+	if mode == "allowlist" {
+		out = map[string]bool{}
+		for _, raw := range enabledTools {
+			for _, mapped := range sandboxAllowAliases[strings.ToLower(strings.TrimSpace(raw))] {
+				out[mapped] = true
+			}
+		}
+	} else {
+		out = make(map[string]bool, len(sandboxToolSet))
+		for k := range sandboxToolSet {
+			out[k] = true
+		}
+	}
+	for _, raw := range deniedTools {
+		k := strings.ToLower(strings.TrimSpace(raw))
+		if k == "*" {
+			return nil
+		}
+		delete(out, k)
+		for _, mapped := range sandboxAllowAliases[k] {
+			delete(out, mapped)
+		}
+	}
+	return out
+}
+
+func buildHarnessTools(hasSkills, hasMemories bool, collabTools, customTools []map[string]any, mcpSess *mcpclient.TurnSession, allowedSandbox map[string]bool) []map[string]any {
+	var tools []map[string]any
+	if len(allowedSandbox) > 0 {
+		for _, schema := range sandboxToolSchemas {
+			if fn, _ := schema["function"].(map[string]any); fn != nil {
+				if name, _ := fn["name"].(string); allowedSandbox[name] {
+					tools = append(tools, schema)
+				}
+			}
+		}
+	}
+	if hasSkills {
+		tools = append(tools, readSkillSchema)
+	}
+	if hasMemories {
+		tools = append(tools, readMemorySchema)
+	}
+	if len(collabTools) > 0 {
+		tools = append(tools, collabTools...)
+	}
+	if len(customTools) > 0 {
+		tools = append(tools, customTools...)
+	}
+	if mcpSess != nil {
+		tools = append(tools, mcpSess.OpenAIToolsSchema()...)
+	}
+	return tools
+}
+
+func executeHarnessTool(
+	ctx context.Context,
+	req TurnRequest,
+	sid string,
+	skillMap map[string]SkillDoc,
+	memoryMap map[string]protocol.BridgeRuntimeMemory,
+	mcpSess *mcpclient.TurnSession,
+	allowedSandbox map[string]bool,
+	name, rawArgs string,
+	emit runtime.EmitFunc,
+) (string, int, []protocol.ArtifactInfo) {
+	if mcpSess != nil && mcpSess.HasTool(name) {
+		out, code := mcpSess.Execute(ctx, name, rawArgs)
+		return out, code, nil
+	}
+	if strings.HasPrefix(name, "hub_") {
+		if req.CollabExec == nil {
+			return "dynamic collaboration is not enabled on this agent", 1, nil
+		}
+		out, code := req.CollabExec(ctx, name, rawArgs)
+		return out, code, nil
+	}
+	if strings.HasPrefix(name, "platform_") {
+		if req.CustomExec == nil {
+			return "platform tool is not enabled on this agent", 1, nil
+		}
+		out, code := req.CustomExec(ctx, name, rawArgs)
+		return out, code, nil
+	}
+	if sandboxToolSet[name] {
+		if req.SandboxExec == nil || !allowedSandbox[name] {
+			return fmt.Sprintf("tool %q is not enabled for this agent", name), 1, nil
+		}
+		return req.SandboxExec.ExecuteTool(ctx, SandboxToolCall{
+			ReqID: req.ReqID, Atespace: req.Atespace, TaskName: req.TaskName, SessionID: sid,
+			ToolName: name, ToolArgs: rawArgs, Skills: req.Skills, Env: req.SessionEnv,
+			InputArtifacts: req.InputArtifacts,
+			OnStatus: func(msg string) {
+				emit(protocol.BridgeEvent{ReqID: req.ReqID, Type: protocol.EventStatus, SessionID: sid, Runner: RunnerName, Content: msg})
+			},
+			OnPhase: func(ev protocol.BridgeEvent) {
+				ev.ReqID, ev.SessionID, ev.Runner = req.ReqID, sid, RunnerName
+				emit(ev)
+			},
+			OnToolOutput: func(stream, chunk string) {
+				if chunk == "" {
+					return
+				}
+				emit(protocol.BridgeEvent{
+					ReqID: req.ReqID, Type: protocol.EventToolOutput, SessionID: sid,
+					Runner: RunnerName, Tool: name, Content: chunk,
+					Meta: map[string]any{"stream": stream},
+				})
+			},
+		})
+	}
+	var a struct {
+		Name string `json:"name"`
+	}
+	if strings.TrimSpace(rawArgs) != "" && json.Unmarshal([]byte(rawArgs), &a) != nil {
+		return "invalid arguments for " + name, 1, nil
+	}
+	switch name {
+	case "read_skill":
+		k := strings.ToLower(strings.TrimSpace(a.Name))
+		if sk, ok := skillMap[k]; ok {
+			body := runtime.TruncateToolText(sk.Content, 32*1024)
+			if req.SandboxExec != nil {
+				if slug := runtime.SanitizeSkillName(sk.Name); slug != "" {
+					body += fmt.Sprintf("\n\n[Sandbox skill directory: /workspace/.agents/skills/%s/ — run scripts and read bundled data directly from this path without searching /]", slug)
+				}
+			}
+			return body, 0, nil
+		}
+		avail := make([]string, 0, len(skillMap))
+		for _, sk := range skillMap {
+			avail = append(avail, sk.Name)
+		}
+		slices.Sort(avail)
+		return fmt.Sprintf("skill %q not found (available: %s)", a.Name, strings.Join(avail, ", ")), 1, nil
+	case "read_memory":
+		k := strings.ToLower(strings.TrimSpace(a.Name))
+		m, ok := memoryMap[k]
+		if !ok {
+			for _, cand := range memoryMap {
+				if strings.EqualFold(cand.Name, a.Name) || strings.EqualFold(cand.Slug, a.Name) {
+					m, ok = cand, true
+					break
+				}
+			}
+		}
+		if !ok {
+			return fmt.Sprintf("memory %q not found", a.Name), 1, nil
+		}
+		if strings.TrimSpace(m.Content) != "" {
+			return runtime.TruncateToolText(m.Content, 32*1024), 0, nil
+		}
+		if m.ReadKey != "" && req.MemoryLoader != nil {
+			body, err := req.MemoryLoader(ctx, m.ReadKey)
+			if err != nil {
+				return fmt.Sprintf("read memory %q failed: %v", m.Slug, err), 1, nil
+			}
+			return runtime.TruncateToolText(body, 32*1024), 0, nil
+		}
+		return fmt.Sprintf("memory %q has no readable content", m.Slug), 1, nil
+	default:
+		return fmt.Sprintf("unknown or disabled tool %q", name), 1, nil
+	}
+}

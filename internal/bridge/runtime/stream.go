@@ -241,3 +241,13 @@ func NewIPv4PreferredTransport() *http.Transport {
 	}
 	return tr
 }
+
+// NewBridgeHTTPTransport returns an IPv4-preferred HTTP/1.1 transport with short idle eviction
+// so sandbox-to-control-plane uplinks do not stall on AAAA DNS lookups or Envoy idle closes.
+func NewBridgeHTTPTransport() *http.Transport {
+	tr := NewIPv4PreferredTransport()
+	tr.MaxIdleConnsPerHost = 16
+	tr.IdleConnTimeout = 20 * time.Second
+	tr.ForceAttemptHTTP2 = false
+	return tr
+}

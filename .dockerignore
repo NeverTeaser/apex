@@ -1,5 +1,3 @@
-examples/portal/
-bin/portal-server
 web/node_modules/
 web/dist/
 cmd/hub-server/webdist/

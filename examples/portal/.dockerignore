@@ -1,6 +1,0 @@
-bin/
-web/node_modules/
-web/dist/
-web/*.tsbuildinfo
-cmd/portal-server/webdist/
-.env*

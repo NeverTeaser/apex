@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,20 +26,23 @@ type (
 		lastSyncNano            int64
 	}
 	SessionHub struct {
-		mu            sync.RWMutex
-		bridges       map[string]*BridgeSession
-		remoteBridges map[string]remoteBridgeState
-		bus           ClusterBus
-		eventLoader   runEventLoader
-		waiters       map[string][]chan struct{}
-		requests      map[string]chan protocol.BridgeEvent
-		activeRuns    map[string]int
-		asyncReqKey   map[string]string
-		runMu         sync.RWMutex
-		runSubs       map[string]map[chan domain.RunEventRecord]struct{}
-		runDone       map[string][]chan struct{}
-		runProg       map[string]*runProgressEntry
-		runOrder      []string
+		mu                 sync.RWMutex
+		bridges            map[string]*BridgeSession
+		remoteBridges      map[string]remoteBridgeState
+		bus                ClusterBus
+		eventLoader        runEventLoader
+		eventSaver         runEventSaver
+		onApprovalDecision func(approvalID string, approved bool, reason string)
+		waiters            map[string][]chan struct{}
+		requests           map[string]chan protocol.BridgeEvent
+		execAcks           map[string]chan struct{}
+		activeRuns         map[string]int
+		asyncReqKey        map[string]string
+		runMu              sync.RWMutex
+		runSubs            map[string]map[chan domain.RunEventRecord]struct{}
+		runDone            map[string][]chan struct{}
+		runProg            map[string]*runProgressEntry
+		runOrder           []string
 	}
 )
 
@@ -107,6 +111,28 @@ func (h *SessionHub) DisconnectBridge(atespace, task string) {
 	}
 	if h.clusterBus() != nil {
 		h.publishBus(ClusterEnvelope{Kind: haKindBridgeOffline, Atespace: cmp.Or(atespace, "default"), Task: task})
+	}
+}
+
+// CloseAllLocalBridges gracefully closes every local sandbox bridge SSE stream during pod shutdown
+// so bridges immediately reconnect to healthy replicas and peers drop stale remote presence.
+func (h *SessionHub) CloseAllLocalBridges() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	sessions := make([]*BridgeSession, 0, len(h.bridges))
+	for key, sess := range h.bridges {
+		sessions = append(sessions, sess)
+		delete(h.bridges, key)
+	}
+	h.mu.Unlock()
+	hasBus := h.clusterBus() != nil
+	for _, sess := range sessions {
+		sess.Close()
+		if hasBus {
+			h.publishBus(ClusterEnvelope{Kind: haKindBridgeOffline, Atespace: cmp.Or(sess.Atespace, "default"), Task: sess.Task})
+		}
 	}
 }
 func (h *SessionHub) HasActiveRun(atespace, task string) bool {
@@ -201,6 +227,86 @@ func (h *SessionHub) sendToBridge(atespace, task string, msg protocol.DownlinkMe
 		return fmt.Errorf("sandbox downlink queue full for %s", key)
 	}
 }
+
+// RegisterLocalRequest binds an in-process request channel (used by the stateless harness engine)
+// without requiring a remote sandbox bridge tunnel.
+func (h *SessionHub) RegisterLocalRequest(reqID string) (chan protocol.BridgeEvent, func()) {
+	evCh := make(chan protocol.BridgeEvent, 128)
+	h.mu.Lock()
+	h.requests[reqID] = evCh
+	h.mu.Unlock()
+	var once sync.Once
+	return evCh, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.requests, reqID)
+			h.mu.Unlock()
+		})
+	}
+}
+
+// OpenToolExec dispatches a single DownlinkExecTool message to a tool-exec sandbox bridge
+// and registers a dedicated response channel keyed by msg.ExecID (isolated from parent ReqID).
+func (h *SessionHub) OpenToolExec(atespace, sandboxTask string, msg protocol.DownlinkMessage) (chan protocol.BridgeEvent, func(), error) {
+	execID := strings.TrimSpace(msg.ExecID)
+	if execID == "" {
+		return nil, nil, fmt.Errorf("exec_id is required")
+	}
+	evCh := make(chan protocol.BridgeEvent, 64)
+	var cleanup func()
+	err := h.sendToBridge(atespace, sandboxTask, msg, func(key string, sess *BridgeSession) func() {
+		h.requests[execID] = evCh
+		sess.ActiveReqs++
+		h.activeRuns[key]++
+		var once sync.Once
+		cleanup = func() {
+			once.Do(func() {
+				h.mu.Lock()
+				delete(h.requests, execID)
+				sess.ActiveReqs = max(0, sess.ActiveReqs-1)
+				h.decActiveRunLocked(key)
+				sess.touchNow()
+				h.mu.Unlock()
+			})
+		}
+		return cleanup
+	})
+	if err == nil {
+		return evCh, cleanup, nil
+	}
+	key := sessionKey(atespace, sandboxTask)
+	h.mu.Lock()
+	hasBus := h.bus != nil
+	rb, hasRemote := h.remoteBridges[key]
+	if hasBus && hasRemote && time.Since(rb.LastSeen) <= haRemoteBridgeTTL {
+		h.requests[execID] = evCh
+		h.activeRuns[key]++
+		var once sync.Once
+		cleanup = func() {
+			once.Do(func() {
+				h.mu.Lock()
+				delete(h.requests, execID)
+				h.decActiveRunLocked(key)
+				h.mu.Unlock()
+			})
+		}
+		h.mu.Unlock()
+		ackCh, unregisterAck := h.registerToolExecAck(execID)
+		if perr := h.publishDownlinkViaBus(atespace, sandboxTask, msg); perr != nil {
+			unregisterAck()
+			cleanup()
+			return nil, nil, perr
+		}
+		if aerr := h.waitToolExecAck(key, ackCh, unregisterAck); aerr != nil {
+			cleanup()
+			return nil, nil, aerr
+		}
+		return evCh, cleanup, nil
+	}
+	h.mu.Unlock()
+	return nil, nil, err
+}
+
 func (h *SessionHub) OpenRequest(atespace, task string, msg protocol.DownlinkMessage) (chan protocol.BridgeEvent, func(), error) {
 	evCh := make(chan protocol.BridgeEvent, 128)
 	var cleanup func()

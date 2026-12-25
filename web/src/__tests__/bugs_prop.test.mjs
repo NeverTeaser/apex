@@ -11,7 +11,7 @@ function lcg(seed) {
   return () => ((s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 0x100000000);
 }
 
-// Mirror exact BUG-08 IME guard predicate enforced in DebugPage.tsx & CollabPage.tsx
+// Mirror exact BUG-08 IME guard predicate enforced in SessionConversation.tsx & CollabPage.tsx
 function shouldSubmitOnEnter(ev, imeComposing, imeEndedAt, now) {
   if (ev.key !== 'Enter' || ev.shiftKey) return false;
   if (ev.isComposing || ev.keyCode === 229 || ev.key === 'Process') return false;
@@ -20,7 +20,7 @@ function shouldSubmitOnEnter(ev, imeComposing, imeEndedAt, now) {
 }
 
 test('BUG-08 (aed79a7): CJK IME composition guards present & never submit during/within 100ms of composition', () => {
-  for (const file of ['web/src/pages/DebugPage.tsx', 'web/src/pages/CollabPage.tsx']) {
+  for (const file of ['web/src/components/SessionConversation.tsx', 'web/src/pages/CollabPage.tsx']) {
     const src = read(file);
     for (const token of ['isComposing', '229', 'Process', 'imeComposingRef', 'imeEndedAtRef', '100']) {
       assert.ok(src.includes(token), `${file} missing BUG-08 IME guard token: ${token}`);
@@ -42,10 +42,10 @@ test('BUG-08 (aed79a7): CJK IME composition guards present & never submit during
   }
 });
 
-test('BUG-30 (46fa144): DebugPage agent switch resets synchronously and rejects out-of-order stale async responses', () => {
-  const src = read('web/src/pages/DebugPage.tsx');
-  for (const token of ['abortRef.current?.abort()', 'setSessions([])', 'setMessages([])', "setActiveSession('default')", 'loadSeqRef.current', 'userAbortedRef']) {
-    assert.ok(src.includes(token), `DebugPage.tsx missing BUG-30 race guard token: ${token}`);
+test('BUG-30 (46fa144): SessionConversation switch resets synchronously and rejects out-of-order stale async responses', () => {
+  const src = read('web/src/components/SessionConversation.tsx');
+  for (const token of ['abortRef.current?.abort()', 'setMessages([])', 'loadSeqRef.current', 'userAbortedRef']) {
+    assert.ok(src.includes(token), `SessionConversation.tsx missing BUG-30 race guard token: ${token}`);
   }
   // Randomized out-of-order response simulation across 200 multi-switch schedules
   const rng = lcg(3030);
@@ -89,7 +89,7 @@ test('URL state persistence: App syncs view/task/session/team/tab with history A
     assert.ok(urlMod.includes(token), `urlState.ts missing ${token}`);
   }
   const appSrc = read('web/src/App.tsx');
-  for (const token of ['writeAppURLState', 'popstate', 'selectedTeamID', 'debugSession']) {
+  for (const token of ['writeAppURLState', 'popstate', 'selectedTeamID', 'sessionScope', 'primaryRouteKey', 'poppedRouteKeyRef', "st.tenant || 'default'"]) {
     assert.ok(appSrc.includes(token), `App.tsx missing URL state token: ${token}`);
   }
 });
@@ -130,13 +130,15 @@ test('Sidebar links round-trip through shared page tabs and old bookmarks', asyn
   assert.equal(typeof nav.sidebarItemFor, 'function');
   for (const [item, view, tab] of [
     ['workspaces', 'storage', 'workspaces'], ['artifacts', 'storage', 'artifacts'],
-    ['runtimes', 'platform', 'runtimes'], ['env-profiles', 'platform', 'env-profiles'],
   ]) {
     assert.deepEqual(nav.normalizeNavView(item), { view, tab });
     const params = new URLSearchParams(nav.buildAppURLSearch({ view, tab }));
     assert.equal(nav.sidebarItemFor(params.get('view'), params.get('tab')), item);
   }
-  for (const [old, view] of [['observability', 'resources'], ['auth', 'webhooks']]) {
+  for (const [old, view] of [
+    ['observability', 'resources'], ['auth', 'webhooks'],
+    ['platform', 'runtimes'], ['platform', 'env-profiles'],
+  ]) {
     const before = globalThis.window;
     try {
       globalThis.window = { location: { search: `?view=${old}&tab=${view}&tenant=design` } };
@@ -144,6 +146,32 @@ test('Sidebar links round-trip through shared page tabs and old bookmarks', asyn
       assert.equal(route.view, view);
       assert.equal(nav.buildAppURLSearch(route), `?view=${view}&tenant=design`);
       assert.deepEqual(nav.normalizeNavView(view), { view });
+      assert.equal(nav.sidebarItemFor(view), view);
+    } finally {
+      if (before === undefined) delete globalThis.window;
+      else globalThis.window = before;
+    }
+  }
+  {
+    const before = globalThis.window;
+    try {
+      globalThis.window = { location: { search: '?view=debug&task=agent-1&session=s-2' } };
+      const route = nav.readAppURLState('hub', null);
+      assert.equal(route.view, 'sessions');
+      assert.equal(route.task, 'agent-1');
+      assert.equal(route.session, 's-2');
+      assert.equal(route.tab, 'chat');
+      assert.equal(nav.buildAppURLSearch(route), '?view=sessions&task=agent-1&session=s-2&tab=chat');
+      assert.deepEqual(nav.normalizeNavView('debug'), { view: 'sessions', tab: 'chat' });
+
+      globalThis.window = { location: { search: '?view=sessions&task=agent-1&session=s-2&tab=workbench' } };
+      assert.equal(nav.readAppURLState('hub', null).tab, 'chat');
+      globalThis.window = { location: { search: '?view=sessions&task=agent-1&session=s-2&tab=workspace' } };
+      assert.equal(nav.readAppURLState('hub', null).tab, 'artifacts');
+      assert.equal(nav.buildAppURLSearch({ view: 'sessions', task: 'agent-1', session: 's-2', tab: 'traces' }), '?view=sessions&task=agent-1&session=s-2');
+      assert.equal(nav.buildAppURLSearch({ view: 'sessions', task: 'agent-1', session: 's-2', tab: 'agent' }), '?view=sessions&task=agent-1&session=s-2&tab=agent');
+      assert.equal(nav.buildAppURLSearch({ view: 'sessions', task: 'agent-1', session: 's-2', tab: 'artifacts' }), '?view=sessions&task=agent-1&session=s-2&tab=artifacts');
+      assert.equal(nav.buildAppURLSearch({ view: 'sessions', task: 'agent-1', session: 's-2', tab: 'resources' }), '?view=sessions&task=agent-1&session=s-2&tab=resources');
     } finally {
       if (before === undefined) delete globalThis.window;
       else globalThis.window = before;
@@ -154,4 +182,37 @@ test('Sidebar links round-trip through shared page tabs and old bookmarks', asyn
   assert.equal(nav.sidebarItemFor('platform', 'models'), 'platform');
   assert.equal(nav.sidebarItemFor('observability', 'traces'), 'observability');
   assert.equal(nav.normalizeNavView('constructor'), null);
+});
+
+test('Tenant switch remounts active page view and discards stale cross-tenant refresh responses', () => {
+  const appSrc = read('web/src/App.tsx');
+  for (const token of ['<main key={activeTenant}', 'refreshGenRef.current', 'reqTenant !== getActiveTenant()', 'resetTenantState']) {
+    assert.ok(appSrc.includes(token), `App.tsx missing tenant switch refresh guard: ${token}`);
+  }
+  const authSrc = read('web/src/pages/AuthManagePage.tsx');
+  assert.ok(authSrc.includes('[showAllKeys, setShowAllKeys] = useState(false)'), 'AuthManagePage must default showAllKeys to false so tenant views stay scoped');
+  assert.ok(authSrc.includes('[showAllTenants, setShowAllTenants] = useState(false)'), 'AuthManagePage must default showAllTenants to false so tenant views stay scoped');
+  assert.ok(!authSrc.includes('useState(isAdmin)'), 'AuthManagePage must not default cross-tenant toggles to isAdmin');
+});
+
+test('SubAgentStepGroup nests parallel hub_call_agent delegations and folds hub_check_run polls', () => {
+  const src = read('web/src/components/SubAgentStepGroup.tsx');
+  assert.ok(src.includes('export function groupTurnSteps'), 'SubAgentStepGroup must export groupTurnSteps');
+  assert.ok(src.includes('export function TranscriptStepRow'), 'SubAgentStepGroup must export shared TranscriptStepRow');
+  assert.ok(src.includes('hubAPI.getRun'), 'SubAgentStepGroup must hydrate persisted child run steps via hubAPI.getRun');
+  assert.ok(src.includes("tool === 'hub_call_agent'"), 'SubAgentStepGroup must group hub_call_agent calls');
+  assert.ok(src.includes("tool === 'hub_check_run'"), 'SubAgentStepGroup must fold hub_check_run polls into sub-agent cards');
+  assert.ok(src.includes('onInspectTrace'), 'SubAgentDelegationCard must support jumping to sub-agent trace');
+  const bubble = read('web/src/components/MessageBubble.tsx');
+  assert.ok(bubble.includes('SubAgentDelegationCard') && bubble.includes('groupTurnSteps') && bubble.includes('TranscriptStepRow'), 'MessageBubble must render grouped sub-agent cards and share TranscriptStepRow');
+  const copilot = read('web/src/components/PlatformCopilotDrawer.tsx');
+  assert.ok(copilot.includes('copilot_proposal') && copilot.includes('hubAPI.streamCopilot'), 'PlatformCopilotDrawer must stream copilot.chat and render proposal cards');
+});
+
+test('NewSessionModal stays restrained (no model/memory/skill/mcp pickers) and only resets on open transition', () => {
+  const src = read('web/src/components/NewSessionModal.tsx');
+  assert.ok(src.includes('wasOpenRef'), 'NewSessionModal must track previous open state via ref');
+  assert.ok(src.includes('const justOpened = open && !wasOpenRef.current'), 'NewSessionModal must only reset state when transitioning from closed to open');
+  assert.ok(!src.includes('setModelID'), 'NewSessionModal must not allow selecting a model override');
+  assert.ok(!src.includes('setMemIDs') && !src.includes('setSkillIDs') && !src.includes('setMCPIDs'), 'NewSessionModal must not expose memory/skill/mcp pickers');
 });

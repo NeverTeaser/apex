@@ -761,3 +761,36 @@ func TestACPFSWriteAndReadRespectDenyPolicy(t *testing.T) {
 		t.Fatalf("expected fs/write_text_file to be blocked by write_file=deny, stat err=%v", err)
 	}
 }
+
+func TestACPSessionCollabMCPInjectionToggle(t *testing.T) {
+	p := &acpProcess{mcpHTTP: true, mcpSSE: true}
+	rOn := New(bridgecfg.Config{
+		WorkspaceDir: t.TempDir(),
+		TaskName:     "leader",
+		Collab:       bridgecfg.CollabConfig{Enabled: true, AllowedAgents: []string{"worker-a", "worker-b"}},
+	})
+	bFalse, bTrue := false, true
+	if list := rOn.buildMCPServersForSession(p, nil, "sess-off", runtime.SessionTurnConfig{CollabEnabled: &bFalse}); len(list) != 0 {
+		t.Fatalf("expected ax-hub omitted when session disables collab, got %+v", list)
+	}
+	listNarrow := rOn.buildMCPServersForSession(p, nil, "sess-narrow", runtime.SessionTurnConfig{CollabAllowedAgents: []string{"worker-a"}})
+	if len(listNarrow) != 1 {
+		t.Fatalf("expected ax-hub MCP server registered, got %+v", listNarrow)
+	}
+	srv, ok := listNarrow[0].(acpStdioMCPServer)
+	if !ok || srv.Name != "ax-hub" {
+		t.Fatalf("unexpected MCP entry: %+v", listNarrow[0])
+	}
+	envMap := map[string]string{}
+	for _, kv := range srv.Env {
+		envMap[kv.Name] = kv.Value
+	}
+	if envMap["AX_SESSION_ID"] != "sess-narrow" || envMap["AX_ALLOWED_COLLAB_AGENTS"] != "worker-a" {
+		t.Fatalf("unexpected ax-hub env: %+v", envMap)
+	}
+
+	rOff := New(bridgecfg.Config{WorkspaceDir: t.TempDir(), TaskName: "plain"})
+	if listNoEsc := rOff.buildMCPServersForSession(p, nil, "sess-no-esc", runtime.SessionTurnConfig{CollabEnabled: &bTrue, CollabAllowedAgents: []string{"worker-a"}}); len(listNoEsc) != 0 {
+		t.Fatalf("expected ax-hub omitted when agent has collab disabled, got %+v", listNoEsc)
+	}
+}

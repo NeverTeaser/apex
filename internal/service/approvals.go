@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/bridge/runtime"
 	"github.com/NeverTeaser/apex/internal/domain"
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
@@ -20,15 +20,6 @@ type (
 	}
 	approvalRunCanceler interface {
 		CancelPendingApprovalsForRun(ctx context.Context, runID, reason string) (int64, error)
-	}
-	smartAgentVersionStore interface {
-		SaveSmartAgentVersion(ctx context.Context, v domain.SmartAgentVersion) error
-		ListSmartAgentVersions(ctx context.Context, agentID string, limit int) ([]domain.SmartAgentVersion, error)
-		GetSmartAgentVersion(ctx context.Context, agentID string, version int64) (*domain.SmartAgentVersion, error)
-	}
-	approvalPolicyStore interface {
-		GetAgentApprovalTools(ctx context.Context, agentID string) ([]string, error)
-		UpsertAgentApprovalTools(ctx context.Context, agentID string, tools []string) error
 	}
 )
 
@@ -64,26 +55,23 @@ func (s *HubService) recordApprovalRequest(ctx context.Context, ev protocol.Brid
 	if !ok || strings.TrimSpace(ev.ApprovalID) == "" {
 		return
 	}
-	smartAgentID := ""
 	var run *domain.AgentRun
 	if s.meta != nil && ev.ReqID != "" {
 		if r, err := s.meta.GetRun(ctx, ev.ReqID); err == nil && r != nil {
 			run = r
-			smartAgentID = r.SmartAgentID
 		}
 	}
 	now := nonZeroTime(ev.Timestamp, time.Now().UTC())
 	ap := domain.ToolApproval{
-		ID:           strings.TrimSpace(ev.ApprovalID),
-		RunID:        ev.ReqID,
-		Atespace:     s.normalizeAtespace(ev.Atespace),
-		TaskName:     ev.Task,
-		SmartAgentID: smartAgentID,
-		ToolName:     ev.Tool,
-		ToolInput:    ev.ToolInput,
-		Status:       "pending",
-		ExpiresAt:    now.Add(10 * time.Minute),
-		CreatedAt:    now,
+		ID:        strings.TrimSpace(ev.ApprovalID),
+		RunID:     ev.ReqID,
+		Atespace:  s.normalizeAtespace(ev.Atespace),
+		TaskName:  ev.Task,
+		ToolName:  ev.Tool,
+		ToolInput: ev.ToolInput,
+		Status:    "pending",
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: now,
 	}
 	s.warnErr("persist tool approval request failed", as.CreateToolApproval(ctx, ap), "approval_id", ap.ID, "run_id", ap.RunID)
 	s.DispatchApprovalCallback(ap, run)
@@ -117,7 +105,7 @@ func (s *HubService) ListToolApprovals(ctx context.Context, atespace, status, ru
 		}
 		if p, hasP := domain.AuthPrincipalFrom(ctx); hasP && !domain.PrincipalAllowsAllAgents(p) {
 			items = slices.DeleteFunc(items, func(a domain.ToolApproval) bool {
-				return !domain.PrincipalAllowsAgent(p, a.TaskName) && (a.SmartAgentID == "" || !domain.PrincipalAllowsAgent(p, a.SmartAgentID))
+				return !domain.PrincipalAllowsAgent(p, a.TaskName)
 			})
 		}
 		return nonNil(items), nil
@@ -136,6 +124,9 @@ func (s *HubService) DecideToolApproval(ctx context.Context, approvalID string, 
 	if err != nil {
 		return domain.ToolApproval{}, err
 	}
+	if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(ap.Atespace, activeNS) {
+		return domain.ToolApproval{}, errForbid("无权在当前租户空间处理该审批请求")
+	}
 	if err := s.requireTaskManage(ctx, ap.Atespace, ap.TaskName); err != nil {
 		return domain.ToolApproval{}, err
 	}
@@ -153,14 +144,19 @@ func (s *HubService) DecideToolApproval(ctx context.Context, approvalID string, 
 	}
 
 	approved := req.Approved
-	if derr := s.hub.DispatchAsync(ap.Atespace, ap.TaskName, protocol.DownlinkMessage{
-		Type:       protocol.DownlinkApprovalResp,
-		ReqID:      ap.RunID,
-		ApprovalID: ap.ID,
-		Approved:   &approved,
-		Reason:     reason,
-	}); derr != nil {
-		s.warnErr("dispatch approval_resp downlink failed", derr, "approval_id", ap.ID, "task", ap.TaskName)
+	if s.harnessApprovals == nil || !s.harnessApprovals.Resolve(ap.ID, runtime.ApprovalDecision{Approved: approved, Reason: reason}) {
+		s.hub.PublishApprovalDecision(ap.ID, ap.RunID, approved, reason)
+		if !s.isHarnessAgent(ctx, ap.Atespace, ap.TaskName) {
+			if derr := s.hub.DispatchAsync(ap.Atespace, ap.TaskName, protocol.DownlinkMessage{
+				Type:       protocol.DownlinkApprovalResp,
+				ReqID:      ap.RunID,
+				ApprovalID: ap.ID,
+				Approved:   &approved,
+				Reason:     reason,
+			}); derr != nil {
+				s.warnErr("dispatch approval_resp downlink failed", derr, "approval_id", ap.ID, "task", ap.TaskName)
+			}
+		}
 	}
 	s.RecordAudit(ctx, ap.Atespace, "tool_approval."+nextStatus, "tool_approval", ap.ID, "ok", map[string]any{"run_id": ap.RunID, "tool": ap.ToolName, "reason": reason})
 
@@ -170,90 +166,4 @@ func (s *HubService) DecideToolApproval(ctx context.Context, approvalID string, 
 	now := time.Now().UTC()
 	ap.Status, ap.DecisionBy, ap.DecisionReason, ap.DecidedAt = nextStatus, actorName, reason, &now
 	return *ap, nil
-}
-
-func (s *HubService) loadAgentApprovalTools(ctx context.Context, agentID string) []string {
-	if ps, ok := s.meta.(approvalPolicyStore); ok && agentID != "" {
-		if tools, err := ps.GetAgentApprovalTools(ctx, agentID); err == nil {
-			return tools
-		}
-	}
-	return nil
-}
-
-func (s *HubService) saveAgentApprovalTools(ctx context.Context, agentID string, tools []string) {
-	if ps, ok := s.meta.(approvalPolicyStore); ok && agentID != "" {
-		s.warnErr("save agent approval policy failed", ps.UpsertAgentApprovalTools(ctx, agentID, dedupeTrimStrings(tools)), "agent_id", agentID)
-	}
-}
-
-func (s *HubService) recordSmartAgentVersion(ctx context.Context, saved domain.SmartAgent, changeNote string) {
-	vs, ok := s.meta.(smartAgentVersionStore)
-	if !ok {
-		return
-	}
-	_, actor := domain.OwnerFromContext(ctx)
-	v := domain.SmartAgentVersion{
-		AgentID:    saved.ID,
-		Version:    saved.ConfigVersion,
-		Snapshot:   saved,
-		EditedBy:   defaultStr(actor, saved.OwnerUsername),
-		ChangeNote: strings.TrimSpace(changeNote),
-		CreatedAt:  time.Now().UTC(),
-	}
-	s.warnErr("persist smart agent version failed", vs.SaveSmartAgentVersion(ctx, v), "agent_id", saved.ID, "version", saved.ConfigVersion)
-}
-
-func (s *HubService) ListSmartAgentVersions(ctx context.Context, agentID string, limit int) ([]domain.SmartAgentVersion, error) {
-	if _, err := s.GetSmartAgent(ctx, agentID); err != nil {
-		return nil, err
-	}
-	vs, ok := s.meta.(smartAgentVersionStore)
-	if !ok {
-		return []domain.SmartAgentVersion{}, nil
-	}
-	items, err := wrapUp(vs.ListSmartAgentVersions(ctx, strings.TrimSpace(agentID), limit))
-	return nonNil(items), err
-}
-
-func (s *HubService) RollbackSmartAgent(ctx context.Context, agentID string, version int64, note string) (domain.SmartAgent, error) {
-	if err := firstErr(s.requireMeta(""), invalidIf(version <= 0, "version 必须为正整数")); err != nil {
-		return domain.SmartAgent{}, err
-	}
-	vs, ok := s.meta.(smartAgentVersionStore)
-	if !ok {
-		return domain.SmartAgent{}, errUnavail("当前存储不支持智能体版本回滚")
-	}
-	existing, err := mustGet(ctx, agentID, s.meta.GetSmartAgent, "智能体不存在")
-	if err != nil {
-		return domain.SmartAgent{}, err
-	}
-	if !s.canEditSmartAgent(ctx, *existing) {
-		return domain.SmartAgent{}, errForbid("无权回滚智能体 %q", agentID)
-	}
-	ver, err := vs.GetSmartAgentVersion(ctx, existing.ID, version)
-	if err != nil {
-		return domain.SmartAgent{}, errUp(err)
-	}
-	if ver == nil {
-		return domain.SmartAgent{}, errNotFound("智能体 %q 不存在版本 v%d", existing.ID, version)
-	}
-	snap := ver.Snapshot
-	snap.ID = existing.ID
-	snap.Atespace = existing.Atespace
-	snap.OwnerID = existing.OwnerID
-	snap.OwnerUsername = existing.OwnerUsername
-
-	saved, err := wrapUp(s.meta.UpsertSmartAgent(ctx, snap))
-	if err != nil {
-		return domain.SmartAgent{}, err
-	}
-	saved.ApprovalTools = dedupeTrimStrings(snap.ApprovalTools)
-	s.saveAgentApprovalTools(ctx, saved.ID, saved.ApprovalTools)
-	changeNote := defaultStr(note, fmt.Sprintf("rollback to v%d", version))
-	s.recordSmartAgentVersion(ctx, saved, changeNote)
-	s.RecordAudit(ctx, saved.Atespace, "agent.rollback", "smart_agent", saved.ID, "ok", map[string]any{"from_version": existing.ConfigVersion, "target_version": version, "new_version": saved.ConfigVersion})
-	role, _ := s.ResolveTenantRole(ctx, saved.Atespace)
-	s.enrichSmartAgent(ctx, &saved, s.singleModelMap(ctx, saved.ModelConfigID), nil, role)
-	return saved, nil
 }

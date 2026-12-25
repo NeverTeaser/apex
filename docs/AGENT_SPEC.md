@@ -22,7 +22,7 @@ FROM ghcr.io/google/ax/ax-runner@sha256:0937ebe5ad2d8db6bb25e88ded44d2d65de1b1bd
 RUN curl -fsSL https://opencode.ai/install | bash && mv /root/.opencode/bin/opencode /usr/local/bin/opencode
 ```
 
-2. 在控制台进入 **「运行环境 → 运行时 → 注册运行时」** 选择 **「ACP 协议」**，或调用 `POST /rpc/v1/template.register`：
+2. 在控制台进入 **「运行时 → 注册运行时」** 选择 **「ACP 协议」**，或调用 `POST /rpc/v1/template.register`：
 
 ```json
 {
@@ -78,7 +78,7 @@ RUN curl -fsSL https://opencode.ai/install | bash && mv /root/.opencode/bin/open
 
 ## 三、四种注册方式
 
-进入控制台 **「运行环境 → 运行时 → 注册运行时」**，或直接调用 `POST /rpc/v1/template.register`：
+进入控制台 **「运行时 → 注册运行时」**，或直接调用 `POST /rpc/v1/template.register`：
 
 1. **ACP 协议**：适合接入第三方 Coding Agent。填写包含目标 CLI 的镜像地址与启动命令，可选绑定 MCP、Skills 与 System Prompt。镜像地址支持 `:tag` 或 `@sha256:<digest>`。
 2. **基于内置引擎**：免代码定制。基于 `builtin-react`、`OMP` 或 `Pi` 引擎配置 System Prompt、MCP 与 Skills。

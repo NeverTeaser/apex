@@ -119,9 +119,6 @@ func buildOTLPTracePayload(serviceName string, run domain.AgentRun, events []dom
 	if run.Model != "" {
 		rootAttrs = append(rootAttrs, otlpStrAttr("gen_ai.request.model", run.Model))
 	}
-	if run.SmartAgentID != "" {
-		rootAttrs = append(rootAttrs, otlpStrAttr("apex.smart_agent_id", run.SmartAgentID))
-	}
 	if run.EstimatedCost > 0 {
 		rootAttrs = append(rootAttrs, otlpFloatAttr("apex.estimated_cost", run.EstimatedCost))
 	}

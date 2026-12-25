@@ -48,7 +48,7 @@ func TestLifecycle(t *testing.T) {
 	h.chk(r.Sessions == 2 && r.Starts == 3 && r.Failed == 2 && r.Total == 5 && rScoped.Total == 2 && rScoped.Starts == 1 && rScoped.Failed == 0 && len(rScoped.Events) == 1 && rScoped.Events[0].Source == "explicit" && rEmpty.Total == 0 && rEmpty.Sessions == 0 && rRange.Total == 0 && len(rRange.Events) == 0, "reports failed")
 	h.noErr(s.DeleteTaskSession(ctx, "tenant", "a", "notes"), s.UpsertTaskSession(ctx, "tenant", "a", "notes", ""))
 	r = h.rep(s, domain.LifecycleFilter{Kind: "session_create"})
-	rows, err := s.ListGlobalSessions(ctx, "tenant", "a", "", "notes", "", 10, 0)
+	rows, err := s.ListGlobalSessions(ctx, "tenant", "a", "notes", "", 10, 0)
 	h.chk(err == nil && r.Sessions == 3 && r.Events[2].Retired && len(rows) == 1 && rows[0].SessionID == "notes", "recreated/exact: %+v %+v %v", r, rows, err)
 }
 func TestLifecycleBackfill(t *testing.T) {
@@ -63,7 +63,7 @@ func TestLifecycleBackfill(t *testing.T) {
 	h.chk(err == nil && r.Starts == 0 && r.Sessions == 2 && r.Historical == 2 && r.Events[1].StartedAt.Equal(created), "history: %+v %v", r, err)
 }
 func (h pgT) lookup(s *Store, ns, sid string) domain.GlobalSessionSummary {
-	rows, err := s.ListGlobalSessions(context.Background(), ns, "worker", "", sid, "", 10, 0)
+	rows, err := s.ListGlobalSessions(context.Background(), ns, "worker", sid, "", 10, 0)
 	h.chk(err == nil && len(rows) == 1, "sessions: %+v %v", rows, err)
 	return rows[0]
 }

@@ -144,10 +144,17 @@ func CleanAndMaterializeSkills(dir string, skills []protocol.BridgeRuntimeSkill)
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x1e", SanitizeSkillName(sk.Name), strings.TrimSpace(sk.Content), strings.TrimSpace(sk.BundleURL))
 	}
 	fp := fmt.Sprintf("%x", h.Sum(nil))
+	fpFile := filepath.Join(dir, ".fingerprint")
 	skillsMu.Lock()
 	defer skillsMu.Unlock()
 	if _, err := os.Stat(dir); skillsHashes[dir] == fp && ((len(skills) == 0 && os.IsNotExist(err)) || (len(skills) > 0 && err == nil)) {
 		return nil
+	}
+	if len(skills) > 0 {
+		if raw, rerr := os.ReadFile(fpFile); rerr == nil && strings.TrimSpace(string(raw)) == fp {
+			skillsHashes[dir] = fp
+			return nil
+		}
 	}
 	_ = os.RemoveAll(dir)
 	allBundlesOK := true
@@ -161,6 +168,9 @@ func CleanAndMaterializeSkills(dir string, skills []protocol.BridgeRuntimeSkill)
 		}
 	}
 	if allBundlesOK {
+		if len(skills) > 0 {
+			_ = os.WriteFile(fpFile, []byte(fp), 0o600)
+		}
 		skillsHashes[dir] = fp
 	} else {
 		delete(skillsHashes, dir)

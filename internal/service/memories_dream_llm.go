@@ -138,20 +138,30 @@ func parseDreamOutput(raw, fallbackName string) parsedDreamResult {
 	}
 }
 
-func (s *HubService) resolveDreamModelConfig(ctx context.Context, modelConfigID string) (domain.ModelConfig, error) {
+func (s *HubService) resolveDreamModelConfig(ctx context.Context, tenantID, modelConfigID string) (domain.ModelConfig, error) {
 	if modelConfigID != "" && s.meta != nil {
-		if mc, err := s.meta.GetModelConfig(ctx, modelConfigID); err == nil && mc != nil {
+		if mc, err := s.meta.GetModelConfig(ctx, modelConfigID); err == nil && mc != nil && s.canBindTenantResource(tenantID, mc.TenantID, mc.IsShared) {
 			return *mc, nil
 		}
 	}
 	if s.meta != nil {
 		if list, err := s.meta.ListModelConfigs(ctx); err == nil && len(list) > 0 {
-			for _, m := range list {
+			var firstAllowed *domain.ModelConfig
+			for i := range list {
+				m := list[i]
+				if !s.canBindTenantResource(tenantID, m.TenantID, m.IsShared) {
+					continue
+				}
 				if m.IsDefault {
 					return m, nil
 				}
+				if firstAllowed == nil {
+					firstAllowed = &list[i]
+				}
 			}
-			return list[0], nil
+			if firstAllowed != nil {
+				return *firstAllowed, nil
+			}
 		}
 	}
 	return s.defaultModelConfigFallback(), nil
@@ -216,6 +226,8 @@ func (s *HubService) invokeDreamLLM(ctx context.Context, mc domain.ModelConfig, 
 		return dreamLLMResult{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "apex-agent/1.0")
+	req.Header.Set("x-opencode-session", "apex-dream-"+defaultStr(mc.ID, defaultStr(mc.Name, "default")))
 	if apiKey != "" {
 		req.Header.Set(headerName, headerPrefix+apiKey)
 	}
