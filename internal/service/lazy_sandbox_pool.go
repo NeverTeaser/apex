@@ -1,7 +1,9 @@
 package service
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -258,4 +260,78 @@ func (s *HubService) waitSandboxReady(ctx context.Context, ns, sbTask string) er
 		return rejectf(true, domain.ErrTimeout, "按需执行环境启动超时: %v", err)
 	}
 	return nil
+}
+
+const (
+	defaultShellToolTimeoutSec = 60
+	maxShellToolTimeoutSec     = 600
+	defaultOtherToolTimeoutSec = 180
+	maxControlPlanePartialOut  = 16 * 1024
+)
+
+func resolveSandboxToolTimeoutSeconds(toolName, rawArgs string) int {
+	switch toolName {
+	case "run_shell":
+		var a struct {
+			Background     bool `json:"background"`
+			TimeoutSeconds int  `json:"timeout_seconds"`
+		}
+		if strings.TrimSpace(rawArgs) != "" {
+			_ = json.Unmarshal([]byte(rawArgs), &a)
+		}
+		if a.Background {
+			return 30
+		}
+		return min(cmp.Or(max(a.TimeoutSeconds, 0), defaultShellToolTimeoutSec), maxShellToolTimeoutSec)
+	case "shell_job":
+		var a struct {
+			WaitSeconds int `json:"wait_seconds"`
+		}
+		if strings.TrimSpace(rawArgs) != "" {
+			_ = json.Unmarshal([]byte(rawArgs), &a)
+		}
+		return min(cmp.Or(max(a.WaitSeconds, 0), 15), 60) + 15
+	default:
+		return defaultOtherToolTimeoutSec
+	}
+}
+
+// streamOutputBuffer retains the latest bounded slice of streamed tool output on the control plane
+// so timeout or cancellation errors preserve partial progress logs for the LLM.
+type streamOutputBuffer struct {
+	buf       []byte
+	truncated bool
+}
+
+func (b *streamOutputBuffer) WriteString(s string) {
+	if s == "" {
+		return
+	}
+	if len(s) >= maxControlPlanePartialOut {
+		b.buf = append(b.buf[:0], s[len(s)-maxControlPlanePartialOut:]...)
+		b.truncated = true
+		return
+	}
+	b.buf = append(b.buf, s...)
+	if len(b.buf) > maxControlPlanePartialOut {
+		excess := len(b.buf) - maxControlPlanePartialOut
+		copy(b.buf, b.buf[excess:])
+		b.buf = b.buf[:maxControlPlanePartialOut]
+		b.truncated = true
+	}
+}
+
+func (b *streamOutputBuffer) FormatWithFooter(footer string) string {
+	raw := b.buf
+	for dropped := 0; len(raw) > 0 && dropped < 3 && (raw[0]&0xC0) == 0x80; dropped++ {
+		raw = raw[1:]
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "" {
+		return footer
+	}
+	if b.truncated {
+		text = "... [earlier streamed output omitted]\n" + text
+	}
+	return text + "\n" + footer
 }

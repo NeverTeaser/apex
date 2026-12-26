@@ -27,7 +27,7 @@ import (
 var (
 	readBrPool   = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16*1024) }}
 	grepBufPool  = sync.Pool{New: func() any { b := make([]byte, 64*1024); return &b }}
-	skipWalkDirs = map[string]bool{".git": true, "node_modules": true, ".ax": true, "vendor": true, "__pycache__": true, ".venv": true}
+	skipWalkDirs = map[string]bool{".git": true, "node_modules": true, ".ax": true, "shell_out": true, "shell_jobs": true, "vendor": true, "__pycache__": true, ".venv": true}
 )
 
 func isBadPath(base, target, sep string) bool {
@@ -73,15 +73,20 @@ func (t *ToolExecutor) executeTool(ctx context.Context, sessionEnv map[string]st
 
 func (t *ToolExecutor) executeToolStream(ctx context.Context, sessionEnv map[string]string, reqID, execID, logicalTask, sid, name, rawArgs string, emit runtime.EmitFunc) (string, int, *protocol.ArtifactInfo) {
 	var a struct {
-		Path, Content, Pattern, Include, Command, Name string
-		OldText                                        string `json:"old_text"`
-		NewText                                        string `json:"new_text"`
-		ReplaceAll                                     bool   `json:"replace_all"`
-		StartLine                                      int    `json:"start_line"`
-		EndLine                                        int    `json:"end_line"`
-		CaseInsensitive                                bool   `json:"case_insensitive"`
-		MaxResults                                     int    `json:"max_results"`
-		TimeoutSeconds                                 int    `json:"timeout_seconds"`
+		Path, Content, Pattern, Include, Command, Name, Action string
+		Workdir                                                string `json:"workdir"`
+		JobID                                                  string `json:"job_id"`
+		OldText                                                string `json:"old_text"`
+		NewText                                                string `json:"new_text"`
+		ReplaceAll                                             bool   `json:"replace_all"`
+		Background                                             bool   `json:"background"`
+		StartLine                                              int    `json:"start_line"`
+		EndLine                                                int    `json:"end_line"`
+		CaseInsensitive                                        bool   `json:"case_insensitive"`
+		MaxResults                                             int    `json:"max_results"`
+		TimeoutSeconds                                         int    `json:"timeout_seconds"`
+		WaitSeconds                                            int    `json:"wait_seconds"`
+		TailLines                                              int    `json:"tail_lines"`
 	}
 	if strings.TrimSpace(rawArgs) != "" && json.Unmarshal([]byte(rawArgs), &a) != nil {
 		return "invalid arguments for " + name, 1, nil
@@ -91,7 +96,20 @@ func (t *ToolExecutor) executeToolStream(ctx context.Context, sessionEnv map[str
 		if strings.TrimSpace(a.Command) == "" {
 			return "invalid arguments for run_shell: " + rawArgs, 1, nil
 		}
-		out, code := t.execRunShellStream(ctx, sessionEnv, reqID, execID, sid, a.Command, a.TimeoutSeconds, emit)
+		if a.Background {
+			if t.jobs == nil {
+				t.jobs = newShellJobManager(t.workspaceDir)
+			}
+			out, code := t.jobs.Start(t, sessionEnv, a.Command, a.Workdir, a.TimeoutSeconds)
+			return out, code, nil
+		}
+		out, code := t.execRunShellStream(ctx, sessionEnv, reqID, execID, sid, a.Command, a.Workdir, a.TimeoutSeconds, emit)
+		return out, code, nil
+	case "shell_job":
+		if t.jobs == nil {
+			t.jobs = newShellJobManager(t.workspaceDir)
+		}
+		out, code := t.jobs.HandleAction(ctx, a.Action, a.JobID, a.WaitSeconds, a.TailLines)
 		return out, code, nil
 	case "read_file":
 		out, code := t.execReadFile(a.Path, a.StartLine, a.EndLine)

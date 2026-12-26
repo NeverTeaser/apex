@@ -42,7 +42,7 @@ const (
 )
 
 var snapshotSkipDirs = map[string]bool{
-	".ax": true, "node_modules": true, ".venv": true, "__pycache__": true,
+	".ax": true, "shell_out": true, "shell_jobs": true, "node_modules": true, ".venv": true, "__pycache__": true,
 	".cache": true, ".npm": true, ".pnpm-store": true, ".pytest_cache": true,
 }
 
@@ -82,14 +82,21 @@ func (t *ToolExecutor) packWorkspaceTarGz() ([]byte, string, int, error) {
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
 	root := filepath.Clean(t.workspaceDir)
+	wsRoot, err := os.OpenRoot(root)
+	if err != nil {
+		_ = tw.Close()
+		_ = gw.Close()
+		return nil, "", 0, err
+	}
+	defer wsRoot.Close()
 	rb := cmp.Or(t.resolvedWorkspaceDir, root)
 	sep := string(os.PathSeparator)
 
 	var totalBytes int64
 	fileCount := 0
-	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == root {
-			return nil
+	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil || p == root {
+			return nil //nolint:nilerr // skip unreadable entries during snapshot walk
 		}
 		name := d.Name()
 		if d.IsDir() {
@@ -101,23 +108,28 @@ func (t *ToolExecutor) packWorkspaceTarGz() ([]byte, string, int, error) {
 		if d.Type()&os.ModeSymlink != 0 || !d.Type().IsRegular() {
 			return nil
 		}
-		if res, rerr := filepath.EvalSymlinks(p); rerr != nil || isBadPath(rb, filepath.Clean(res), sep) {
-			return nil
+		res, rerr := filepath.EvalSymlinks(p)
+		if rerr != nil || isBadPath(rb, filepath.Clean(res), sep) {
+			return nil //nolint:nilerr // skip dangling or out-of-workspace symlinks
 		}
 		info, ierr := d.Info()
 		if ierr != nil || info.Size() > maxSnapshotSingleFile {
-			return nil
+			return nil //nolint:nilerr // skip vanished or oversized files
 		}
 		if fileCount >= maxSnapshotFiles || totalBytes+info.Size() > maxSnapshotArchiveBytes {
 			return nil
 		}
-		rel, rerr := filepath.Rel(root, p)
-		if rerr != nil {
-			return nil
+		rel, relErr := filepath.Rel(root, p)
+		if relErr != nil {
+			return nil //nolint:nilerr // skip non-relative path
 		}
 		rel = filepath.ToSlash(rel)
 		if rel == "." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, ".ax/") {
 			return nil
+		}
+		f, oerr := wsRoot.Open(rel)
+		if oerr != nil {
+			return nil //nolint:nilerr // skip unreadable file during snapshot walk
 		}
 		hdr := &tar.Header{
 			Name:    rel,
@@ -126,11 +138,8 @@ func (t *ToolExecutor) packWorkspaceTarGz() ([]byte, string, int, error) {
 			ModTime: info.ModTime(),
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
+			_ = f.Close()
 			return err
-		}
-		f, oerr := os.Open(p)
-		if oerr != nil {
-			return nil
 		}
 		_, cerr := io.CopyN(tw, f, info.Size())
 		_ = f.Close()
@@ -244,7 +253,7 @@ func (t *ToolExecutor) extractWorkspaceTarGz(r io.Reader) (int, error) {
 		if err != nil {
 			return count, err
 		}
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
 		rel, ok := sanitizeSnapshotEntryPath(hdr.Name)

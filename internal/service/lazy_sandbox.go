@@ -136,6 +136,7 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 			e.mu.Unlock()
 		}
 		execID = "exec-" + strings.TrimPrefix(NewReqID(), "req-")
+		toolTimeoutSec := resolveSandboxToolTimeoutSeconds(req.ToolName, req.ToolArgs)
 		evCh, cleanup, err = e.svc.hub.OpenToolExec(e.ha.Atespace, sbTask, protocol.DownlinkMessage{
 			Type:           protocol.DownlinkExecTool,
 			ReqID:          req.ReqID,
@@ -147,7 +148,7 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 			SessionSkills:  skills,
 			SessionEnv:     req.Env,
 			InputArtifacts: req.InputArtifacts,
-			TimeoutSeconds: 180,
+			TimeoutSeconds: toolTimeoutSec,
 		})
 		if err == nil {
 			break
@@ -164,21 +165,26 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 	}
 	defer cleanup()
 
-	timer := time.NewTimer(190 * time.Second)
+	waitSec := resolveSandboxToolTimeoutSeconds(req.ToolName, req.ToolArgs) + 20
+	timer := time.NewTimer(time.Duration(waitSec) * time.Second)
 	defer timer.Stop()
+	var partialOut streamOutputBuffer
 	for {
 		select {
 		case <-ctx.Done():
 			_ = e.svc.hub.DispatchAsync(e.ha.Atespace, sbTask, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: execID})
-			return fmt.Sprintf("tool execution canceled: %v", ctx.Err()), 1, nil
+			return partialOut.FormatWithFooter(fmt.Sprintf("[tool execution canceled: %v]", ctx.Err())), 1, nil
 		case <-timer.C:
 			_ = e.svc.hub.DispatchAsync(e.ha.Atespace, sbTask, protocol.DownlinkMessage{Type: protocol.DownlinkCancel, ReqID: execID})
-			return "tool execution timed out waiting for sandbox response", 1, nil
+			return partialOut.FormatWithFooter(fmt.Sprintf("[tool execution timed out after %ds waiting for sandbox response]", waitSec)), 124, nil
 		case ev := <-evCh:
 			if ev.Type == protocol.EventToolOutput {
-				if req.OnToolOutput != nil && ev.Content != "" {
-					streamKind, _ := ev.Meta["stream"].(string)
-					req.OnToolOutput(defaultStr(streamKind, "stdout"), ev.Content)
+				if ev.Content != "" {
+					partialOut.WriteString(ev.Content)
+					if req.OnToolOutput != nil {
+						streamKind, _ := ev.Meta["stream"].(string)
+						req.OnToolOutput(defaultStr(streamKind, "stdout"), ev.Content)
+					}
 				}
 				continue
 			}
@@ -202,7 +208,7 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 
 func isWorkspaceMutatingTool(name string) bool {
 	switch name {
-	case "run_shell", "write_file", "edit_file":
+	case "run_shell", "shell_job", "write_file", "edit_file":
 		return true
 	default:
 		return false

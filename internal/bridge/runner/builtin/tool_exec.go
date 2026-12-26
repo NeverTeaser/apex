@@ -36,6 +36,7 @@ type ToolExecutor struct {
 	skillsMu             sync.Mutex
 	syncedSkillsFP       string
 	downloadedInputs     map[string]bool
+	jobs                 *shellJobManager
 }
 
 func NewToolExecutor(cfg bridgecfg.Config, publisher *artifact.Publisher) *ToolExecutor {
@@ -53,10 +54,18 @@ func NewToolExecutor(cfg bridgecfg.Config, publisher *artifact.Publisher) *ToolE
 		taskName:             strings.TrimSpace(cfg.TaskName),
 		httpClient:           &http.Client{Timeout: 45 * time.Second, Transport: runtime.NewBridgeHTTPTransport()},
 		publisher:            publisher,
+		jobs:                 newShellJobManager(ws),
 	}
 }
 
 func (t *ToolExecutor) Name() string { return ToolExecRunnerName }
+
+func (t *ToolExecutor) Close() error {
+	if t.jobs != nil {
+		return t.jobs.Close()
+	}
+	return nil
+}
 
 func (t *ToolExecutor) HandleTurn(_ context.Context, _, _, _, _ string, _ runtime.EmitFunc) error {
 	return fmt.Errorf("tool-exec sandbox does not run LLM turns directly")

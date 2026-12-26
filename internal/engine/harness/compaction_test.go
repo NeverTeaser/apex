@@ -174,3 +174,48 @@ func TestTier3OverflowRecoveryCompactsAndRetries(t *testing.T) {
 		t.Fatalf("overflow recovery failed: err=%v out=%q attempts=%d", err, out.String(), attempt.Load())
 	}
 }
+
+func TestCompactionTrackerWatermarkPreventsPerStepCacheBusting(t *testing.T) {
+	// Window=8192, maxOut=1024 -> usable=7168, microTrigger=5160, autoTrigger=5734, microKeepRecent=6.
+	budget := computeCompactionBudget(bridgecfg.ModelConfig{ContextWindow: 8192, MaxTokens: 1024})
+	tracker := newCompactionTracker(budget)
+	eng := NewEngine(4, nil)
+
+	// Build 7 tool outputs (~800 tokens each -> ~5600 tokens total, above microTrigger=5160 and below autoTrigger=5734).
+	chunk := strings.Repeat("abcdefgh ", 350) // ~3150 bytes (~790 tokens)
+	oldWithMeta := chunk + "\n... [output truncated: 100 bytes omitted; full output saved to /workspace/.state/shell_out/exec-7.log] ...\n[exit_code: 1]"
+	msgs := []builtin.LLMMessage{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "debug"},
+		{Role: "tool", Name: "run_shell", Content: oldWithMeta},
+	}
+	for i := range 6 {
+		msgs = append(msgs, builtin.LLMMessage{Role: "tool", Name: "run_shell", Content: fmt.Sprintf("step-%d: %s", i, chunk)})
+	}
+
+	var statusCount int
+	emit := func(ev protocol.BridgeEvent) {
+		if ev.Type == protocol.EventStatus && strings.Contains(ev.Content, "微压缩") {
+			statusCount++
+		}
+	}
+	req := TurnRequest{ReqID: "req-wm", SessionID: "s1", ModelCfg: bridgecfg.ModelConfig{ContextWindow: 8192, MaxTokens: 1024}}
+
+	// Pass 1: crosses microTrigger -> folds msgs[2] and preserves diagnostic clues (exit_code & full log path).
+	msgs = tracker.ensureStepBudget(context.Background(), eng, req, "m", "up", msgs, emit)
+	if statusCount != 1 {
+		t.Fatalf("expected 1 micro-compaction pass, got %d", statusCount)
+	}
+	if !strings.Contains(msgs[2].Content, "exit_code=1") || !strings.Contains(msgs[2].Content, "/workspace/.state/shell_out/exec-7.log") {
+		t.Fatalf("expected compacted stub to keep exit_code and log path, got %q", msgs[2].Content)
+	}
+
+	// Pass 2: append another medium tool output so total tokens exceed initial microTrigger again,
+	// but remain below the advanced watermark -> must NOT mutate earlier tool results on consecutive step!
+	beforeMsg3 := msgs[3].Content
+	msgs = append(msgs, builtin.LLMMessage{Role: "tool", Name: "run_shell", Content: strings.Repeat("z", 1600)})
+	msgs = tracker.ensureStepBudget(context.Background(), eng, req, "m", "up", msgs, emit)
+	if statusCount != 1 || msgs[3].Content != beforeMsg3 {
+		t.Fatalf("watermark failed to prevent consecutive-step prefix mutation: statusCount=%d mutated=%v", statusCount, msgs[3].Content != beforeMsg3)
+	}
+}

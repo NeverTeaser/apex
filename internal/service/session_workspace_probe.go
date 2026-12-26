@@ -201,7 +201,7 @@ func readSnapshotTree(raw []byte, subPath string, limit int) (SessionWorkspaceTr
 		if err != nil {
 			return SessionWorkspaceTreeResult{}, errUp(err)
 		}
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
 		rel, ok := cleanProbeRelPath(hdr.Name)

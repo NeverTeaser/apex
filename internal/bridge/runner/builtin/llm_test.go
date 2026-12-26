@@ -628,3 +628,87 @@ func TestReasoningEffortAcrossProtocolsAndFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestAnthropicPromptCacheBreakpointsAndFallback(t *testing.T) {
+	t.Run("attaches ephemeral cache_control to system, last standard tool, and final user block", func(t *testing.T) {
+		var got map[string]any
+		srv := srvHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+			got = decMap(r)
+			wJSON(w, map[string]any{"model": "claude-sonnet-4", "content": []map[string]any{{"type": "text", "text": "cached ok"}}})
+		})
+		tools := []map[string]any{
+			{"type": "function", "function": map[string]any{"name": "read_file", "description": "read", "parameters": map[string]any{"type": "object"}}},
+			{"type": "function", "function": map[string]any{"name": "run_shell", "description": "shell", "parameters": map[string]any{"type": "object"}}},
+		}
+		msgs := []LLMMessage{
+			{Role: "system", Content: "You are a helpful coding agent."},
+			{Role: "user", Content: "inspect repo"},
+			{Role: "assistant", ToolCalls: []LLMToolCall{{ID: "toolu_1", Function: LLMToolFunction{Name: "run_shell", Arguments: `{"command":"ls"}`}}}},
+			{Role: "tool", ToolCallID: "toolu_1", Name: "run_shell", Content: "README.md"},
+		}
+		msg, err := CallLLMStream(context.Background(), srv.Client(), LLMStreamRequest{
+			ReqID:     "req-cache-1",
+			SessionID: "s1",
+			ModelCfg:  bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "claude-sonnet-4", Protocol: "anthropic-messages"},
+			WebSearch: true,
+			Tools:     tools,
+			Messages:  msgs,
+		}, nil, func(protocol.BridgeEvent) {})
+		if err != nil || msg.Content != "cached ok" {
+			t.Fatalf("unexpected result: err=%v msg=%+v", err, msg)
+		}
+		sysBlocks, ok := got["system"].([]any)
+		if !ok || len(sysBlocks) != 1 {
+			t.Fatalf("expected system block array with cache_control, got %#v", got["system"])
+		}
+		sys0, _ := sysBlocks[0].(map[string]any)
+		if cc, _ := sys0["cache_control"].(map[string]any); cc["type"] != "ephemeral" {
+			t.Fatalf("expected ephemeral cache_control on system block, got %#v", sys0)
+		}
+		wireTools, _ := got["tools"].([]any)
+		if len(wireTools) != 3 {
+			t.Fatalf("expected 2 standard tools + 1 web_search tool, got %d", len(wireTools))
+		}
+		lastStdTool, _ := wireTools[1].(map[string]any)
+		wsTool, _ := wireTools[2].(map[string]any)
+		if cc, _ := lastStdTool["cache_control"].(map[string]any); cc["type"] != "ephemeral" {
+			t.Fatalf("expected cache_control on last standard tool, got %#v", lastStdTool)
+		}
+		if _, hasWSCC := wsTool["cache_control"]; hasWSCC {
+			t.Fatalf("did not expect cache_control on server web_search tool: %#v", wsTool)
+		}
+		wireMsgs, _ := got["messages"].([]any)
+		lastMsg, _ := wireMsgs[len(wireMsgs)-1].(map[string]any)
+		lastContent, _ := lastMsg["content"].([]any)
+		lastBlock, _ := lastContent[len(lastContent)-1].(map[string]any)
+		if cc, _ := lastBlock["cache_control"].(map[string]any); cc["type"] != "ephemeral" {
+			t.Fatalf("expected cache_control on last user/tool_result block, got %#v", lastBlock)
+		}
+	})
+
+	t.Run("falls back to plain system and no cache_control on 400 error", func(t *testing.T) {
+		var bodies []map[string]any
+		srv := srvHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+			b := decMap(r)
+			bodies = append(bodies, b)
+			raw, _ := json.Marshal(b)
+			if strings.Contains(string(raw), "cache_control") {
+				http.Error(w, `{"error":{"message":"unsupported field cache_control"}}`, http.StatusBadRequest)
+				return
+			}
+			wJSON(w, map[string]any{"model": "compat-anth", "content": []map[string]any{{"type": "text", "text": "fallback ok"}}})
+		})
+		msg, err := CallLLMStream(context.Background(), srv.Client(), LLMStreamRequest{
+			ReqID:     "req-cache-fb",
+			SessionID: "s1",
+			ModelCfg:  bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "compat-anth", Protocol: "anthropic-messages"},
+			Messages:  []LLMMessage{{Role: "system", Content: "sys prompt"}, {Role: "user", Content: "hello"}},
+		}, nil, func(protocol.BridgeEvent) {})
+		if err != nil || msg.Content != "fallback ok" || len(bodies) != 2 {
+			t.Fatalf("expected graceful cache_control fallback: err=%v msg=%+v calls=%d", err, msg, len(bodies))
+		}
+		if s, ok := bodies[1]["system"].(string); !ok || s != "sys prompt" {
+			t.Fatalf("expected plain string system on fallback retry, got %#v", bodies[1]["system"])
+		}
+	})
+}

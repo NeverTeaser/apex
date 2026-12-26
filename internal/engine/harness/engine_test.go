@@ -379,3 +379,88 @@ func TestProp_BUG19_BuildHistoryMessagesPreservesSystemAndUserBoundary(t *testin
 		return nil
 	})
 }
+
+type exitCodeSandboxExec struct{}
+
+func (*exitCodeSandboxExec) ExecuteTool(_ context.Context, req SandboxToolCall) (string, int, []protocol.ArtifactInfo) {
+	if strings.Contains(req.ToolArgs, "fail-with-stdout") {
+		return "compiling...\nfound 1 error", 2, nil
+	}
+	return "all good", 0, nil
+}
+
+func TestEngineExposesNonZeroExitCodeAndRunShellSchema(t *testing.T) {
+	var calls atomic.Int32
+	var seenToolMsg string
+	var sawWorkdirProp, sawBackgroundProp, sawShellJobTool bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+			Tools []struct {
+				Function struct {
+					Name       string         `json:"name"`
+					Parameters map[string]any `json:"parameters"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		n := calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n == 1 {
+			for _, tl := range body.Tools {
+				if tl.Function.Name == "run_shell" {
+					if props, _ := tl.Function.Parameters["properties"].(map[string]any); props != nil {
+						_, sawWorkdirProp = props["workdir"]
+						_, sawBackgroundProp = props["background"]
+					}
+				}
+				if tl.Function.Name == "shell_job" {
+					sawShellJobTool = true
+				}
+			}
+			fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_fail\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\\\"fail-with-stdout\\\"}\"}}]}}]}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		seenToolMsg = body.Messages[len(body.Messages)-1].Content
+		fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"saw failure\"}}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	eng := NewEngine(4, nil)
+	var uiContent string
+	var uiExit int
+	err := eng.RunTurn(context.Background(), TurnRequest{
+		ReqID:       "req-ec",
+		Atespace:    "default",
+		TaskName:    "coder",
+		SessionID:   "s1",
+		UserMessage: "run build",
+		SandboxExec: &exitCodeSandboxExec{},
+		ModelCfg:    bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"},
+	}, func(ev protocol.BridgeEvent) {
+		if ev.Type == protocol.EventToolResult && ev.ExitCode != nil {
+			uiContent = ev.Content
+			uiExit = *ev.ExitCode
+		}
+	})
+	if err != nil {
+		t.Fatalf("RunTurn failed: %v", err)
+	}
+	if !sawWorkdirProp || !sawBackgroundProp || !sawShellJobTool {
+		t.Fatalf("expected run_shell(workdir, background) and shell_job schema: workdir=%v bg=%v job=%v", sawWorkdirProp, sawBackgroundProp, sawShellJobTool)
+	}
+	if denied := resolveAllowedSandboxTools("all", nil, []string{"run_shell"}, true); denied["run_shell"] || denied["shell_job"] {
+		t.Fatalf("denying run_shell should also disable shell_job, got %v", denied)
+	}
+	if uiExit != 2 || uiContent != "compiling...\nfound 1 error" {
+		t.Fatalf("expected UI tool_result to remain clean with structured exit code, got exit=%d content=%q", uiExit, uiContent)
+	}
+	if !strings.Contains(seenToolMsg, "found 1 error") || !strings.Contains(seenToolMsg, "[exit_code: 2]") {
+		t.Fatalf("expected LLM tool message to include [exit_code: 2], got %q", seenToolMsg)
+	}
+}

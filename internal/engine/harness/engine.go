@@ -218,6 +218,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 	model := cmp.Or(strings.TrimSpace(req.Model), strings.TrimSpace(req.ModelCfg.Model))
 	upstreamSID := proxy.BuildUpstreamSessionID(req.Atespace, req.TaskName, req.ProfileID, sid)
 	budget := computeCompactionBudget(req.ModelCfg)
+	compactor := newCompactionTracker(budget)
 	msgs := e.prepareInitialTurnMessages(ctx, req, sysPrompt, model, upstreamSID, budget, emit)
 
 	maxSteps := max(req.MaxSteps, 0)
@@ -233,7 +234,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		stepNum := step + 1
 		stepEmit := wrapStepEmit(stepNum, emit)
 		if step > 0 {
-			msgs = e.ensureStepContextBudget(ctx, req, model, upstreamSID, budget, msgs, stepEmit)
+			msgs = compactor.ensureStepBudget(ctx, e, req, model, upstreamSID, msgs, stepEmit)
 		}
 		callStream := func(m []builtin.LLMMessage, tools []map[string]any, clock *stepPhaseClock) (builtin.LLMMessage, error) {
 			return builtin.CallLLMStream(ctx, e.httpClient, builtin.LLMStreamRequest{
@@ -347,7 +348,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 				SessionID:  sid,
 				Runner:     RunnerName,
 			})
-			msgs = append(msgs, builtin.LLMMessage{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: outs[i]})
+			msgs = append(msgs, builtin.LLMMessage{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: formatToolMessageContent(outs[i], codes[i])})
 		}
 		switch action, repeats := loopGuard.observe(msg.ToolCalls, outs, codes); action {
 		case loopGuardOK:
@@ -465,21 +466,5 @@ func (e *Engine) prepareInitialTurnMessages(ctx context.Context, req TurnRequest
 	msgs = append(msgs, formatSummaryMessage(summary))
 	msgs = append(msgs, transcriptToWireMessages(retained)...)
 	msgs = append(msgs, builtin.LLMMessage{Role: "user", Content: req.UserMessage, Attachments: req.UserAttachments})
-	return msgs
-}
-
-func (e *Engine) ensureStepContextBudget(ctx context.Context, req TurnRequest, model, upstreamSID string, budget compactionBudget, msgs []builtin.LLMMessage, emit runtime.EmitFunc) []builtin.LLMMessage {
-	if estimateMessagesTokens(msgs) < budget.microTrigger {
-		return msgs
-	}
-	if _, cnt := microCompactToolResults(msgs, 2); cnt > 0 {
-		emit(protocol.BridgeEvent{
-			ReqID: req.ReqID, Type: protocol.EventStatus, SessionID: req.SessionID, Runner: RunnerName,
-			Content: fmt.Sprintf("已微压缩 %d 条早期工具输出", cnt),
-		})
-	}
-	if estimateMessagesTokens(msgs) >= budget.autoTrigger {
-		msgs, _ = e.compactTurnMessages(ctx, req, model, upstreamSID, msgs, budget.tailRetention, emit)
-	}
 	return msgs
 }

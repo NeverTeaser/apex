@@ -30,11 +30,20 @@ Use concise bullet sections (omit empty sections):
 IMPORTANT: When referencing any tools, MCP tools, skills, memories, or sub-agents that were used, you MUST preserve their exact registered names including any namespace prefixes (for example: 'mcp__loki__query', 'hub_call_agent', 'read_file'). Never shorten, abbreviate, or rephrase tool, skill, file, or agent names.
 Write in the user's primary language. Be concise and factual; drop raw verbose tool logs.`
 
+const microCompactMinBytes = 1200
+
 type compactionBudget struct {
-	contextWindow int
-	microTrigger  int
-	autoTrigger   int
-	tailRetention int
+	contextWindow   int
+	usable          int
+	microTrigger    int
+	autoTrigger     int
+	microKeepRecent int
+	tailRetention   int
+}
+
+type compactionTracker struct {
+	budget           compactionBudget
+	nextMicroTrigger int
 }
 
 func computeCompactionBudget(cfg bridgecfg.ModelConfig) compactionBudget {
@@ -51,11 +60,48 @@ func computeCompactionBudget(cfg bridgecfg.ModelConfig) compactionBudget {
 	}
 	usable := max(ctxWin-maxOut, 4096)
 	return compactionBudget{
-		contextWindow: ctxWin,
-		microTrigger:  int(float64(usable) * 0.65),
-		autoTrigger:   int(float64(usable) * 0.80),
-		tailRetention: 6,
+		contextWindow:   ctxWin,
+		usable:          usable,
+		microTrigger:    int(float64(usable) * 0.72),
+		autoTrigger:     int(float64(usable) * 0.80),
+		microKeepRecent: 6,
+		tailRetention:   6,
 	}
+}
+
+func newCompactionTracker(budget compactionBudget) compactionTracker {
+	return compactionTracker{
+		budget:           budget,
+		nextMicroTrigger: budget.microTrigger,
+	}
+}
+
+// ensureStepBudget performs batch micro-compaction with a forward watermark so we do not mutate
+// earlier tool results on consecutive steps and thrash upstream KV/prompt caches.
+func (t *compactionTracker) ensureStepBudget(ctx context.Context, e *Engine, req TurnRequest, model, upstreamSID string, msgs []builtin.LLMMessage, emit runtime.EmitFunc) []builtin.LLMMessage {
+	curTokens := estimateMessagesTokens(msgs)
+	if curTokens < t.nextMicroTrigger && curTokens < t.budget.autoTrigger {
+		return msgs
+	}
+	if curTokens >= t.nextMicroTrigger {
+		if _, cnt := microCompactToolResults(msgs, t.budget.microKeepRecent); cnt > 0 {
+			emit(protocol.BridgeEvent{
+				ReqID: req.ReqID, Type: protocol.EventStatus, SessionID: req.SessionID, Runner: RunnerName,
+				Content: fmt.Sprintf("已微压缩 %d 条早期工具输出", cnt),
+			})
+		}
+		curTokens = estimateMessagesTokens(msgs)
+		stepHeadroom := max(t.budget.usable/10, 2048)
+		t.nextMicroTrigger = max(t.budget.microTrigger, curTokens+stepHeadroom)
+	}
+	if curTokens >= t.budget.autoTrigger {
+		var compacted bool
+		msgs, compacted = e.compactTurnMessages(ctx, req, model, upstreamSID, msgs, t.budget.tailRetention, emit)
+		if compacted {
+			t.nextMicroTrigger = t.budget.microTrigger
+		}
+	}
+	return msgs
 }
 
 // estimateTextTokens provides a fast, conservative token estimate for mixed CJK and ASCII text.
@@ -105,6 +151,29 @@ func formatSummaryMessage(summary string) builtin.LLMMessage {
 	}
 }
 
+func extractCompactedToolMeta(orig string) string {
+	var hints []string
+	if _, rest, ok := strings.Cut(orig, "[exit_code:"); ok {
+		if code, _, ok2 := strings.Cut(rest, "]"); ok2 && strings.TrimSpace(code) != "" {
+			hints = append(hints, "exit_code="+strings.TrimSpace(code))
+		}
+	}
+	if strings.Contains(orig, "[command timed out") || strings.Contains(orig, "[tool execution timed out") {
+		hints = append(hints, "timed out")
+	}
+	if _, rest, ok := strings.Cut(orig, "full output saved to "); ok {
+		if p, _, ok2 := strings.Cut(rest, "]"); ok2 {
+			if p, _, _ = strings.Cut(p, " ("); strings.TrimSpace(p) != "" {
+				hints = append(hints, "full log: "+strings.TrimSpace(p))
+			}
+		}
+	}
+	if len(hints) == 0 {
+		return ""
+	}
+	return "; " + strings.Join(hints, "; ")
+}
+
 // microCompactToolResults (Tier 1) folds oversized earlier tool results in-place at zero LLM cost,
 // keeping the most recent keepRecent tool messages intact.
 func microCompactToolResults(msgs []builtin.LLMMessage, keepRecent int) (int, int) {
@@ -124,11 +193,12 @@ func microCompactToolResults(msgs []builtin.LLMMessage, keepRecent int) (int, in
 	var reclaimed, count int
 	for _, idx := range toolIndices[:cutoff] {
 		orig := msgs[idx].Content
-		if len(orig) <= 600 || strings.HasPrefix(orig, "[compacted earlier ") {
+		if len(orig) <= microCompactMinBytes || strings.HasPrefix(orig, "[compacted earlier ") {
 			continue
 		}
 		toolName := cmp.Or(strings.TrimSpace(msgs[idx].Name), "tool")
-		placeholder := fmt.Sprintf("[compacted earlier %s output (%d bytes) — re-invoke if full details needed]", toolName, len(orig))
+		meta := extractCompactedToolMeta(orig)
+		placeholder := fmt.Sprintf("[compacted earlier %s output (%d bytes%s) — re-invoke or read log if full details needed]", toolName, len(orig), meta)
 		reclaimed += len(orig) - len(placeholder)
 		msgs[idx].Content = placeholder
 		count++

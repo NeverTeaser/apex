@@ -167,13 +167,98 @@ func anthropicThinkingBudget(effort string) int {
 	}
 }
 
-func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID string, msgs []chatMessage, opts *llmTurnOpts, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, includeReasoning bool) (chatMessage, error) {
+type anthStreamFlags struct {
+	includeReasoning    bool
+	includeCacheControl bool
+}
+
+func isAnthropicCacheParamErr(err error) bool {
+	if err == nil || !strings.Contains(err.Error(), "HTTP 400:") {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	for _, kw := range []string{"cache_control", "ephemeral"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return strings.Contains(low, "system") && (strings.Contains(low, "string") || strings.Contains(low, "invalid") || strings.Contains(low, "type"))
+}
+
+func isAnthropicGenericParamErr(err error) bool {
+	if err == nil || !strings.Contains(err.Error(), "HTTP 400:") {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	if strings.Contains(low, "model") && !strings.Contains(low, "cache_control") {
+		return false
+	}
+	for _, kw := range []string{"unknown", "unrecognized", "unsupported", "extra_forbidden"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// attachAnthropicCacheBreakpoints marks up to 3 ephemeral prompt-cache breakpoints:
+// system prompt, the last standard tool definition, and the final user/tool_result content block.
+func attachAnthropicCacheBreakpoints(reqBody map[string]any, sysPrompt string, tools []map[string]any, toolCacheIdx int, messages []map[string]any) {
+	if sysPrompt != "" {
+		reqBody["system"] = []map[string]any{{
+			"type":          "text",
+			"text":          sysPrompt,
+			"cache_control": map[string]any{"type": "ephemeral"},
+		}}
+	}
+	if toolCacheIdx >= 0 && toolCacheIdx < len(tools) {
+		tools[toolCacheIdx]["cache_control"] = map[string]any{"type": "ephemeral"}
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i]["role"] != "user" {
+			continue
+		}
+		switch c := messages[i]["content"].(type) {
+		case string:
+			if strings.TrimSpace(c) != "" {
+				messages[i]["content"] = []map[string]any{{
+					"type":          "text",
+					"text":          c,
+					"cache_control": map[string]any{"type": "ephemeral"},
+				}}
+				return
+			}
+		case []map[string]any:
+			for j := len(c) - 1; j >= 0; j-- {
+				typ, _ := c[j]["type"].(string)
+				if typ == "thinking" || typ == "redacted_thinking" {
+					continue
+				}
+				if typ == "text" {
+					if txt, _ := c[j]["text"].(string); strings.TrimSpace(txt) == "" {
+						continue
+					}
+				}
+				if typ == "tool_result" {
+					if s, ok := c[j]["content"].(string); ok && strings.TrimSpace(s) == "" {
+						continue
+					}
+				}
+				c[j]["cache_control"] = map[string]any{"type": "ephemeral"}
+				return
+			}
+		}
+	}
+}
+
+func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID string, msgs []chatMessage, opts *llmTurnOpts, usage *runtime.TurnUsageAccumulator, emit runtime.EmitFunc, flags anthStreamFlags) (chatMessage, error) {
 	tools := make([]map[string]any, 0, len(opts.openAITools)+1)
 	for _, t := range opts.openAITools {
 		if fn, _ := t["function"].(map[string]any); fn != nil {
 			tools = append(tools, map[string]any{"name": fn["name"], "description": fn["description"], "input_schema": fn["parameters"]})
 		}
 	}
+	toolCacheIdx := len(tools) - 1
 	if opts.webSearch {
 		tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
 	}
@@ -183,7 +268,7 @@ func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID strin
 	}
 	maxTok := runtime.If(c.modelCfg.MaxTokens > 0 && c.modelCfg.MaxTokens <= 16384, c.modelCfg.MaxTokens, 8192)
 	reqBody := map[string]any{"model": opts.model, "max_tokens": maxTok, "messages": messages, "stream": true}
-	if eff := strings.TrimSpace(c.modelCfg.ReasoningEffort); eff != "" && includeReasoning {
+	if eff := strings.TrimSpace(c.modelCfg.ReasoningEffort); eff != "" && flags.includeReasoning {
 		if eff == "none" {
 			reqBody["thinking"] = map[string]any{"type": "disabled"}
 		} else if budget := anthropicThinkingBudget(eff); budget > 0 {
@@ -196,13 +281,25 @@ func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID strin
 	if len(tools) > 0 {
 		reqBody["tools"] = tools
 	}
-	if sysPrompt != "" {
+	if flags.includeCacheControl {
+		attachAnthropicCacheBreakpoints(reqBody, sysPrompt, tools, toolCacheIdx, messages)
+	} else if sysPrompt != "" {
 		reqBody["system"] = sysPrompt
 	}
 	resp, err := c.doLLMPost(ctx, runtime.EffectiveBaseURL(c.modelCfg.EffectiveBaseURLForWebSearch(opts.webSearch), "anthropic-messages")+"/v1/messages", reqBody, opts, true)
 	if err != nil {
-		if includeReasoning && strings.TrimSpace(c.modelCfg.ReasoningEffort) != "" && isReasoningParamErr(err) {
-			return c.callAnthropicMessagesStream(ctx, reqID, msgs, opts, usage, emit, false)
+		hasReasoning := flags.includeReasoning && strings.TrimSpace(c.modelCfg.ReasoningEffort) != ""
+		if flags.includeCacheControl && isAnthropicCacheParamErr(err) {
+			flags.includeCacheControl = false
+			return c.callAnthropicMessagesStream(ctx, reqID, msgs, opts, usage, emit, flags)
+		}
+		if hasReasoning && isReasoningParamErr(err) {
+			flags.includeReasoning = false
+			return c.callAnthropicMessagesStream(ctx, reqID, msgs, opts, usage, emit, flags)
+		}
+		if flags.includeCacheControl && isAnthropicGenericParamErr(err) {
+			flags.includeCacheControl = false
+			return c.callAnthropicMessagesStream(ctx, reqID, msgs, opts, usage, emit, flags)
 		}
 		return chatMessage{}, err
 	}

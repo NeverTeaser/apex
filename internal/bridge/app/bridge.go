@@ -369,7 +369,7 @@ func runToolExecSafe(tctx context.Context, cancel context.CancelFunc, m protocol
 	}()
 	if m.TimeoutSeconds > 0 {
 		var tcancel context.CancelFunc
-		tctx, tcancel = context.WithTimeout(tctx, time.Duration(min(m.TimeoutSeconds, 300))*time.Second)
+		tctx, tcancel = context.WithTimeout(tctx, time.Duration(min(m.TimeoutSeconds, 600)+10)*time.Second)
 		defer tcancel()
 	}
 	var (

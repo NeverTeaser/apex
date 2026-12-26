@@ -38,7 +38,8 @@ var (
 		},
 	}
 	sandboxToolSchemas = []map[string]any{
-		{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Run a sh command inside the on-demand isolated sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"command"}, "properties": map[string]any{"command": map[string]any{"type": "string"}, "timeout_seconds": map[string]any{"type": "integer"}}}}},
+		{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Run a bash command (falls back to sh) inside the on-demand isolated sandbox workspace. Each call runs in a fresh stateless subshell starting at the workspace root unless workdir is specified. Uploaded inputs are under /workspace/inputs/ and files written to /workspace/outputs/ are auto-published. Default timeout is 60s (max 600s); long outputs are truncated head+tail with the full log saved under /workspace/.state/shell_out/. Set background=true for long-running builds, tests, or local servers to run asynchronously (default timeout 600s, max 1800s) and return a job_id immediately for use with shell_job.", "parameters": map[string]any{"type": "object", "required": []string{"command"}, "properties": map[string]any{"command": map[string]any{"type": "string", "description": "Shell command to execute."}, "workdir": map[string]any{"type": "string", "description": "Optional working directory relative to workspace root or inside /workspace."}, "timeout_seconds": map[string]any{"type": "integer", "description": "Optional timeout in seconds (foreground: default 60, max 600; background: default 600, max 1800)."}, "background": map[string]any{"type": "boolean", "description": "Set true to launch asynchronously in the background and return a job_id immediately."}}}}},
+		{"type": "function", "function": map[string]any{"name": "shell_job", "description": "Inspect, wait on, read logs of, list, or stop asynchronous background jobs started by run_shell(background=true).", "parameters": map[string]any{"type": "object", "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"status", "logs", "wait", "stop", "list"}, "description": "Operation to perform (default: status)."}, "job_id": map[string]any{"type": "string", "description": "Background job ID returned by run_shell(background=true). Required except for action=list."}, "wait_seconds": map[string]any{"type": "integer", "description": "For action=wait: max seconds to wait before returning current status and latest output (default 15, max 60)."}, "tail_lines": map[string]any{"type": "integer", "description": "Max trailing log lines to include in output (default 80, max 400)."}}}}},
 		{"type": "function", "function": map[string]any{"name": "read_file", "description": "Read a text file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "start_line": map[string]any{"type": "integer"}, "end_line": map[string]any{"type": "integer"}}}}},
 		{"type": "function", "function": map[string]any{"name": "write_file", "description": "Create or overwrite a text file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path", "content"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}}}},
 		{"type": "function", "function": map[string]any{"name": "edit_file", "description": "Exact search-and-replace edit on a file inside the sandbox workspace.", "parameters": map[string]any{"type": "object", "required": []string{"path", "old_text", "new_text"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "old_text": map[string]any{"type": "string"}, "new_text": map[string]any{"type": "string"}, "replace_all": map[string]any{"type": "boolean"}}}}},
@@ -47,7 +48,7 @@ var (
 		{"type": "function", "function": map[string]any{"name": "publish_artifact", "description": "Persist a file from the sandbox workspace to MinIO.", "parameters": map[string]any{"type": "object", "required": []string{"path"}, "properties": map[string]any{"path": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}}}}},
 	}
 	sandboxToolSet = map[string]bool{
-		"run_shell": true, "read_file": true, "write_file": true, "edit_file": true,
+		"run_shell": true, "shell_job": true, "read_file": true, "write_file": true, "edit_file": true,
 		"find_files": true, "grep_search": true, "publish_artifact": true,
 	}
 	sandboxAllowAliases = map[string][]string{
@@ -56,7 +57,8 @@ var (
 		"edit": {"edit_file"}, "edit_file": {"edit_file"},
 		"grep": {"grep_search"}, "grep_search": {"grep_search"},
 		"glob": {"find_files"}, "find": {"find_files"}, "ls": {"find_files"}, "find_files": {"find_files"},
-		"bash": {"run_shell"}, "shell": {"run_shell"}, "run_shell": {"run_shell"},
+		"bash": {"run_shell", "shell_job"}, "shell": {"run_shell", "shell_job"}, "run_shell": {"run_shell", "shell_job"},
+		"shell_job":        {"shell_job"},
 		"publish_artifact": {"publish_artifact"},
 	}
 	readOnlyHarnessTools = map[string]bool{
@@ -72,6 +74,20 @@ var (
 
 func isReadOnlyHarnessTool(name string) bool {
 	return readOnlyHarnessTools[strings.ToLower(strings.TrimSpace(name))]
+}
+
+func formatToolMessageContent(out string, exitCode int) string {
+	if exitCode == 0 {
+		return out
+	}
+	low := strings.ToLower(out)
+	if strings.Contains(low, "[exit_code:") || strings.Contains(low, "exit status ") {
+		return out
+	}
+	if strings.TrimSpace(out) == "" {
+		return fmt.Sprintf("[exit_code: %d]", exitCode)
+	}
+	return fmt.Sprintf("%s\n[exit_code: %d]", out, exitCode)
 }
 
 func toLowerSet(items []string) map[string]bool {

@@ -178,23 +178,6 @@ func (s *HubService) dispatchInternalToolExec(ctx context.Context, ns, sbTask, l
 	}
 }
 
-func (s *HubService) resolveSessionEffectiveEnv(ctx context.Context, ns, taskName, sid, fallbackWS string) (wsName, isolation string, snapKey string, sessEnv map[string]string) {
-	wsName = strings.TrimSpace(fallbackWS)
-	isolation = "session"
-	if scStore, ok := s.meta.(sessionConfigStore); ok {
-		if sc, err := scStore.GetSessionConfig(ctx, ns, taskName, sid); err == nil && sc != nil {
-			if strings.TrimSpace(sc.WorkspaceName) != "" {
-				wsName = strings.TrimSpace(sc.WorkspaceName)
-			}
-			if strings.TrimSpace(sc.SandboxIsolation) != "" {
-				isolation = strings.TrimSpace(sc.SandboxIsolation)
-			}
-			snapKey = strings.TrimSpace(sc.SnapshotKey)
-		}
-	}
-	return wsName, isolation, snapKey, nil
-}
-
 func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey string, onStatus func(string)) {
 	if snapKey != "" && s.store != nil {
 		if onStatus != nil {
@@ -270,8 +253,11 @@ func (s *HubService) SaveSessionSnapshotNow(ctx context.Context, atespace, taskN
 			return domain.SessionSnapshotResult{Saved: false, Suspended: true, Message: "沙箱当前离线或已休眠"}, nil
 		}
 		out, code, derr := s.dispatchInternalToolExec(ctx, ns, sbTask, taskName, mappedSID, builtin.InternalToolSnapshotSave, s.signedSnapshotToolArgs("put", ns, taskName, mappedSID), nil, 45)
-		if derr != nil || code != 0 {
-			return domain.SessionSnapshotResult{}, errUp(fmt.Errorf("snapshot save failed (code=%d): %v %s", code, derr, out))
+		if derr != nil {
+			return domain.SessionSnapshotResult{}, errUp(fmt.Errorf("snapshot save failed (code=%d): %w %s", code, derr, out))
+		}
+		if code != 0 {
+			return domain.SessionSnapshotResult{}, errUp(fmt.Errorf("snapshot save failed (code=%d): %s", code, out))
 		}
 		var parsed struct {
 			Size      int64  `json:"size"`

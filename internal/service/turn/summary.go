@@ -162,6 +162,28 @@ func formatToolCallSummary(tool, rawArgs string) string {
 			return "执行命令：" + cmd
 		}
 		return "执行终端命令"
+	case "shell_job":
+		act := strings.ToLower(strArg("action"))
+		jid := strArg("job_id")
+		switch act {
+		case "wait":
+			if jid != "" {
+				return "等待后台任务：" + jid
+			}
+			return "等待后台任务"
+		case "stop", "kill":
+			if jid != "" {
+				return "停止后台任务：" + jid
+			}
+			return "停止后台任务"
+		case "list":
+			return "查看后台任务列表"
+		default:
+			if jid != "" {
+				return "查询后台任务：" + jid
+			}
+			return "查询后台任务"
+		}
 	case "read_file", "read":
 		if p := strArg("path", "file_path"); p != "" {
 			return "读取文件：" + p

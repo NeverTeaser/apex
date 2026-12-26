@@ -374,3 +374,64 @@ func TestLazySandboxLifecycleIsolationWarmPoolAndReaper(t *testing.T) {
 		t.Fatalf("expected warm-agent to claim pre-warmed sbw-* sandbox, got %+v (warm list=%v)", haWarm, createdBeforeWarmUse)
 	}
 }
+
+func TestLazySandboxTimeoutPropagationAndPartialOutput(t *testing.T) {
+	// 1. Timeout parsing clamps run_shell to [default=60, max=600] and keeps 180s for other tools.
+	if got := resolveSandboxToolTimeoutSeconds("run_shell", `{"command":"ls"}`); got != 60 {
+		t.Fatalf("expected default run_shell timeout 60, got %d", got)
+	}
+	if got := resolveSandboxToolTimeoutSeconds("run_shell", `{"command":"make","timeout_seconds":420}`); got != 420 {
+		t.Fatalf("expected run_shell timeout 420, got %d", got)
+	}
+	if got := resolveSandboxToolTimeoutSeconds("run_shell", `{"command":"make","timeout_seconds":9999}`); got != 600 {
+		t.Fatalf("expected run_shell timeout clamped to 600, got %d", got)
+	}
+	if got := resolveSandboxToolTimeoutSeconds("run_shell", `{"command":"npm run dev","background":true,"timeout_seconds":1200}`); got != 30 {
+		t.Fatalf("expected background run_shell start timeout 30, got %d", got)
+	}
+	if got := resolveSandboxToolTimeoutSeconds("shell_job", `{"action":"wait","job_id":"job-1","wait_seconds":45}`); got != 60 {
+		t.Fatalf("expected shell_job wait timeout 60 (45+15), got %d", got)
+	}
+	if got := resolveSandboxToolTimeoutSeconds("read_file", `{"path":"a.txt"}`); got != 180 {
+		t.Fatalf("expected non-shell tool timeout 180, got %d", got)
+	}
+
+	// 2. streamOutputBuffer retains latest tail slice and preserves partial output with timeout footer.
+	var sb streamOutputBuffer
+	sb.WriteString("step-1\n" + strings.Repeat("x", maxControlPlanePartialOut) + "\nFINAL_PROGRESS_LINE")
+	formatted := sb.FormatWithFooter("[tool execution timed out after 75s waiting for sandbox response]")
+	if !strings.Contains(formatted, "... [earlier streamed output omitted]") || !strings.Contains(formatted, "FINAL_PROGRESS_LINE") || !strings.Contains(formatted, "timed out after 75s") {
+		t.Fatalf("unexpected formatted partial output: %q", formatted)
+	}
+
+	// 3. DownlinkExecTool propagates requested timeout_seconds to bridge.
+	hub := NewSessionHub()
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, newLazyMockAX(), nil, nil, hub, nil, "")
+	sess, cleanup := hub.RegisterBridge("default", "sb-timeout-test", builtin.ToolExecRunnerName)
+	defer cleanup()
+	var gotTimeout atomic.Int32
+	go func() {
+		dl := <-sess.Downlink
+		gotTimeout.Store(int32(dl.TimeoutSeconds))
+		code := 0
+		svc.RecordBridgeEvent(context.Background(), protocol.BridgeEvent{
+			Task: "sb-timeout-test", Atespace: "default", ReqID: dl.ReqID, ExecID: dl.ExecID,
+			SessionID: dl.SessionID, Type: protocol.EventToolExecDone, Tool: dl.ToolName,
+			Content: "done", ExitCode: &code,
+		})
+	}()
+	svc.markSandboxTouched("default", "sb-timeout-test")
+	exec := &lazySandboxExecutor{
+		svc:         svc,
+		ha:          domain.HarnessAgent{Atespace: "default", Name: "bot"},
+		boundTask:   "sb-timeout-test",
+		boundShared: true,
+	}
+	out, code, _ := exec.ExecuteTool(context.Background(), harness.SandboxToolCall{
+		ReqID: "req-tp", Atespace: "default", TaskName: "bot", SessionID: "s1",
+		ToolName: "run_shell", ToolArgs: `{"command":"make test","timeout_seconds":360}`,
+	})
+	if code != 0 || out != "done" || gotTimeout.Load() != 360 {
+		t.Fatalf("timeout propagation failed: code=%d out=%q gotTimeout=%d", code, out, gotTimeout.Load())
+	}
+}

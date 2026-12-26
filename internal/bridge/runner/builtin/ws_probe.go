@@ -1,11 +1,9 @@
 package builtin
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,8 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/bridge/runtime"
@@ -24,112 +20,10 @@ import (
 )
 
 const (
-	maxStreamEmitBytes = 128 * 1024
-	maxWSTreeEntries   = 500
-	maxWSReadBytes     = 256 * 1024
-	maxWSDiffBytes     = 512 * 1024
+	maxWSTreeEntries = 500
+	maxWSReadBytes   = 256 * 1024
+	maxWSDiffBytes   = 512 * 1024
 )
-
-type shellStreamWriter struct {
-	kind  string
-	write func(kind string, p []byte)
-}
-
-func (w shellStreamWriter) Write(p []byte) (int, error) {
-	if len(p) > 0 {
-		w.write(w.kind, p)
-	}
-	return len(p), nil
-}
-
-func (t *ToolExecutor) execRunShellStream(ctx context.Context, sessionEnv map[string]string, reqID, execID, sid, command string, timeoutSec int, emit runtime.EmitFunc) (string, int) {
-	if blocked := checkRestrictedShellCommand(command); blocked != "" {
-		return blocked, 1
-	}
-	tctx, cancel := context.WithTimeout(ctx, time.Duration(min(cmp.Or(max(timeoutSec, 0), 45), 180))*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "sh", "-c", command)
-	cmd.Dir = runtime.EffectiveWorkDir(t.workspaceDir)
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		return nil
-	}
-	cmd.WaitDelay = 2 * time.Second
-	cmd.Env = sanitizeShellEnv(os.Environ(), sessionEnv)
-
-	var (
-		mu          sync.Mutex
-		combined    bytes.Buffer
-		pending     strings.Builder
-		emitted     int
-		lastFlush   = time.Now()
-		pendingKind = "stdout"
-	)
-	flushLocked := func(force bool) {
-		if emit == nil || pending.Len() == 0 {
-			return
-		}
-		if !force && pending.Len() < 2048 && time.Since(lastFlush) < 200*time.Millisecond {
-			return
-		}
-		chunk := pending.String()
-		pending.Reset()
-		lastFlush = time.Now()
-		emit(protocol.BridgeEvent{
-			ReqID:     reqID,
-			ExecID:    execID,
-			SessionID: sid,
-			Type:      protocol.EventToolOutput,
-			Tool:      "run_shell",
-			Content:   chunk,
-			Meta:      map[string]any{"stream": pendingKind},
-			Timestamp: time.Now(),
-		})
-	}
-	onChunk := func(kind string, p []byte) {
-		mu.Lock()
-		if combined.Len() < maxStreamEmitBytes {
-			rem := maxStreamEmitBytes - combined.Len()
-			combined.Write(p[:min(len(p), rem)])
-		}
-		if emit != nil && emitted < maxStreamEmitBytes {
-			take := min(len(p), maxStreamEmitBytes-emitted)
-			if pending.Len() > 0 && pendingKind != kind {
-				flushLocked(true)
-			}
-			pendingKind = kind
-			pending.WriteString(sanitizeShellChunk(p[:take]))
-			emitted += take
-			flushLocked(false)
-		}
-		mu.Unlock()
-	}
-	cmd.Stdout = shellStreamWriter{kind: "stdout", write: onChunk}
-	cmd.Stderr = shellStreamWriter{kind: "stderr", write: onChunk}
-
-	err := cmd.Run()
-
-	mu.Lock()
-	flushLocked(true)
-	rawOut := sanitizeShellOutput(combined.String())
-	mu.Unlock()
-
-	text := runtime.TruncateToolText(rawOut, 16*1024)
-	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
-		return cmp.Or(text, "(command succeeded with empty output)"), 0
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return cmp.Or(text, err.Error()), ee.ExitCode()
-	} else if err != nil {
-		return cmp.Or(text, err.Error()), 1
-	}
-	return cmp.Or(text, "(command succeeded with empty output)"), 0
-}
 
 type wsTreeNode struct {
 	Path      string    `json:"path"`
@@ -158,7 +52,7 @@ func (t *ToolExecutor) execWSTree(ctx context.Context, rawArgs string) (string, 
 	truncated := false
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil || p == root {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entries during workspace tree probe
 		}
 		if d.IsDir() && skipWalkDirs[d.Name()] {
 			return filepath.SkipDir
@@ -169,7 +63,7 @@ func (t *ToolExecutor) execWSTree(ctx context.Context, rawArgs string) (string, 
 		}
 		rel, rerr := filepath.Rel(wsBase, p)
 		if rerr != nil {
-			return nil
+			return nil //nolint:nilerr // skip non-relative path
 		}
 		rel = filepath.ToSlash(rel)
 		if rel == ".ax" || strings.HasPrefix(rel, ".ax/") {

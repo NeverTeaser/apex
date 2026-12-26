@@ -65,7 +65,7 @@ func CallLLMStream(ctx context.Context, httpClient *http.Client, req LLMStreamRe
 	}
 	switch strings.ToLower(strings.TrimSpace(req.ModelCfg.Protocol)) {
 	case "anthropic-messages", "anthropic", "messages":
-		return c.callAnthropicMessagesStream(ctx, req.ReqID, req.Messages, opts, usage, emit, true)
+		return c.callAnthropicMessagesStream(ctx, req.ReqID, req.Messages, opts, usage, emit, anthStreamFlags{includeReasoning: true, includeCacheControl: true})
 	case "openai-responses", "responses":
 		return c.callOpenAIResponsesStream(ctx, req.ReqID, req.Messages, opts, usage, emit, true)
 	default:
