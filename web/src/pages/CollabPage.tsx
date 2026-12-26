@@ -9,7 +9,7 @@ import { CollabFlowGraph } from '../components/CollabFlowGraph';
 import { SwarmChatMessage } from '../components/SwarmChatMessage';
 import { memberDotClass, SwarmStatusStrip } from '../components/SwarmStatusStrip';
 import { SwarmWorkspace, type SwarmTab } from '../components/SwarmWorkspace';
-import { TeamRosterEditor } from '../components/TeamRosterEditor';
+import { TeamRosterEditor, validateExpertCallsign } from '../components/TeamRosterEditor';
 import { TraceDrawer } from '../components/TraceDrawer';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
@@ -552,7 +552,8 @@ export function CollabPage({
     const seenRoster = new Set<string>();
     for (const item of f.roster) {
       const nm = (item.name || '').trim().toLowerCase();
-      if (!nm) return onNotify(t('请为每位预置专家填写角色标识', 'Please provide a callsign for each preset expert'), 'err');
+      const bad = validateExpertCallsign(nm, t);
+      if (bad) return onNotify(t('预置专家 @{name}：{err}', 'Preset expert @{name}: {err}', { name: nm || 'unnamed', err: bad }), 'err');
       if (seenRoster.has(nm)) return onNotify(t('预置专家角色标识 @{name} 重复', 'Duplicate preset expert callsign @{name}', { name: nm }), 'err');
       seenRoster.add(nm);
     }

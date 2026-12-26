@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
@@ -45,28 +46,34 @@ func formatStateSummary(states map[string]string) string {
 	return strings.Join(parts, ", ")
 }
 
-func (s *HubService) computeSwarmStates(ctx context.Context, sw domain.Swarm, members []domain.SwarmMember) (map[string]string, map[string]string, []domain.SwarmBlockedMember) {
-	states := make(map[string]string, len(members))
-	activities := make(map[string]string, len(members))
+func (s *HubService) loadPendingApprovalsByRun(ctx context.Context, atespace string) map[string]domain.ToolApproval {
 	pendingByRun := map[string]domain.ToolApproval{}
-	hasActive := false
-	for _, m := range members {
-		if !m.Killed && m.ActiveRunID != "" {
-			hasActive = true
-			break
-		}
-	}
-	if hasActive {
-		if as, ok := s.meta.(toolApprovalStore); ok {
-			if aps, err := as.ListToolApprovals(ctx, sw.Atespace, "pending", "", 64); err == nil {
-				for _, ap := range aps {
-					if ap.RunID != "" {
-						pendingByRun[ap.RunID] = ap
-					}
+	if as, ok := s.meta.(toolApprovalStore); ok {
+		if aps, err := as.ListToolApprovals(ctx, atespace, "pending", "", 64); err == nil {
+			for _, ap := range aps {
+				if ap.RunID != "" {
+					pendingByRun[ap.RunID] = ap
 				}
 			}
 		}
 	}
+	return pendingByRun
+}
+
+func (s *HubService) computeSwarmStates(ctx context.Context, sw domain.Swarm, members []domain.SwarmMember) (map[string]string, map[string]string, []domain.SwarmBlockedMember) {
+	var pendingByRun map[string]domain.ToolApproval
+	for _, m := range members {
+		if !m.Killed && m.ActiveRunID != "" {
+			pendingByRun = s.loadPendingApprovalsByRun(ctx, sw.Atespace)
+			break
+		}
+	}
+	return s.computeSwarmStatesWithApprovals(ctx, sw, members, pendingByRun)
+}
+
+func (s *HubService) computeSwarmStatesWithApprovals(ctx context.Context, sw domain.Swarm, members []domain.SwarmMember, pendingByRun map[string]domain.ToolApproval) (map[string]string, map[string]string, []domain.SwarmBlockedMember) {
+	states := make(map[string]string, len(members))
+	activities := make(map[string]string, len(members))
 	now := s.swarmNow()
 	var blocked []domain.SwarmBlockedMember
 	for _, m := range members {
@@ -156,15 +163,28 @@ func (s *HubService) GetSwarmSnapshot(ctx context.Context, swarmID, teamID, sess
 		return domain.SwarmSnapshot{}, errInvalid("swarm_id or team_id is required")
 	}
 
-	members, err := ss.ListSwarmMembers(ctx, sw.ID)
-	if err != nil {
-		return domain.SwarmSnapshot{}, errUp(err)
+	var (
+		members []domain.SwarmMember
+		posts   []domain.SwarmPost
+		memErr  error
+		postErr error
+		wg      sync.WaitGroup
+	)
+	wg.Go(func() { members, memErr = ss.ListSwarmMembers(ctx, sw.ID) })
+	wg.Go(func() { posts, postErr = ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts) })
+	wg.Wait()
+	if memErr != nil {
+		return domain.SwarmSnapshot{}, errUp(memErr)
 	}
-	posts, err := ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts)
-	if err != nil {
-		return domain.SwarmSnapshot{}, errUp(err)
+	if postErr != nil {
+		return domain.SwarmSnapshot{}, errUp(postErr)
 	}
-	totalPosts, _ := ss.CountSwarmPosts(ctx, sw.ID)
+	totalPosts := len(posts)
+	if len(posts) >= swarmSnapshotPosts {
+		if cnt, cerr := ss.CountSwarmPosts(ctx, sw.ID); cerr == nil && cnt > totalPosts {
+			totalPosts = cnt
+		}
+	}
 	states, activities, blocked := s.computeSwarmStates(ctx, *sw, members)
 	asks := swarmcore.OpenAsks(sw.Done != nil, members, posts, states)
 
@@ -311,8 +331,7 @@ func (s *HubService) SwarmRead(ctx context.Context, swarmID, atespace, callerMem
 		filtered = filtered[len(filtered)-limit:]
 	}
 	if idx >= 0 && lastSeq > me.LastReadSeq {
-		me.LastReadSeq = lastSeq
-		_ = ss.UpsertSwarmMember(ctx, me)
+		_ = ss.AdvanceSwarmMemberReadSeq(ctx, sw.ID, actor, lastSeq)
 	}
 	states, _, _ := s.computeSwarmStates(ctx, *sw, members)
 	lines := make([]string, 0, len(filtered)+2)

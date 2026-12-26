@@ -219,8 +219,8 @@ func TestRunShellBackgroundJobsWaitStopTimeoutAndCleanup(t *testing.T) {
 	stopOut, stopCode, _ := te.ExecuteSingleTool(ctx, protocol.DownlinkMessage{
 		ReqID: "req-bg-5", ExecID: "exec-bg-5", ToolName: "shell_job", ToolArgs: string(stopArgs),
 	})
-	if stopCode != 0 || !strings.Contains(stopOut, "status: stopped") {
-		t.Fatalf("stop failed: code=%d out=%q", stopCode, stopOut)
+	if stopCode != 0 || !strings.Contains(stopOut, "status: stopped") || (!strings.Contains(stopOut, "exit_code: 143") && !strings.Contains(stopOut, "exit_code: 137")) {
+		t.Fatalf("stop failed or non-POSIX signal exit code: code=%d out=%q", stopCode, stopOut)
 	}
 
 	// 5. Background job timeout marks timed_out with exit_code 124.

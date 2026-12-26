@@ -102,6 +102,7 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 		cleanup     func()
 		err         error
 	)
+	toolTimeoutSec := resolveSandboxToolTimeoutSeconds(req.ToolName, req.ToolArgs)
 	for attempt := range 2 {
 		sbTask, sharedAgent = "", false
 		if attempt == 0 {
@@ -136,7 +137,6 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 			e.mu.Unlock()
 		}
 		execID = "exec-" + strings.TrimPrefix(NewReqID(), "req-")
-		toolTimeoutSec := resolveSandboxToolTimeoutSeconds(req.ToolName, req.ToolArgs)
 		evCh, cleanup, err = e.svc.hub.OpenToolExec(e.ha.Atespace, sbTask, protocol.DownlinkMessage{
 			Type:           protocol.DownlinkExecTool,
 			ReqID:          req.ReqID,
@@ -165,7 +165,7 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 	}
 	defer cleanup()
 
-	waitSec := resolveSandboxToolTimeoutSeconds(req.ToolName, req.ToolArgs) + 20
+	waitSec := toolTimeoutSec + 20
 	timer := time.NewTimer(time.Duration(waitSec) * time.Second)
 	defer timer.Stop()
 	var partialOut streamOutputBuffer

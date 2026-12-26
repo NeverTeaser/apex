@@ -88,8 +88,7 @@ func (s *HubService) SwarmWait(ctx context.Context, swarmID, atespace, callerMem
 	}
 doneWait:
 	if last > me.LastReadSeq {
-		me.LastReadSeq = last
-		_ = ss.UpsertSwarmMember(ctx, me)
+		_ = ss.AdvanceSwarmMemberReadSeq(ctx, sw.ID, actor, last)
 	}
 	var lines []string
 	for _, p := range found {
@@ -128,6 +127,7 @@ func (s *HubService) SwarmTitle(ctx context.Context, swarmID, atespace, callerMe
 	if err := ss.UpdateSwarm(ctx, *sw); err != nil {
 		return nil, errUp(err)
 	}
+	s.clearSwarmRuntimeState(sw.ID, "")
 	s.notifySwarmWaiters(sw.ID)
 	return sw, nil
 }
@@ -205,7 +205,7 @@ func (s *HubService) SwarmModel(ctx context.Context, req domain.SwarmModelReques
 	if !ok {
 		return nil, errUnavail("当前存储不支持 Swarm 协作引擎")
 	}
-	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", "", req.CallerMember, req.As)
+	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", req.Atespace, req.CallerMember, req.As)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (s *HubService) SwarmKill(ctx context.Context, req domain.SwarmKillRequest)
 	if !ok {
 		return nil, errUnavail("当前存储不支持 Swarm 协作引擎")
 	}
-	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", "", req.CallerMember, req.As)
+	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", req.Atespace, req.CallerMember, req.As)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +292,7 @@ func (s *HubService) SwarmKill(ctx context.Context, req domain.SwarmKillRequest)
 		m.Killed = true
 		m.ActiveRunID = ""
 		_ = ss.UpsertSwarmMember(ctx, m)
+		s.clearSwarmRuntimeState(sw.ID, m.Name)
 		s.deleteSwarmWorkerRuntime(ctx, sw.Atespace, m.TaskName)
 		killed = append(killed, m.Name)
 	}
@@ -305,7 +306,7 @@ func (s *HubService) SwarmChannel(ctx context.Context, req domain.SwarmChannelRe
 	if !ok {
 		return nil, errUnavail("当前存储不支持 Swarm 协作引擎")
 	}
-	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", "", req.CallerMember, req.As)
+	sw, actor, _, err := s.resolveSwarmActor(ctx, req.SwarmID, "", "", req.Atespace, req.CallerMember, req.As)
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +415,7 @@ func (s *HubService) SwarmEnd(ctx context.Context, swarmID, summary string) (*do
 	if err := ss.UpdateSwarm(ctx, *sw); err != nil {
 		return nil, errUp(err)
 	}
+	s.clearSwarmRuntimeState(sw.ID, "")
 	s.notifySwarmWaiters(sw.ID)
 	return sw, nil
 }

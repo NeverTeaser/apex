@@ -1,12 +1,25 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { runnerDisplayName } from '../lib/format';
-import { localizeTemplate, useI18n } from '../lib/i18n';
+import { localizeTemplate, useI18n, type TranslateFn } from '../lib/i18n';
 import type { AgentTemplate, MCPServerItem, ModelConfig, SkillItem, TeamExpert } from '../types/api';
 import { Badge, Btn, CLS, Field, Select, ToggleChip, toggleItem } from './ui';
 
+const CALLSIGN_RE = /^[a-z][a-z0-9_-]{0,23}$/;
+const GROUP_NUM_RE = /-\d+$/;
+const RESERVED_CALLSIGNS = new Set(['coordinator', 'you', 'monitor', 'all', 'everyone', 'swarm', 'user', 'me', 'system']);
+
 function sanitizeCallsign(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+}
+
+export function validateExpertCallsign(raw: string, t: TranslateFn): string {
+  const name = raw.trim().toLowerCase();
+  if (!name) return t('角色标识不能为空', 'Callsign is required');
+  if (!CALLSIGN_RE.test(name)) return t('需以小写字母开头，仅含小写字母、数字、- 和 _，最长 24 位', 'Start with a lowercase letter; use a-z, 0-9, -, _ up to 24 chars');
+  if (RESERVED_CALLSIGNS.has(name)) return t('"{name}" 为系统保留名称', '"{name}" is a reserved name', { name });
+  if (GROUP_NUM_RE.test(name)) return t('不能以 -数字 结尾', 'Cannot end with -digits');
+  return '';
 }
 
 export function TeamRosterEditor({
@@ -72,10 +85,10 @@ export function TeamRosterEditor({
   const addExpert = () => {
     const used = new Set(roster.map((e) => e.name.toLowerCase()));
     let idx = roster.length + 1;
-    let name = `expert-${idx}`;
+    let name = `expert${idx}`;
     while (used.has(name)) {
       idx += 1;
-      name = `expert-${idx}`;
+      name = `expert${idx}`;
     }
     const next = [...roster, { name, title: '', description: '', system_prompt: '', runner: '', model_config_id: '', skill_ids: [], mcp_bindings: [], auto_join: true }];
     onChange(next);
@@ -167,6 +180,7 @@ export function TeamRosterEditor({
         <div className="space-y-2">
           {roster.map((item, idx) => {
             const isOpen = expandedIdx === idx;
+            const callsignErr = validateExpertCallsign(item.name || '', t);
             const boundMCPIDs = (item.mcp_bindings ?? []).map((b) => b.mcp_id);
             const skillCount = item.skill_ids?.length ?? 0;
             const mcpCount = boundMCPIDs.length;
@@ -206,8 +220,9 @@ export function TeamRosterEditor({
                           value={item.name}
                           onChange={(e) => updateItem(idx, { name: sanitizeCallsign(e.target.value) })}
                           placeholder="backend"
-                          className={`${CLS.input} font-mono`}
+                          className={`${CLS.input} font-mono ${callsignErr ? 'border-red-400 focus:border-red-500 dark:border-red-500/70' : ''}`}
                         />
+                        {callsignErr && <div className="mt-1 text-[11px] text-red-600 dark:text-red-400">{callsignErr}</div>}
                       </Field>
                       <Field label={t('专家职称', 'Title')}>
                         <input

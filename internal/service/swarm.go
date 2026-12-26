@@ -32,6 +32,7 @@ type swarmStore interface {
 	FindSwarmMemberByRun(ctx context.Context, runID string) (*domain.SwarmMember, error)
 	ClaimSwarmMemberTurn(ctx context.Context, swarmID, name, runID string, lastReadSeq, wokeAtSeq int) (bool, error)
 	ReleaseSwarmMemberTurn(ctx context.Context, swarmID, name, expectedRunID string) error
+	AdvanceSwarmMemberReadSeq(ctx context.Context, swarmID, name string, lastReadSeq int) error
 	AppendSwarmPost(ctx context.Context, post domain.SwarmPost) (domain.SwarmPost, error)
 	UpdateSwarmPostRecipients(ctx context.Context, swarmID string, seq int, to []string) error
 	ListSwarmPosts(ctx context.Context, swarmID string, afterSeq, limit int) ([]domain.SwarmPost, error)
@@ -65,6 +66,31 @@ func (s *HubService) notifySwarmWaiters(swarmID string) {
 	s.swarmMu.Unlock()
 	for _, ch := range ws {
 		close(ch)
+	}
+}
+
+func (s *HubService) clearSwarmRuntimeState(swarmID, memberName string) {
+	if swarmID == "" {
+		return
+	}
+	s.swarmMu.Lock()
+	defer s.swarmMu.Unlock()
+	if memberName != "" {
+		key := swarmID + ":" + memberName
+		delete(s.swarmEndedTurn, key)
+		delete(s.swarmRetryAfter, key)
+		return
+	}
+	prefix := swarmID + ":"
+	for k := range s.swarmEndedTurn {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.swarmEndedTurn, k)
+		}
+	}
+	for k := range s.swarmRetryAfter {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.swarmRetryAfter, k)
+		}
 	}
 }
 
@@ -239,11 +265,18 @@ func (s *HubService) ListSwarms(ctx context.Context, teamID string, limit int) (
 		return nil, errUp(err)
 	}
 	out := make([]domain.SwarmInfo, 0, len(list))
+	pendingByRun := s.loadPendingApprovalsByRun(ctx, ns)
 	for _, sw := range list {
 		members, _ := ss.ListSwarmMembers(ctx, sw.ID)
-		posts, _ := ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts)
-		states, _, blocked := s.computeSwarmStates(ctx, sw, members)
+		states, _, blocked := s.computeSwarmStatesWithApprovals(ctx, sw, members, pendingByRun)
 		counts := countMemberStates(states)
+		var asks []int
+		if sw.Done == nil {
+			posts, _ := ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts)
+			asks = swarmcore.OpenAsks(false, members, posts, states)
+		} else {
+			asks = []int{}
+		}
 		out = append(out, domain.SwarmInfo{
 			ID:              sw.ID,
 			Atespace:        sw.Atespace,
@@ -256,7 +289,7 @@ func (s *HubService) ListSwarms(ctx context.Context, teamID string, limit int) (
 			Done:            sw.Done,
 			Counts:          counts,
 			Stalls:          sw.Monitor.Alerts,
-			Asks:            swarmcore.OpenAsks(sw.Done != nil, members, posts, states),
+			Asks:            asks,
 			Blocked:         blocked,
 		})
 	}

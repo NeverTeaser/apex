@@ -238,6 +238,17 @@ func (s *Store) ReleaseSwarmMemberTurn(ctx context.Context, swarmID, name, expec
 	)
 }
 
+func (s *Store) AdvanceSwarmMemberReadSeq(ctx context.Context, swarmID, name string, lastReadSeq int) error {
+	if lastReadSeq <= 0 {
+		return nil
+	}
+	return s.exec(ctx,
+		`UPDATE agent_swarm_members SET last_read_seq=GREATEST(last_read_seq, $3), updated_at=NOW()
+		 WHERE swarm_id=$1 AND name=$2 AND last_read_seq < $3`,
+		swarmID, name, lastReadSeq,
+	)
+}
+
 func (s *Store) AppendSwarmPost(ctx context.Context, post domain.SwarmPost) (domain.SwarmPost, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

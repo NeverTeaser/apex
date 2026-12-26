@@ -139,7 +139,7 @@ func (s *HubService) buildHarnessSwarmTools(ha domain.HarnessAgent, dl protocol.
 			if err := json.Unmarshal([]byte(rawArgs), &a); err != nil {
 				return fmt.Sprintf("invalid swarm_model args: %v", err), 1
 			}
-			a.SwarmID, a.CallerMember = swarmID, member
+			a.SwarmID, a.Atespace, a.CallerMember = swarmID, ns, member
 			res, err := s.SwarmModel(ctx, a)
 			if err != nil {
 				return fmt.Sprintf("swarm_model failed: %v", err), 1
@@ -152,7 +152,7 @@ func (s *HubService) buildHarnessSwarmTools(ha domain.HarnessAgent, dl protocol.
 			if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Name) == "" {
 				return "swarm_kill requires name", 1
 			}
-			a.SwarmID, a.CallerMember = swarmID, member
+			a.SwarmID, a.Atespace, a.CallerMember = swarmID, ns, member
 			res, err := s.SwarmKill(ctx, a)
 			if err != nil {
 				return fmt.Sprintf("swarm_kill failed: %v", err), 1
@@ -165,7 +165,7 @@ func (s *HubService) buildHarnessSwarmTools(ha domain.HarnessAgent, dl protocol.
 			if err := json.Unmarshal([]byte(rawArgs), &a); err != nil {
 				return fmt.Sprintf("invalid swarm_channel args: %v", err), 1
 			}
-			a.SwarmID, a.CallerMember = swarmID, member
+			a.SwarmID, a.Atespace, a.CallerMember = swarmID, ns, member
 			res, err := s.SwarmChannel(ctx, a)
 			if err != nil {
 				return fmt.Sprintf("swarm_channel failed: %v", err), 1

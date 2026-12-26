@@ -173,7 +173,7 @@ func (s *HubService) SwarmAdd(ctx context.Context, req domain.SwarmAddRequest) (
 	}
 	if briefPost.Seq > adder.LastReadSeq {
 		adder.LastReadSeq = briefPost.Seq
-		_ = ss.UpsertSwarmMember(ctx, adder)
+		_ = ss.AdvanceSwarmMemberReadSeq(ctx, sw.ID, adder.Name, briefPost.Seq)
 	}
 
 	now := s.swarmNow()
@@ -282,6 +282,9 @@ func (s *HubService) SwarmAdd(ctx context.Context, req domain.SwarmAddRequest) (
 		if cerr != nil && !strings.Contains(strings.ToLower(cerr.Error()), "already exists") && !strings.Contains(strings.ToLower(cerr.Error()), "已存在") {
 			mem.Killed = true
 			_ = ss.UpsertSwarmMember(ctx, mem)
+			if idx := slices.IndexFunc(members, func(x domain.SwarmMember) bool { return x.Name == mem.Name }); idx >= 0 {
+				members[idx].Killed = true
+			}
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", mem.Name, cerr))
 			continue
 		}
@@ -390,6 +393,7 @@ func (s *HubService) SwarmPost(ctx context.Context, req domain.SwarmPostRequest)
 		sw.Done = &domain.SwarmDone{Seq: post.Seq, At: post.Time, Summary: clipStr(swarmcore.DoneSummary(text), 2000)}
 		sw.Monitor.QuietSince = nil
 		swarmDirty = true
+		s.clearSwarmRuntimeState(sw.ID, "")
 		for _, m := range members {
 			if m.Role != "worker" || m.Killed {
 				continue

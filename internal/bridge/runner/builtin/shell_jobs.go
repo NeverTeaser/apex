@@ -260,7 +260,12 @@ func (m *shellJobManager) Start(t *ToolExecutor, sessionEnv map[string]string, c
 func exitCodeOf(err error, fallback int) int {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return ee.ExitCode()
+		if code := ee.ExitCode(); code >= 0 {
+			return code
+		}
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
 	}
 	return fallback
 }

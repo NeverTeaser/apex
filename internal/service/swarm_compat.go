@@ -47,6 +47,7 @@ func (s *HubService) cleanupTeamSwarms(ctx context.Context, teamID string) {
 				s.deleteSwarmWorkerRuntime(ctx, sw.Atespace, m.TaskName)
 			}
 		}
+		s.clearSwarmRuntimeState(sw.ID, "")
 	}
 	_ = ss.DeleteSwarmsByTeam(ctx, teamID)
 }

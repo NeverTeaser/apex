@@ -239,6 +239,7 @@ type SwarmPostRequest struct {
 
 type SwarmChannelRequest struct {
 	SwarmID      string `json:"swarm_id,omitempty"`
+	Atespace     string `json:"atespace,omitempty"`
 	CallerMember string `json:"caller_member,omitempty"`
 	As           string `json:"as,omitempty"`
 	Action       string `json:"action"` // list | create | subscribe | unsubscribe | archive
@@ -247,6 +248,7 @@ type SwarmChannelRequest struct {
 
 type SwarmModelRequest struct {
 	SwarmID       string `json:"swarm_id,omitempty"`
+	Atespace      string `json:"atespace,omitempty"`
 	CallerMember  string `json:"caller_member,omitempty"`
 	As            string `json:"as,omitempty"`
 	Name          string `json:"name,omitempty"`
@@ -256,6 +258,7 @@ type SwarmModelRequest struct {
 
 type SwarmKillRequest struct {
 	SwarmID      string `json:"swarm_id,omitempty"`
+	Atespace     string `json:"atespace,omitempty"`
 	CallerMember string `json:"caller_member,omitempty"`
 	As           string `json:"as,omitempty"`
 	Name         string `json:"name"`

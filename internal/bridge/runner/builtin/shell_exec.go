@@ -392,7 +392,7 @@ func (t *ToolExecutor) execRunShellStream(ctx context.Context, sessionEnv map[st
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return cmp.Or(text, err.Error()), ee.ExitCode()
+		return cmp.Or(text, err.Error()), exitCodeOf(err, 1)
 	} else if err != nil {
 		return cmp.Or(text, err.Error()), 1
 	}

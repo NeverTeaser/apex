@@ -219,3 +219,10 @@ test('NewSessionModal stays restrained (no model/memory/skill/mcp pickers) and o
   assert.ok(!src.includes('setModelID'), 'NewSessionModal must not allow selecting a model override');
   assert.ok(!src.includes('setMemIDs') && !src.includes('setSkillIDs') && !src.includes('setMCPIDs'), 'NewSessionModal must not expose memory/skill/mcp pickers');
 });
+
+test('TeamRosterEditor generates valid callsigns without -digits suffix and validates reserved names', () => {
+  const src = read('web/src/components/TeamRosterEditor.tsx');
+  assert.ok(!src.includes('`expert-${idx}`'), 'default expert callsign must not use -digits suffix reserved for numbered groups');
+  assert.ok(src.includes('`expert${idx}`'), 'default expert callsign should be expert1/expert2/...');
+  assert.ok(src.includes('export function validateExpertCallsign'), 'TeamRosterEditor must export validateExpertCallsign');
+});

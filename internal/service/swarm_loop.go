@@ -145,9 +145,13 @@ func (s *HubService) sweepSwarm(ctx context.Context, swarmID string) {
 		retryKey := sw.ID + ":" + m.Name
 		s.swarmMu.Lock()
 		retryUntil := s.swarmRetryAfter[retryKey]
+		if !retryUntil.IsZero() && !now.Before(retryUntil) {
+			delete(s.swarmRetryAfter, retryKey)
+			retryUntil = time.Time{}
+		}
 		endedWokeSeq := s.swarmEndedTurn[retryKey]
 		s.swarmMu.Unlock()
-		if !retryUntil.IsZero() && now.Before(retryUntil) {
+		if !retryUntil.IsZero() {
 			continue
 		}
 		if len(todo) > 0 {
@@ -419,53 +423,59 @@ func (s *HubService) onSwarmRunCompleted(ctx context.Context, run *domain.AgentR
 	delete(s.swarmRetryAfter, mem.SwarmID+":"+mem.Name)
 	s.swarmMu.Unlock()
 
-	sw, serr := ss.GetSwarm(ctx, mem.SwarmID)
-	if serr != nil || sw == nil {
-		return true
-	}
-	members, _ := ss.ListSwarmMembers(ctx, sw.ID)
-	posts, _ := ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts)
+	func() {
+		unlock := s.swarmLocks.Lock("swarm:" + mem.SwarmID)
+		defer unlock()
 
-	if status != "completed" {
-		target := defaultStr(mem.Parent, domain.SwarmCoordinator)
-		if mem.Role == domain.SwarmCoordinator {
-			target = domain.SwarmYou
+		sw, serr := ss.GetSwarm(ctx, mem.SwarmID)
+		if serr != nil || sw == nil {
+			return
 		}
-		_, _ = ss.AppendSwarmPost(ctx, domain.SwarmPost{
-			SwarmID:    sw.ID,
-			Agent:      mem.Name,
-			Text:       fmt.Sprintf("@%s 执行异常（%s）: %s", target, status, defaultStr(errMsg, status)),
-			To:         []string{target},
-			Kind:       "error",
-			RunID:      run.ID,
-			DurationMs: run.DurationMs,
-			Time:       s.swarmNow(),
-		})
-	} else if mem.Role == domain.SwarmCoordinator {
-		// If coordinator answered directly without spawning any workers and didn't post to the board,
-		// auto-wrap its direct reply as a [done] summary so simple tasks complete cleanly.
-		hasWorkers := slices.ContainsFunc(members, func(x domain.SwarmMember) bool { return x.Role == "worker" && !x.Killed })
-		postedSinceWake := slices.ContainsFunc(posts, func(p domain.SwarmPost) bool { return p.Agent == domain.SwarmCoordinator && p.Seq > mem.WokeAtSeq })
-		if !hasWorkers && !postedSinceWake && strings.TrimSpace(content) != "" {
-			post, perr := ss.AppendSwarmPost(ctx, domain.SwarmPost{
+		members, _ := ss.ListSwarmMembers(ctx, sw.ID)
+		posts, _ := ss.ListSwarmPosts(ctx, sw.ID, 0, swarmSnapshotPosts)
+
+		if status != "completed" {
+			target := defaultStr(mem.Parent, domain.SwarmCoordinator)
+			if mem.Role == domain.SwarmCoordinator {
+				target = domain.SwarmYou
+			}
+			_, _ = ss.AppendSwarmPost(ctx, domain.SwarmPost{
 				SwarmID:    sw.ID,
-				Agent:      domain.SwarmCoordinator,
-				Text:       "[done] " + strings.TrimSpace(content),
-				To:         []string{},
-				Kind:       "done",
-				Artifacts:  arts,
+				Agent:      mem.Name,
+				Text:       fmt.Sprintf("@%s 执行异常（%s）: %s", target, status, defaultStr(errMsg, status)),
+				To:         []string{target},
+				Kind:       "error",
 				RunID:      run.ID,
 				DurationMs: run.DurationMs,
 				Time:       s.swarmNow(),
 			})
-			if perr == nil {
-				sw.Done = &domain.SwarmDone{Seq: post.Seq, At: post.Time, Summary: clipStr(strings.TrimSpace(content), 2000)}
-				_ = ss.UpdateSwarm(ctx, *sw)
+		} else if mem.Role == domain.SwarmCoordinator && sw.Done == nil {
+			// If coordinator answered directly without spawning any workers and didn't post to the board,
+			// auto-wrap its direct reply as a [done] summary so simple tasks complete cleanly.
+			hasWorkers := slices.ContainsFunc(members, func(x domain.SwarmMember) bool { return x.Role == "worker" && !x.Killed })
+			postedSinceWake := slices.ContainsFunc(posts, func(p domain.SwarmPost) bool { return p.Agent == domain.SwarmCoordinator && p.Seq > mem.WokeAtSeq })
+			if !hasWorkers && !postedSinceWake && strings.TrimSpace(content) != "" {
+				post, perr := ss.AppendSwarmPost(ctx, domain.SwarmPost{
+					SwarmID:    sw.ID,
+					Agent:      domain.SwarmCoordinator,
+					Text:       "[done] " + strings.TrimSpace(content),
+					To:         []string{},
+					Kind:       "done",
+					Artifacts:  arts,
+					RunID:      run.ID,
+					DurationMs: run.DurationMs,
+					Time:       s.swarmNow(),
+				})
+				if perr == nil {
+					sw.Done = &domain.SwarmDone{Seq: post.Seq, At: post.Time, Summary: clipStr(strings.TrimSpace(content), 2000)}
+					_ = ss.UpdateSwarm(ctx, *sw)
+					s.clearSwarmRuntimeState(sw.ID, "")
+				}
 			}
 		}
-	}
+	}()
 
-	s.notifySwarmWaiters(sw.ID)
-	s.kickSwarmSweep(sw.ID)
+	s.notifySwarmWaiters(mem.SwarmID)
+	s.kickSwarmSweep(mem.SwarmID)
 	return true
 }

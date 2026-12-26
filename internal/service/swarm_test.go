@@ -475,3 +475,156 @@ func TestClipStrPreservesUTF8Boundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestSwarmWaitDoesNotClobberConcurrentMemberUpdates(t *testing.T) {
+	svc, meta, _ := newSwarmTestService(t)
+	ctx := context.Background()
+
+	team, err := svc.CreateTeam(ctx, domain.CreateTeamRequest{
+		ID: "swarm-race", Name: "Race Guard Team", LeaderRunner: "omp",
+		AllowedTemplates: []string{"omp"}, MaxSubagents: 4,
+	})
+	if err != nil {
+		t.Fatalf("CreateTeam failed: %v", err)
+	}
+	sw, err := svc.EnsureTeamSwarm(ctx, team.ID, "sess-race", "Race Test")
+	if err != nil {
+		t.Fatalf("EnsureTeamSwarm failed: %v", err)
+	}
+	// Insert a worker directly in waiting state.
+	if err := meta.UpsertSwarmMember(ctx, domain.SwarmMember{
+		SwarmID: sw.ID, Name: "worker", Role: "worker", TaskName: "sub-race-worker",
+		SessionID: "sw-race-worker", Runtime: "omp", Model: "gpt-4o-mini",
+		ModelConfigID: "mc-default", Parent: domain.SwarmCoordinator, LastReadSeq: 0,
+	}); err != nil {
+		t.Fatalf("UpsertSwarmMember failed: %v", err)
+	}
+
+	waitDone := make(chan error, 1)
+	go func() {
+		_, werr := svc.SwarmWait(ctx, sw.ID, "default", "worker", nil, false, 10)
+		waitDone <- werr
+	}()
+
+	// Wait until the waiter subscription is registered, then concurrently switch model AND post a message.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		svc.swarmMu.Lock()
+		nWaiters := len(svc.swarmWaiters[sw.ID])
+		svc.swarmMu.Unlock()
+		if nWaiters > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if _, err := svc.SwarmModel(ctx, domain.SwarmModelRequest{
+		SwarmID: sw.ID, Atespace: "default", CallerMember: domain.SwarmCoordinator,
+		Name: "worker", ModelConfigID: "mc-pro",
+	}); err != nil {
+		t.Fatalf("SwarmModel failed: %v", err)
+	}
+	post, err := svc.SwarmPost(ctx, domain.SwarmPostRequest{
+		SwarmID: sw.ID, Atespace: "default", CallerMember: domain.SwarmCoordinator,
+		Text: "@worker please proceed with pro model",
+	})
+	if err != nil {
+		t.Fatalf("SwarmPost failed: %v", err)
+	}
+	if werr := <-waitDone; werr != nil {
+		t.Fatalf("SwarmWait failed: %v", werr)
+	}
+
+	members, err := meta.ListSwarmMembers(ctx, sw.ID)
+	if err != nil {
+		t.Fatalf("ListSwarmMembers failed: %v", err)
+	}
+	var got *domain.SwarmMember
+	for i := range members {
+		if members[i].Name == "worker" {
+			got = &members[i]
+			break
+		}
+	}
+	if got == nil {
+		t.Fatal("worker member missing")
+	}
+	if got.ModelConfigID != "mc-pro" || got.Model != "gpt-5-pro" {
+		t.Fatalf("SwarmWait clobbered concurrent SwarmModel update: got model=%q mc=%q", got.Model, got.ModelConfigID)
+	}
+	if got.LastReadSeq < post.Seq {
+		t.Fatalf("expected LastReadSeq >= %d, got %d", post.Seq, got.LastReadSeq)
+	}
+}
+
+func TestSwarmCrossTenantGuardsAndRuntimeMapCleanup(t *testing.T) {
+	svc, meta, _ := newSwarmTestService(t)
+	ctx := context.Background()
+
+	team, err := svc.CreateTeam(ctx, domain.CreateTeamRequest{
+		ID: "swarm-sec", Name: "Sec Team", LeaderRunner: "omp",
+		AllowedTemplates: []string{"omp"}, MaxSubagents: 4,
+	})
+	if err != nil {
+		t.Fatalf("CreateTeam failed: %v", err)
+	}
+	sw, err := svc.EnsureTeamSwarm(ctx, team.ID, "sess-sec", "Sec Test")
+	if err != nil {
+		t.Fatalf("EnsureTeamSwarm failed: %v", err)
+	}
+	if err := meta.UpsertSwarmMember(ctx, domain.SwarmMember{
+		SwarmID: sw.ID, Name: "worker", Role: "worker", TaskName: "sub-sec-worker",
+		SessionID: "sw-sec-worker", Runtime: "omp", Parent: domain.SwarmCoordinator,
+	}); err != nil {
+		t.Fatalf("UpsertSwarmMember failed: %v", err)
+	}
+
+	// Cross-tenant calls on SwarmModel, SwarmKill, SwarmChannel must be rejected.
+	if _, err := svc.SwarmModel(ctx, domain.SwarmModelRequest{
+		SwarmID: sw.ID, Atespace: "other-tenant", CallerMember: domain.SwarmCoordinator, Name: "worker", Model: "gpt-5-pro",
+	}); err == nil {
+		t.Fatal("expected cross-tenant SwarmModel to be rejected")
+	}
+	if _, err := svc.SwarmKill(ctx, domain.SwarmKillRequest{
+		SwarmID: sw.ID, Atespace: "other-tenant", CallerMember: domain.SwarmCoordinator, Name: "worker",
+	}); err == nil {
+		t.Fatal("expected cross-tenant SwarmKill to be rejected")
+	}
+	if _, err := svc.SwarmChannel(ctx, domain.SwarmChannelRequest{
+		SwarmID: sw.ID, Atespace: "other-tenant", CallerMember: domain.SwarmCoordinator, Action: "create", Name: "evil",
+	}); err == nil {
+		t.Fatal("expected cross-tenant SwarmChannel to be rejected")
+	}
+
+	// Seed runtime tracking maps and verify SwarmKill + SwarmEnd evict entries cleanly.
+	svc.swarmMu.Lock()
+	svc.swarmEndedTurn[sw.ID+":worker"] = 3
+	svc.swarmRetryAfter[sw.ID+":worker"] = time.Now().Add(time.Minute)
+	svc.swarmEndedTurn[sw.ID+":coordinator"] = 2
+	svc.swarmRetryAfter[sw.ID+":coordinator"] = time.Now().Add(time.Minute)
+	svc.swarmMu.Unlock()
+
+	if _, err := svc.SwarmKill(ctx, domain.SwarmKillRequest{
+		SwarmID: sw.ID, Atespace: "default", CallerMember: domain.SwarmCoordinator, Name: "worker",
+	}); err != nil {
+		t.Fatalf("SwarmKill failed: %v", err)
+	}
+	svc.swarmMu.Lock()
+	_, hasWorkerEnded := svc.swarmEndedTurn[sw.ID+":worker"]
+	_, hasWorkerRetry := svc.swarmRetryAfter[sw.ID+":worker"]
+	svc.swarmMu.Unlock()
+	if hasWorkerEnded || hasWorkerRetry {
+		t.Fatalf("expected SwarmKill to evict worker runtime tracking entries")
+	}
+
+	if _, err := svc.SwarmEnd(ctx, sw.ID, "all done"); err != nil {
+		t.Fatalf("SwarmEnd failed: %v", err)
+	}
+	svc.swarmMu.Lock()
+	_, hasCoordEnded := svc.swarmEndedTurn[sw.ID+":coordinator"]
+	_, hasCoordRetry := svc.swarmRetryAfter[sw.ID+":coordinator"]
+	svc.swarmMu.Unlock()
+	if hasCoordEnded || hasCoordRetry {
+		t.Fatalf("expected SwarmEnd to evict all swarm runtime tracking entries")
+	}
+}

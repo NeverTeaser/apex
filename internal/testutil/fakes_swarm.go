@@ -298,6 +298,26 @@ func (m *MemMeta) ReleaseSwarmMemberTurn(_ cx, swarmID, name, expectedRunID stri
 	return nil
 }
 
+func (m *MemMeta) AdvanceSwarmMemberReadSeq(_ cx, swarmID, name string, lastReadSeq int) error {
+	if lastReadSeq <= 0 {
+		return nil
+	}
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	mm := m.SwarmMembers[swarmID]
+	if mm == nil {
+		return nil
+	}
+	mem, ok := mm[name]
+	if !ok || lastReadSeq <= mem.LastReadSeq {
+		return nil
+	}
+	mem.LastReadSeq = lastReadSeq
+	mem.UpdatedAt = time.Now().UTC()
+	mm[name] = mem
+	return nil
+}
+
 func (m *MemMeta) AppendSwarmPost(_ cx, post domain.SwarmPost) (domain.SwarmPost, error) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
