@@ -40,6 +40,22 @@ func (s *HubService) GetSessionTrajectory(ctx context.Context, atespace, taskNam
 	if err != nil {
 		return domain.SessionTrajectory{}, err
 	}
+	if len(listRes.Runs) == 0 {
+		// Collab / Swarm sessions (both @coordinator and workers) record runs with source='collab';
+		// fall back to all session runs when explicitly inspecting their trajectory.
+		listRes, err = wrapUp(s.meta.ListRuns(ctx, domain.RunFilter{
+			Atespace:  ns,
+			TaskName:  taskName,
+			SessionID: mappedSID,
+			EndUserID: eu,
+			RootOnly:  false,
+			Limit:     maxRuns,
+			Offset:    0,
+		}))
+		if err != nil {
+			return domain.SessionTrajectory{}, err
+		}
+	}
 
 	out := domain.SessionTrajectory{
 		Atespace:     ns,

@@ -363,6 +363,23 @@ export const hubAPI = {
   runTeam: (id: string, goal: string, timeoutSeconds = 300, sessionID?: string) =>
     rpcCall<T.TeamRunResponse>('team.run', { team_id: id, goal, timeout_seconds: timeoutSeconds, ...(sessionID ? { session_id: sessionID } : {}) }),
 
+  listSwarms: (teamID?: string, limit = 50) =>
+    rpcCall<{ swarms: T.SwarmInfo[] }>('swarm.list', { ...(teamID ? { team_id: teamID } : {}), limit }),
+  getSwarm: (p: { swarm_id?: string; team_id?: string; session_id?: string; etag?: string }) =>
+    rpcCall<T.SwarmSnapshot>('swarm.get', p as Record<string, unknown>),
+  startSwarm: (teamID: string, goal: string, sessionID?: string, title?: string) =>
+    rpcCall<T.SwarmStartResponse>('swarm.start', { team_id: teamID, goal, ...(sessionID ? { session_id: sessionID } : {}), ...(title ? { title } : {}) }),
+  postSwarm: (p: { swarm_id?: string; team_id?: string; session_id?: string; text: string; channel?: string }) =>
+    rpcCall<T.SwarmPost>('swarm.post', p as Record<string, unknown>),
+  killSwarmMember: (swarmID: string, name: string) =>
+    rpcCall<{ swarm_id: string; killed: string[] }>('swarm.kill', { swarm_id: swarmID, name }),
+  switchSwarmMemberModel: (swarmID: string, name: string, p: { model_config_id?: string; model?: string }) =>
+    rpcCall<{ swarm_id: string; switched: string[]; model: string; model_config_id: string }>('swarm.model', { swarm_id: swarmID, name, ...p }),
+  endSwarm: (swarmID: string, summary?: string) =>
+    rpcCall<Record<string, unknown>>('swarm.end', { swarm_id: swarmID, ...(summary ? { summary } : {}) }),
+  swarmChannel: (swarmID: string, action: 'list' | 'create' | 'archive', name?: string) =>
+    rpcCall<{ swarm_id: string; channels: T.SwarmChannel[] }>('swarm.channel', { swarm_id: swarmID, action, ...(name ? { name } : {}) }),
+
   streamChat: async (taskName: string, message: string, onEvent: SSEHandler, signal?: AbortSignal, sessionID = 'default', opts?: { reasoning_effort?: string; attachments?: T.AttachmentInput[]; response_format?: T.ResponseFormat }) => {
     let runID = '', lastSeq = 0, finished = false;
     const handleEvent: SSEHandler = (evType, payload) => {

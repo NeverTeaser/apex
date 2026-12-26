@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/NeverTeaser/apex/internal/domain"
 	"github.com/NeverTeaser/apex/internal/service/gateway"
@@ -175,7 +176,19 @@ func nonNil[T any](s []T) []T {
 }
 func nonZeroTime(t, fb time.Time) time.Time { return pick(t.IsZero(), fb, t) }
 func maxTime(a, b time.Time) time.Time      { return pick(b.After(a), b, a) }
-func clipStr(s string, n int) string        { return pick(len(s) > n, s[:min(len(s), n)], s) }
+func clipStr(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if len(s) <= n {
+		return s
+	}
+	end := n
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}
 func mapSetIf(m map[string]any, k string, ok bool, v any) {
 	if ok {
 		m[k] = v

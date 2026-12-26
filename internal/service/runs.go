@@ -244,7 +244,7 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 		metrics = s.computeRunMetrics(ctx, run, events)
 		s.warnErr("update run metrics failed", s.meta.UpdateRunMetrics(ctx, run.ID, metrics), "run_id", run.ID)
 	}
-	if sp.appendTranscript && run.Source != domain.RunSourceCollab && run.ParentRunID == "" {
+	if sp.appendTranscript && ((run.Source != domain.RunSourceCollab && run.ParentRunID == "") || run.CallerType == "swarm") {
 		traceID := defaultStr(run.TraceID, run.ID)
 		if strings.TrimSpace(turn.Content) == "" {
 			turn.Content = sp.fallbackContent
@@ -272,7 +272,9 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 	s.metrics.ObserveRun(&finalRun)
 	s.ExportRunOTLPAsync(&finalRun, events)
 	s.DispatchRunCallbacks(&finalRun)
-	s.postTeamBoardForTerminalRun(ctx, &finalRun, sp.status, turn.Content, arts, sp.errMsg)
+	if !s.onSwarmRunCompleted(ctx, &finalRun, sp.status, turn.Content, arts, sp.errMsg) {
+		s.postTeamBoardForTerminalRun(ctx, &finalRun, sp.status, turn.Content, arts, sp.errMsg)
+	}
 	return true, &finalRun, nil
 }
 func (s *HubService) finalizePersistedRun(ctx context.Context, terminal protocol.BridgeEvent) {

@@ -290,8 +290,11 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 		return err
 	}
 	toolMode, enabled, basePrompt, baseOverride := sp.Cfg.ToolMode, sp.Cfg.EnabledTools, sp.Cfg.SystemPrompt, false
+	cc := CollabFrom(ctx)
 	collabHint := If(collabEnabled, sp.StaticCollabHint, "")
-	if prof != nil {
+	if collabEnabled && cc.SwarmID != "" {
+		collabHint = "You are connected to Apex Agent Swarm. Use `" + ResolveSelfExecutable() + " swarm add|post|read|wait|status|title|plan|model|kill|channel` (or ax-hub MCP tools swarm_*) to collaborate on the shared board. End your turn to park instead of polling."
+	} else if prof != nil {
 		toolMode, enabled, basePrompt, baseOverride = prof.ToolMode, prof.EnabledTools, prof.SystemPrompt, prof.PromptMode == "override"
 		collabHint = If(collabEnabled, BuildCallableAgentsHint(prof.CallableAgents), "")
 	}
@@ -312,7 +315,6 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 	entries, _ := os.ReadDir(sessDir)
 	hasSess := slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") })
 	cmd := exec.CommandContext(ctx, bin, sp.BuildArgs(sessDir, model, toolMode, enabled, hasMCP, strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n"), override, hasSess, userMsg)...)
-	cc := CollabFrom(ctx)
 	cmd.Dir, cmd.Env = EffectiveWorkDir(sp.WorkspaceDir), append(MergeSessionEnv(os.Environ(), sc.Env), "HOME="+homeDir, "OPENAI_API_KEY="+sp.Cfg.Model.APIKey, "OPENAI_BASE_URL="+baseURL,
 		"ANTHROPIC_API_KEY="+sp.Cfg.Model.APIKey, "ANTHROPIC_BASE_URL="+EffectiveBaseURL(baseURL, "anthropic-messages"),
 		"AX_SESSION_ID="+sid, "AX_ENABLE_COLLAB="+If(collabEnabled, "1", "0"),
@@ -322,7 +324,7 @@ func RunCLIAgentTurn(ctx context.Context, sp CLIAgentSpec, reqID, sessionID, use
 	} else if !collabEnabled {
 		cmd.Env = append(cmd.Env, "AX_ALLOWED_COLLAB_AGENTS=", "AX_COLLAB_ALLOWED_AGENTS=")
 	}
-	for _, kv := range [][2]string{{"AX_CALLER_AGENT_ID", cc.CallerAgentID}, {"AX_CALLER_AGENT_NAME", cc.CallerAgentName}, {"AX_TEAM_ID", cc.TeamID}, {"AX_CALL_DEPTH", If(cc.CallDepth > 0, fmt.Sprint(cc.CallDepth), "")}} {
+	for _, kv := range [][2]string{{"AX_CALLER_AGENT_ID", cc.CallerAgentID}, {"AX_CALLER_AGENT_NAME", cc.CallerAgentName}, {"AX_TEAM_ID", cc.TeamID}, {"AX_SWARM_ID", cc.SwarmID}, {"AX_SWARM_MEMBER", cc.SwarmMember}, {"AX_CALL_DEPTH", If(cc.CallDepth > 0, fmt.Sprint(cc.CallDepth), "")}} {
 		if kv[1] != "" {
 			cmd.Env = append(cmd.Env, kv[0]+"="+kv[1])
 		}

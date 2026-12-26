@@ -20,6 +20,7 @@ type (
 	CollabConfig struct {
 		Enabled                                                                 bool
 		TeamID, CallerAgentID, CallerAgentName, SessionID, ParentRunID, TraceID string
+		SwarmID, SwarmMember                                                    string
 		CallDepth                                                               int
 		AllowedAgents                                                           []string
 		AllowedSet                                                              map[string]bool
@@ -38,7 +39,7 @@ type (
 	}
 )
 
-const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=tool-exec|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT agent_description=|AGENT_DESCRIPTION cli_command=|AGENT_CLI_CMD max_steps=0|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS tool_permissions=|AX_TOOL_PERMISSIONS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING ai_reasoning_effort=|AI_REASONING_EFFORT enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME session_id=|AX_SESSION_ID call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID`
+const envSpecTable = `platform_url=http://ax-platform.ax-system.svc.cluster.local:8080|AX_PLATFORM_URL task_name=unknown-task|AX_TASK_NAME atespace=default|AX_ATESPACE bridge_token=|AX_BRIDGE_TOKEN workspace_dir=/workspace|AX_WORKSPACE_DIR runner=tool-exec|AGENT_RUNNER system_prompt=|AGENT_SYSTEM_PROMPT agent_description=|AGENT_DESCRIPTION cli_command=|AGENT_CLI_CMD max_steps=0|AX_MAX_STEPS offline=|AGENT_OFFLINE|OMP_OFFLINE|PI_OFFLINE web_search=|AI_WEB_SEARCH omp_bin=|OMP_BIN pi_bin=|PI_BIN mcp_json=|AX_MCP_JSON skills_json=|AX_SKILLS_JSON tool_mode=|AX_TOOL_MODE enabled_tools=|AX_ENABLED_TOOLS approval_tools=|AX_APPROVAL_TOOLS tool_permissions=|AX_TOOL_PERMISSIONS egress_ip_hints=|AX_EGRESS_IP_HINTS ai_base_url=https://api.openai.com/v1|AI_BASE_URL openai_api_key=placeholder|OPENAI_API_KEY ai_model=gpt-4o-mini|AI_MODEL ai_api_protocol=openai-completions|AI_API_PROTOCOL ai_auth_header_mode=bearer|AI_AUTH_HEADER_MODE ai_context_window=0|AI_CONTEXT_WINDOW ai_max_tokens=16384|AI_MAX_TOKENS ai_reasoning=|AI_REASONING ai_reasoning_effort=|AI_REASONING_EFFORT enable_collab=|AX_ENABLE_COLLAB team_id=|AX_TEAM_ID caller_agent_id=|AX_CALLER_AGENT_ID caller_agent_name=|AX_CALLER_AGENT_NAME session_id=|AX_SESSION_ID call_depth=0|AX_CALL_DEPTH allowed_collab_agents=|AX_ALLOWED_COLLAB_AGENTS|AX_COLLAB_ALLOWED_AGENTS parent_run_id=|AX_PARENT_RUN_ID trace_id=|AX_TRACE_ID swarm_id=|AX_SWARM_ID swarm_member=|AX_SWARM_MEMBER`
 
 func (m ModelConfig) EffectiveBaseURLForWebSearch(ws bool) string {
 	if !ws && strings.TrimSpace(m.DirectBaseURL) != "" {
@@ -118,6 +119,7 @@ func Load(configPath string) (Config, error) {
 			Enabled: enableCollab, TeamID: gs("team_id"), CallerAgentID: gs("caller_agent_id"),
 			CallerAgentName: gs("caller_agent_name"), SessionID: gs("session_id"), CallDepth: v.GetInt("call_depth"),
 			AllowedAgents: allowedList, AllowedSet: allowedSet, ParentRunID: gs("parent_run_id"), TraceID: gs("trace_id"),
+			SwarmID: gs("swarm_id"), SwarmMember: gs("swarm_member"),
 		},
 	}, nil
 }

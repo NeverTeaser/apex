@@ -38,6 +38,13 @@ func main() {
 				os.Exit(1)
 			}
 			os.Exit(collab.RunCLI(os.Args[2:], cfg))
+		case "swarm":
+			cfg, err := bridgecfg.LoadFromEnv()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[ax-hub-swarm] config error: %v\n", err)
+				os.Exit(1)
+			}
+			os.Exit(collab.RunSwarmCLI(os.Args[2:], cfg))
 		case "mcp-filter":
 			os.Exit(proxy.RunMCPFilterStdioSubcommand(os.Args[2:]))
 		default:

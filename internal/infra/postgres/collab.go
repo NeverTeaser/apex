@@ -10,14 +10,15 @@ import (
 
 // --- Multi-Agent Teams & Shared Board ---
 
-const teamSelectSQL = `SELECT t.id, t.name, t.description, t.atespace, t.gateway_name, t.workspace_name, t.workspace_path, t.leader_runner, t.leader_task, t.leader_model, t.model_config_id, t.allowed_templates_json, t.max_subagents, t.max_calls, t.owner_id, t.owner_username, t.created_at, COALESCE((SELECT COUNT(*) FROM team_board_messages b WHERE b.team_id=t.id),0) FROM agent_teams t`
+const teamSelectSQL = `SELECT t.id, t.name, t.description, t.atespace, t.gateway_name, t.workspace_name, t.workspace_path, t.leader_runner, t.leader_task, t.leader_model, t.model_config_id, t.allowed_templates_json, t.roster_json, t.max_subagents, t.max_calls, t.owner_id, t.owner_username, t.created_at, COALESCE((SELECT COUNT(*) FROM team_board_messages b WHERE b.team_id=t.id),0) FROM agent_teams t`
 
 func scanTeam(sc rowScanner) (domain.AgentTeam, error) {
 	var t domain.AgentTeam
-	var allowedRaw []byte
-	err := sc.Scan(&t.ID, &t.Name, &t.Description, &t.Atespace, &t.GatewayName, &t.WorkspaceName, &t.WorkspacePath, &t.LeaderRunner, &t.LeaderTask, &t.LeaderModel, &t.ModelConfigID, &allowedRaw, &t.MaxSubagents, &t.MaxCalls, &t.OwnerID, &t.OwnerUsername, &t.CreatedAt, &t.BoardCount)
+	var allowedRaw, rosterRaw []byte
+	err := sc.Scan(&t.ID, &t.Name, &t.Description, &t.Atespace, &t.GatewayName, &t.WorkspaceName, &t.WorkspacePath, &t.LeaderRunner, &t.LeaderTask, &t.LeaderModel, &t.ModelConfigID, &allowedRaw, &rosterRaw, &t.MaxSubagents, &t.MaxCalls, &t.OwnerID, &t.OwnerUsername, &t.CreatedAt, &t.BoardCount)
 	if err == nil {
 		unmarshalJSON(allowedRaw, &t.AllowedTemplates)
+		unmarshalJSON(rosterRaw, &t.Roster)
 	}
 	return t, err
 }
@@ -28,8 +29,8 @@ func (s *Store) GetTeam(ctx context.Context, id string) (*domain.AgentTeam, erro
 	return queryOne(ctx, s.db, teamSelectSQL+` WHERE t.id=$1`, scanTeam, id)
 }
 func (s *Store) UpsertTeam(ctx context.Context, t domain.AgentTeam) error {
-	return s.exec(ctx, `INSERT INTO agent_teams (id, name, description, atespace, gateway_name, workspace_name, workspace_path, leader_runner, leader_task, leader_model, model_config_id, allowed_templates_json, max_subagents, max_calls, owner_id, owner_username, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW()) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, gateway_name=EXCLUDED.gateway_name, workspace_name=EXCLUDED.workspace_name, workspace_path=EXCLUDED.workspace_path, leader_runner=EXCLUDED.leader_runner, leader_task=EXCLUDED.leader_task, leader_model=EXCLUDED.leader_model, model_config_id=EXCLUDED.model_config_id, allowed_templates_json=EXCLUDED.allowed_templates_json, max_subagents=EXCLUDED.max_subagents, max_calls=EXCLUDED.max_calls, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE agent_teams.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE agent_teams.owner_username END, updated_at=NOW()`,
-		t.ID, t.Name, t.Description, t.Atespace, t.GatewayName, t.WorkspaceName, t.WorkspacePath, t.LeaderRunner, t.LeaderTask, t.LeaderModel, t.ModelConfigID, mustJSONSlice(t.AllowedTemplates), t.MaxSubagents, t.MaxCalls, t.OwnerID, t.OwnerUsername, utcOrNow(t.CreatedAt))
+	return s.exec(ctx, `INSERT INTO agent_teams (id, name, description, atespace, gateway_name, workspace_name, workspace_path, leader_runner, leader_task, leader_model, model_config_id, allowed_templates_json, roster_json, max_subagents, max_calls, owner_id, owner_username, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW()) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, gateway_name=EXCLUDED.gateway_name, workspace_name=EXCLUDED.workspace_name, workspace_path=EXCLUDED.workspace_path, leader_runner=EXCLUDED.leader_runner, leader_task=EXCLUDED.leader_task, leader_model=EXCLUDED.leader_model, model_config_id=EXCLUDED.model_config_id, allowed_templates_json=EXCLUDED.allowed_templates_json, roster_json=EXCLUDED.roster_json, max_subagents=EXCLUDED.max_subagents, max_calls=EXCLUDED.max_calls, owner_id=CASE WHEN EXCLUDED.owner_id<>'' THEN EXCLUDED.owner_id ELSE agent_teams.owner_id END, owner_username=CASE WHEN EXCLUDED.owner_username<>'' THEN EXCLUDED.owner_username ELSE agent_teams.owner_username END, updated_at=NOW()`,
+		t.ID, t.Name, t.Description, t.Atespace, t.GatewayName, t.WorkspaceName, t.WorkspacePath, t.LeaderRunner, t.LeaderTask, t.LeaderModel, t.ModelConfigID, mustJSONSlice(t.AllowedTemplates), mustJSONSlice(t.Roster), t.MaxSubagents, t.MaxCalls, t.OwnerID, t.OwnerUsername, utcOrNow(t.CreatedAt))
 }
 func (s *Store) DeleteTeam(ctx context.Context, id string) (bool, error) {
 	return s.execAffected(ctx, `WITH board AS (DELETE FROM team_board_messages WHERE team_id=$1) DELETE FROM agent_teams WHERE id=$1`, id)

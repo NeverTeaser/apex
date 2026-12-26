@@ -66,8 +66,10 @@ func (r *Runner) ensureConfigForTurn(homeDir, sessRoot, model, baseURL string, w
 		collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc)
 		if collabEnabled {
 			runtime.WriteCollabSkill(skillsDir)
+			runtime.WriteSwarmSkill(skillsDir)
 		} else {
 			_ = os.RemoveAll(filepath.Join(skillsDir, "ax-hub-collab"))
+			_ = os.RemoveAll(filepath.Join(skillsDir, "ax-hub-swarm"))
 		}
 		runtime.SyncAgentsSkillsSymlinks(skillsDir, homeDir)
 	}

@@ -266,6 +266,9 @@ func (s *HubService) buildHarnessCollab(ha domain.HarnessAgent, dl protocol.Down
 }
 
 func (s *HubService) buildHarnessCollabWithSession(ha domain.HarnessAgent, dl protocol.DownlinkMessage, sessCollabEnabled *bool, sessCollabAllowed []string) ([]map[string]any, string, func(context.Context, string, string) (string, int)) {
+	if strings.TrimSpace(dl.SwarmID) != "" {
+		return s.buildHarnessSwarmTools(ha, dl)
+	}
 	teamID := strings.TrimSpace(dl.TeamID)
 	agentAllow, _ := parseCollabAllowSlice(ha.CollabTargets, ha.Name)
 	pol := combineCollabPolicy(ha.CollabEnabled || teamID != "", ha.Name, agentAllow, sessCollabEnabled, sessCollabAllowed)

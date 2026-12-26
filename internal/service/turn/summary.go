@@ -250,6 +250,35 @@ func formatToolCallSummary(tool, rawArgs string) string {
 			return "获取协作产物：" + path.Base(k)
 		}
 		return "获取协作产物"
+	case "swarm_add":
+		if n := strArg("name"); n != "" {
+			return "添加协作专家：@" + n
+		}
+		return "添加协作专家"
+	case "swarm_post":
+		return "在协作消息板发言"
+	case "swarm_read":
+		return "读取协作消息板"
+	case "swarm_wait":
+		return "等待协作新消息"
+	case "swarm_status":
+		return "查看协作状态"
+	case "swarm_title":
+		return "更新协作标题"
+	case "swarm_plan":
+		return "更新协作计划"
+	case "swarm_model":
+		if n := strArg("name"); n != "" {
+			return "切换成员模型：@" + n
+		}
+		return "切换成员模型"
+	case "swarm_kill":
+		if n := strArg("name"); n != "" {
+			return "终止协作成员：@" + n
+		}
+		return "终止协作成员"
+	case "swarm_channel":
+		return "管理协作频道"
 	case "platform_get_run_trace":
 		if rid := strArg("run_id"); rid != "" {
 			return "读取调用链路：" + rid

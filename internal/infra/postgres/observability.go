@@ -222,7 +222,7 @@ func (s *Store) ListGlobalSessionsWithTotal(ctx context.Context, atespace, taskN
 		baseSQL = fmt.Sprintf(`SELECT atespace, task_name, session_id FROM task_transcripts WHERE atespace=$1%s%s UNION SELECT atespace, task_name, COALESCE(NULLIF(session_id,''),'default') FROM agent_runs WHERE atespace=$1%s%s%s UNION SELECT atespace, task_name, session_id FROM task_sessions WHERE atespace=$1%s%s`, taskClause, sessClause, taskClause, runSessClause, rootRunCond, taskClause, sessClause)
 	}
 	if sessionID == "" {
-		w.addRaw("(ts.session_id IS NOT NULL OR COALESCE(r.run_count,0) > 0 OR NOT EXISTS (SELECT 1 FROM agent_runs cr WHERE cr.atespace=base.atespace AND cr.task_name=base.task_name AND COALESCE(NULLIF(cr.session_id,''),'default')=base.session_id AND (cr.parent_run_id<>'' OR cr.source='collab')))")
+		w.addRaw("(COALESCE(r.run_count,0) > 0 OR (NOT EXISTS (SELECT 1 FROM agent_runs cr WHERE cr.atespace=base.atespace AND cr.task_name=base.task_name AND COALESCE(NULLIF(cr.session_id,''),'default')=base.session_id AND (cr.parent_run_id<>'' OR cr.source='collab')) AND NOT EXISTS (SELECT 1 FROM agent_swarm_members sm WHERE sm.task_name=base.task_name AND sm.session_id=base.session_id)))")
 	}
 	if q := strings.TrimSpace(query); q != "" {
 		w.add("(base.task_name ILIKE $? OR base.session_id ILIKE $? OR COALESCE(ts.title,'') ILIKE $? OR COALESCE(r.end_user_id,'') ILIKE $? OR COALESCE(ts.end_user_id,'') ILIKE $? OR COALESCE(rl.last_prompt,'') ILIKE $? OR COALESCE(tl.last_msg,'') ILIKE $?)", "%"+q+"%")

@@ -149,7 +149,10 @@ func (s *HubService) ListGlobalSessionsPage(ctx context.Context, atespace, taskN
 	beforeFilter := len(items)
 	if sessionID == "" {
 		items = slices.DeleteFunc(items, func(it domain.GlobalSessionSummary) bool {
-			return len(it.Sources) == 1 && it.Sources[0] == domain.RunSourceCollab
+			if len(it.Sources) == 1 && it.Sources[0] == domain.RunSourceCollab {
+				return true
+			}
+			return it.RunCount == 0 && (strings.HasPrefix(it.TaskName, "sub-") || strings.HasPrefix(it.SessionID, "sw-"))
 		})
 	}
 	if allowed, allowAll := s.allowedTaskSetForCaller(ctx, ns); !allowAll {

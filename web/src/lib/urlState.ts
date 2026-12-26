@@ -1,5 +1,5 @@
 export type NavView =
-  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'collab' | 'storage'
+  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'agent-create' | 'collab' | 'storage'
   | 'resources' | 'webhooks' | 'observability' | 'platform' | 'runtimes' | 'env-profiles' | 'apidocs' | 'sdk' | 'auth';
 
 export type SessionDetailTab = 'traces' | 'agent' | 'artifacts' | 'resources' | 'chat';
@@ -17,7 +17,7 @@ export function normalizeSessionTab(raw?: string | null): SessionDetailTab | und
 }
 
 export const VALID_VIEWS: ReadonlySet<NavView> = new Set([
-  'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'collab', 'storage',
+  'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'agent-create', 'collab', 'storage',
   'resources', 'webhooks', 'observability', 'platform', 'runtimes', 'env-profiles', 'apidocs', 'sdk', 'auth',
 ]);
 
@@ -27,10 +27,10 @@ const TAB_LINKS = {
 } as const;
 
 type TabLink = keyof typeof TAB_LINKS;
-export type SidebarItem = Exclude<NavView, 'agent-detail' | 'storage'> | TabLink;
+export type SidebarItem = Exclude<NavView, 'agent-detail' | 'agent-create' | 'storage'> | TabLink;
 
 export function sidebarItemFor(view: NavView, tab?: string): SidebarItem {
-  if (view === 'agent-detail') return 'hub';
+  if (view === 'agent-detail' || view === 'agent-create') return 'hub';
   if (view === 'storage') return tab === 'artifacts' ? 'artifacts' : 'workspaces';
   return view;
 }
@@ -92,6 +92,7 @@ export function buildAppURLSearch(state: AppURLState): string {
   }
   switch (state.view) {
     case 'agent-detail':
+    case 'agent-create':
       if (state.task) sp.set('task', state.task);
       break;
     case 'collab':

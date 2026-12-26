@@ -317,3 +317,9 @@ func WriteCollabSkill(skillsDir string) {
 	_ = os.MkdirAll(dir, 0o750)
 	_ = os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(fmt.Sprintf("---\nname: ax-hub-collab\ndescription: Delegate to Agents and Team Board.\n---\n1. %s collab list\n2. %s collab call '<json>'\n3. %s collab board-post '<json>'\n4. %s collab board-read\n", exe, exe, exe, exe)), 0o600)
 }
+
+func WriteSwarmSkill(skillsDir string) {
+	exe, dir := ResolveSelfExecutable(), filepath.Join(skillsDir, "ax-hub-swarm")
+	_ = os.MkdirAll(dir, 0o750)
+	_ = os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(fmt.Sprintf("---\nname: ax-hub-swarm\ndescription: Collaborate on Apex Agent Swarm board.\n---\n1. %s swarm add '{\"name\":\"worker\",\"brief\":\"...\"}'\n2. %s swarm post '{\"text\":\"@coordinator [done] ...\"}'\n3. %s swarm read '{\"since\":0}'\n4. %s swarm status\n5. %s swarm plan '{...}'\n6. %s swarm kill '{\"name\":\"worker\"}'\n", exe, exe, exe, exe, exe, exe)), 0o600)
+}

@@ -20,7 +20,7 @@ type fakeAXClient struct {
 	lastWorkspace, lastGateway, lastTask, existingWS map[string]any
 	extraWorkspaces, deletedWorkspaces, deletedTasks []string
 	deletedWorkspace                                 string
-	deleteWSErr                                      error
+	createWSErr, deleteWSErr, lastDeleteWSCtxErr     error
 }
 
 func (f *fakeAXClient) ListTasks(context.Context, string) (map[string]any, error) {
@@ -46,6 +46,9 @@ func (f *fakeAXClient) ResumeTask(context.Context, string, string) (map[string]a
 	return f.lastTask, nil
 }
 func (f *fakeAXClient) CreateWorkspace(_ context.Context, ws map[string]any) (map[string]any, error) {
+	if f.createWSErr != nil {
+		return nil, f.createWSErr
+	}
 	f.lastWorkspace = ws
 	return ws, nil
 }
@@ -57,7 +60,8 @@ func (f *fakeAXClient) UpdateGateway(_ context.Context, gw map[string]any) (map[
 	f.lastGateway = gw
 	return gw, nil
 }
-func (f *fakeAXClient) DeleteWorkspace(_ context.Context, _, n string) error {
+func (f *fakeAXClient) DeleteWorkspace(ctx context.Context, _, n string) error {
+	f.lastDeleteWSCtxErr = ctx.Err()
 	if f.deleteWSErr != nil {
 		return f.deleteWSErr
 	}
@@ -423,6 +427,22 @@ func TestWorkspaceDeletePreservesMetaOnAXErrorAndCreateCleansOrphan(t *testing.T
 	}
 	if fakeAX.deletedWorkspace != "demo-repo" || fakeAX.lastWorkspace == nil {
 		t.Fatalf("expected orphan delete + recreate, deleted=%q last=%v", fakeAX.deletedWorkspace, fakeAX.lastWorkspace)
+	}
+}
+
+func TestCreateWorkspaceRollbackUsesUncanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	fakeAX := &fakeAXClient{createWSErr: context.Canceled}
+	svc := NewHubService(config.Config{DefaultAtespace: "default", DefaultImage: "localhost:5000/base@sha256:aaa", PlatformHost: "hub.local", PlatformPort: 8080}, fakeAX, nil, nil, NewSessionHub(), nil, "")
+	if _, err := svc.CreateWorkspace(ctx, domain.CreateWorkspaceRequest{Name: "ws-aborted", GatewayName: "gw", BaseRunner: "builtin-react"}); err == nil {
+		t.Fatal("expected CreateWorkspace error on canceled request")
+	}
+	if fakeAX.deletedWorkspace != "ws-aborted" {
+		t.Fatalf("expected rollback DeleteWorkspace for ws-aborted, got %q", fakeAX.deletedWorkspace)
+	}
+	if fakeAX.lastDeleteWSCtxErr != nil {
+		t.Fatalf("expected rollback DeleteWorkspace to use uncanceled context, got ctx.Err()=%v", fakeAX.lastDeleteWSCtxErr)
 	}
 }
 

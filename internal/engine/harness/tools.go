@@ -65,6 +65,7 @@ var (
 		"read_file": true, "find_files": true, "grep_search": true,
 		"read_skill": true, "read_memory": true, "hub_list_agents": true,
 		"hub_board_read": true, "hub_check_run": true,
+		"swarm_read": true, "swarm_status": true,
 		"platform_get_run_trace": true, "platform_list_runs": true,
 		"platform_get_session_messages": true, "platform_get_agent_config": true,
 		"platform_list_agents": true, "platform_list_resources": true,
@@ -209,7 +210,7 @@ func executeHarnessTool(
 		out, code := mcpSess.Execute(ctx, name, rawArgs)
 		return out, code, nil
 	}
-	if strings.HasPrefix(name, "hub_") {
+	if strings.HasPrefix(name, "hub_") || strings.HasPrefix(name, "swarm_") {
 		if req.CollabExec == nil {
 			return "dynamic collaboration is not enabled on this agent", 1, nil
 		}

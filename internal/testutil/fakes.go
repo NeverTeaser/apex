@@ -126,6 +126,9 @@ type MemMeta struct {
 	TaskOwners        map[string]domain.TaskOwnerRecord
 	Teams             map[string]domain.AgentTeam
 	Board             map[string][]domain.TeamBoardMessage
+	Swarms            map[string]domain.Swarm
+	SwarmMembers      map[string]map[string]domain.SwarmMember
+	SwarmPosts        map[string][]domain.SwarmPost
 	Sessions          map[string][]tSess
 	Msgs              map[string][]tMsg
 	Runs              map[string]*domain.AgentRun
@@ -164,8 +167,10 @@ func NewMemMeta() *MemMeta {
 	return &MemMeta{
 		Templates: map[string]domain.AgentTemplate{}, Workspaces: map[string]domain.UserWorkspaceRecord{},
 		TaskOwners: map[string]domain.TaskOwnerRecord{}, Teams: map[string]domain.AgentTeam{},
-		Board: map[string][]domain.TeamBoardMessage{}, Sessions: map[string][]tSess{},
-		Msgs: map[string][]tMsg{}, Runs: map[string]*domain.AgentRun{}, Events: map[string][]evRec{},
+		Board:  map[string][]domain.TeamBoardMessage{},
+		Swarms: map[string]domain.Swarm{}, SwarmMembers: map[string]map[string]domain.SwarmMember{}, SwarmPosts: map[string][]domain.SwarmPost{},
+		Sessions: map[string][]tSess{},
+		Msgs:     map[string][]tMsg{}, Runs: map[string]*domain.AgentRun{}, Events: map[string][]evRec{},
 		Models: map[string]domain.ModelConfig{}, Users: map[string]domain.User{}, UserSess: map[string]domain.UserSession{},
 		Keys: map[string]domain.APIKey{}, Tenants: map[string]domain.Tenant{"default": {ID: "default", Slug: "default", Name: "Default"}},
 		Members: map[string]domain.TenantMember{}, Webhooks: map[string]domain.Webhook{}, Triggers: map[string]domain.AgentTrigger{}, Skills: map[string]domain.Skill{},

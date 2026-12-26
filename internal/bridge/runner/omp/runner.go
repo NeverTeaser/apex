@@ -280,7 +280,8 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 	}
 	cmdLine := strings.Join(cmdParts, " ")
 	collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc)
-	key := fmt.Sprintf("%s\x00%t\x00%s", homeDir, collabEnabled, cmdLine)
+	cc := runtime.CollabFrom(ctx)
+	key := fmt.Sprintf("%s\x00%t\x00%s\x00%s", homeDir, collabEnabled, cc.SwarmID, cmdLine)
 
 	r.acpMu.Lock()
 	ar := r.acpRunners[key]
@@ -291,7 +292,11 @@ func (r *Runner) handleTurnACP(ctx context.Context, bin, reqID, sessionID, userM
 		// Build static hints consistently with RunCLIAgentTurn.
 		parts := []string{strings.TrimSpace(r.cfg.SystemPrompt)}
 		if collabEnabled {
-			parts = append(parts, strings.TrimSpace(collab.SystemHint))
+			if cc.SwarmID != "" {
+				parts = append(parts, strings.TrimSpace(collab.SwarmSystemHint))
+			} else {
+				parts = append(parts, strings.TrimSpace(collab.SystemHint))
+			}
 		}
 		if ws {
 			parts = append(parts, strings.TrimSpace(proxy.NativeWebSearchHint))

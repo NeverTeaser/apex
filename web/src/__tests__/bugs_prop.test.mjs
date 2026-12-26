@@ -178,6 +178,9 @@ test('Sidebar links round-trip through shared page tabs and old bookmarks', asyn
     }
   }
   assert.equal(nav.sidebarItemFor('agent-detail'), 'hub');
+  assert.equal(nav.sidebarItemFor('agent-create'), 'hub');
+  assert.equal(nav.buildAppURLSearch({ view: 'agent-create' }), '?view=agent-create');
+  assert.equal(nav.buildAppURLSearch({ view: 'agent-create', task: 'agent-1' }), '?view=agent-create&task=agent-1');
   assert.equal(nav.sidebarItemFor('platform', 'gw'), 'platform');
   assert.equal(nav.sidebarItemFor('platform', 'models'), 'platform');
   assert.equal(nav.sidebarItemFor('observability', 'traces'), 'observability');

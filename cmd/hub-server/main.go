@@ -133,6 +133,7 @@ func main() {
 	go hubSvc.StartWebhookWorker(ctx)
 	go hubSvc.StartDreamWorker(ctx)
 	go hubSvc.StartTriggerScheduler(ctx)
+	go hubSvc.StartSwarmLoop(ctx)
 	if strings.EqualFold(cfg.HAMode, "postgres") {
 		if pgStore == nil {
 			fatal(logger, "HA_MODE=postgres requires PostgreSQL (DATABASE_URL); refusing to degrade to local mode")

@@ -22,6 +22,7 @@ import (
 type (
 	Client struct {
 		platformURL, bridgeToken, atespace, callerTask, teamID, callerAgentID, callerAgentName, sessionID, parentRunID, traceID, workspaceDir string
+		swarmID, swarmMember                                                                                                                  string
 		callDepth                                                                                                                             int
 		allowedSet                                                                                                                            map[string]bool
 		httpClient, probeClient                                                                                                               *http.Client
@@ -90,6 +91,7 @@ func NewClient(cfg bridgecfg.Config) *Client {
 		strings.TrimRight(cfg.PlatformURL, "/"), cfg.BridgeToken, cfg.Atespace, cfg.TaskName, cfg.Collab.TeamID,
 		cfg.Collab.CallerAgentID, cfg.Collab.CallerAgentName, cfg.Collab.SessionID, cfg.Collab.ParentRunID, cfg.Collab.TraceID,
 		cmp.Or(strings.TrimSpace(cfg.WorkspaceDir), "/workspace"),
+		cfg.Collab.SwarmID, cfg.Collab.SwarmMember,
 		cfg.Collab.CallDepth, cfg.Collab.AllowedSet, &http.Client{Timeout: 120 * time.Second}, &http.Client{Timeout: 35 * time.Second}, 0,
 	}
 }
@@ -288,6 +290,9 @@ func (c *Client) FetchArtifact(ctx context.Context, args FetchArtifactArgs) (str
 	return string(raw), nil
 }
 func (c *Client) ExecuteTool(ctx context.Context, name string, rawArgs []byte) (string, error) {
+	if strings.HasPrefix(name, "swarm_") {
+		return c.executeSwarmTool(ctx, name, rawArgs)
+	}
 	switch name {
 	case "hub_list_agents":
 		return c.ListAgents(ctx)
@@ -361,7 +366,11 @@ func handleMCPRequest(ctx context.Context, req mcpRequest, client *Client) mcpRe
 	case "ping":
 		return mcpResponse{"2.0", req.ID, map[string]any{}, nil}
 	case "tools/list":
-		return mcpResponse{"2.0", req.ID, map[string]any{"tools": ToolDefs()}, nil}
+		defs := ToolDefs()
+		if client != nil && client.IsSwarmMode(ctx) {
+			defs = SwarmToolDefs()
+		}
+		return mcpResponse{"2.0", req.ID, map[string]any{"tools": defs}, nil}
 	case "tools/call":
 		var p struct {
 			Name      string

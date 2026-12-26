@@ -770,10 +770,10 @@ func TestACPSessionCollabMCPInjectionToggle(t *testing.T) {
 		Collab:       bridgecfg.CollabConfig{Enabled: true, AllowedAgents: []string{"worker-a", "worker-b"}},
 	})
 	bFalse, bTrue := false, true
-	if list := rOn.buildMCPServersForSession(p, nil, "sess-off", runtime.SessionTurnConfig{CollabEnabled: &bFalse}); len(list) != 0 {
+	if list := rOn.buildMCPServersForSession(context.Background(), p, nil, "sess-off", runtime.SessionTurnConfig{CollabEnabled: &bFalse}); len(list) != 0 {
 		t.Fatalf("expected ax-hub omitted when session disables collab, got %+v", list)
 	}
-	listNarrow := rOn.buildMCPServersForSession(p, nil, "sess-narrow", runtime.SessionTurnConfig{CollabAllowedAgents: []string{"worker-a"}})
+	listNarrow := rOn.buildMCPServersForSession(context.Background(), p, nil, "sess-narrow", runtime.SessionTurnConfig{CollabAllowedAgents: []string{"worker-a"}})
 	if len(listNarrow) != 1 {
 		t.Fatalf("expected ax-hub MCP server registered, got %+v", listNarrow)
 	}
@@ -790,7 +790,7 @@ func TestACPSessionCollabMCPInjectionToggle(t *testing.T) {
 	}
 
 	rOff := New(bridgecfg.Config{WorkspaceDir: t.TempDir(), TaskName: "plain"})
-	if listNoEsc := rOff.buildMCPServersForSession(p, nil, "sess-no-esc", runtime.SessionTurnConfig{CollabEnabled: &bTrue, CollabAllowedAgents: []string{"worker-a"}}); len(listNoEsc) != 0 {
+	if listNoEsc := rOff.buildMCPServersForSession(context.Background(), p, nil, "sess-no-esc", runtime.SessionTurnConfig{CollabEnabled: &bTrue, CollabAllowedAgents: []string{"worker-a"}}); len(listNoEsc) != 0 {
 		t.Fatalf("expected ax-hub omitted when agent has collab disabled, got %+v", listNoEsc)
 	}
 }

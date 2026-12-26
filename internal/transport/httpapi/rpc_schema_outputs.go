@@ -209,6 +209,30 @@ var rpcOutputSchemaTypes = map[string]reflect.Type{
 	"team.sessions":  reflect.TypeOf(rpcTeamSessionsRespSchema{}),
 	"team.run":       reflect.TypeOf(rpcTeamRunRespSchema{}),
 	"team.listBoard": reflect.TypeOf(rpcTeamBoardListRespSchema{}),
+	"swarm.list": reflect.TypeOf(struct {
+		Swarms []domain.SwarmInfo `json:"swarms"`
+	}{}),
+	"swarm.start": reflect.TypeOf(struct {
+		SwarmID   string               `json:"swarm_id"`
+		TeamID    string               `json:"team_id"`
+		SessionID string               `json:"session_id"`
+		Post      domain.SwarmPost     `json:"post"`
+		Snapshot  domain.SwarmSnapshot `json:"snapshot"`
+	}{}),
+	"swarm.kill": reflect.TypeOf(struct {
+		SwarmID string   `json:"swarm_id"`
+		Killed  []string `json:"killed"`
+	}{}),
+	"swarm.model": reflect.TypeOf(struct {
+		SwarmID       string   `json:"swarm_id"`
+		Switched      []string `json:"switched"`
+		Model         string   `json:"model"`
+		ModelConfigID string   `json:"model_config_id"`
+	}{}),
+	"swarm.channel": reflect.TypeOf(struct {
+		SwarmID  string                `json:"swarm_id"`
+		Channels []domain.SwarmChannel `json:"channels"`
+	}{}),
 	"approval.list": reflect.TypeOf(struct {
 		Approvals []domain.ToolApproval `json:"approvals"`
 	}{}),

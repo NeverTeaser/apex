@@ -33,8 +33,8 @@ type (
 	}
 	ctxKey        int
 	CollabContext struct {
-		CallerAgentID, CallerAgentName, TeamID string
-		CallDepth                              int
+		CallerAgentID, CallerAgentName, TeamID, SwarmID, SwarmMember string
+		CallDepth                                                    int
 	}
 	SessionTurnConfig struct {
 		Memories            []protocol.BridgeRuntimeMemory
@@ -90,7 +90,18 @@ func RuntimeProfileFrom(ctx context.Context) *protocol.BridgeRuntimeProfile {
 }
 
 func WithCollabContext(ctx context.Context, id, name, team string, depth int) context.Context {
-	return context.WithValue(ctx, keyCollab, CollabContext{strings.TrimSpace(id), strings.TrimSpace(name), strings.TrimSpace(team), depth})
+	cur := CollabFrom(ctx)
+	cur.CallerAgentID, cur.CallerAgentName, cur.TeamID, cur.CallDepth = strings.TrimSpace(id), strings.TrimSpace(name), strings.TrimSpace(team), depth
+	return context.WithValue(ctx, keyCollab, cur)
+}
+
+func WithSwarmContext(ctx context.Context, swarmID, member string) context.Context {
+	if strings.TrimSpace(swarmID) == "" && strings.TrimSpace(member) == "" {
+		return ctx
+	}
+	cur := CollabFrom(ctx)
+	cur.SwarmID, cur.SwarmMember = strings.TrimSpace(swarmID), strings.TrimSpace(member)
+	return context.WithValue(ctx, keyCollab, cur)
 }
 
 func WithRuntimeProfile(ctx context.Context, prof *protocol.BridgeRuntimeProfile) context.Context {

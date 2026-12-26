@@ -15,6 +15,7 @@ func (s *Server) registerRPCMethods(reg *rpcRegistry) {
 	s.registerAgentRPCs(reg)
 	s.registerSessionAndRunRPCs(reg)
 	s.registerMemoryAndCollabRPCs(reg)
+	s.registerSwarmRPCs(reg)
 	s.registerAuthAndAdminRPCs(reg)
 	s.registerPlatformRPCs(reg)
 	s.registerTriggerRPCs(reg)

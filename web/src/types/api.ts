@@ -135,11 +135,23 @@ export interface BridgeSSEEvent {
     child_run_id?: string; worker_task?: string; target_agent_name?: string; target_agent_id?: string; template?: string;
   };
 }
+export interface TeamExpert {
+  name: string;
+  title?: string;
+  description?: string;
+  system_prompt?: string;
+  runner?: string;
+  model_config_id?: string;
+  model?: string;
+  skill_ids?: string[];
+  mcp_bindings?: MCPBinding[];
+  auto_join?: boolean;
+}
 export interface AgentTeam extends OwnedMeta {
   id: string; name: string; description?: string;
   atespace: string; gateway_name: string; workspace_name?: string; workspace_path?: string;
   leader_runner: string; leader_task: string; leader_model?: string; model_config_id?: string; leader_online: boolean;
-  allowed_templates?: string[]; max_subagents: number; max_calls: number; board_count?: number; created_at: string;
+  allowed_templates?: string[]; roster?: TeamExpert[]; max_subagents: number; max_calls: number; board_count?: number; created_at: string;
 }
 export interface TeamBoardMessage {
   id: string; team_id: string; session_id?: string; kind: 'goal' | 'delegate' | 'result' | 'note' | 'summary' | 'error' | string;
@@ -156,9 +168,122 @@ export interface TeamSessionSummary {
 }
 export interface TeamRunResponse {
   team: AgentTeam;
+  swarm_id?: string;
   session_id?: string;
   result: { task: string; runner: string; content: string; steps: TranscriptStep[]; artifacts: ArtifactInfo[]; duration_ms: number; error?: string };
   board: TeamBoardMessage[];
+  swarm?: SwarmSnapshot;
+}
+export interface SwarmChannel {
+  name: string;
+  archived?: boolean;
+  created_by?: string;
+}
+export interface SwarmPlanGoal {
+  title?: string;
+  line?: string;
+}
+export interface SwarmPlanThread {
+  id?: string;
+  title?: string;
+  goal?: string;
+  tasks?: string[];
+}
+export interface SwarmPlan {
+  goal?: SwarmPlanGoal;
+  tasks?: Record<string, string>;
+  threads?: SwarmPlanThread[];
+}
+export interface SwarmDone {
+  seq: number;
+  at: string;
+  summary: string;
+}
+export interface SwarmBlockedMember {
+  member_name: string;
+  task_name: string;
+  run_id: string;
+  approval_id: string;
+  tool?: string;
+  summary?: string;
+}
+export interface SwarmInfo {
+  id: string;
+  atespace: string;
+  team_id?: string;
+  session_id?: string;
+  title: string;
+  coordinator_task: string;
+  created_at: string;
+  updated_at: string;
+  done?: SwarmDone | null;
+  counts: Record<string, number>;
+  stalls: number;
+  asks: number[];
+  blocked?: SwarmBlockedMember[];
+}
+export type SwarmMemberState = 'starting' | 'working' | 'waiting' | 'blocked' | 'stopped' | 'killed' | string;
+export interface SwarmMemberView {
+  name: string;
+  role: 'coordinator' | 'worker' | string;
+  task_name: string;
+  session_id: string;
+  runtime?: string;
+  model_config_id?: string;
+  model?: string;
+  parent?: string;
+  group?: string;
+  state: SwarmMemberState;
+  done: boolean;
+  posts: number;
+  last_post_at?: string;
+  activity?: string;
+  active_run_id?: string;
+  pending_approval_id?: string;
+  unread: number;
+  brief?: string;
+  channels: string[];
+  workdir?: string;
+  joined_at: string;
+}
+export interface SwarmPost {
+  swarm_id?: string;
+  seq: number;
+  agent: string;
+  text: string;
+  channel?: string;
+  to: string[];
+  all?: boolean;
+  kind?: 'goal' | 'brief' | 'done' | 'stall' | 'nudge' | 'system' | 'error' | '' | string;
+  refs?: number[];
+  artifacts?: ArtifactInfo[];
+  run_id?: string;
+  duration_ms?: number;
+  time: string;
+}
+export interface SwarmEdge {
+  from: string;
+  to: string;
+  count: number;
+  last: number;
+}
+export interface SwarmSnapshot {
+  etag: string;
+  unchanged?: boolean;
+  swarm?: SwarmInfo | null;
+  members?: SwarmMemberView[];
+  posts?: SwarmPost[];
+  total?: number;
+  edges?: SwarmEdge[];
+  channels?: SwarmChannel[];
+  plan?: SwarmPlan | null;
+}
+export interface SwarmStartResponse {
+  swarm_id: string;
+  team_id?: string;
+  session_id: string;
+  post: SwarmPost;
+  snapshot?: SwarmSnapshot;
 }
 export interface User { id: string; username: string; display_name: string; role: 'admin' | 'member' | string; disabled: boolean; created_at?: string; updated_at?: string }
 export type TenantRole = 'admin' | 'developer' | 'caller';

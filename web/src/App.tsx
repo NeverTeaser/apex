@@ -3,7 +3,7 @@ import { AlertCircle, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { InlineApprovalBar } from './components/ApprovalBanner';
 import { CommandPalette } from './components/CommandPalette';
 import {
-  ArtifactPreviewModal, CreateAgentModal, IntegrateModal,
+  ArtifactPreviewModal, IntegrateModal,
   RegisterTemplateModal, SpecModal, TeamIntegrateModal,
 } from './components/Modals';
 import { useConfirm } from './components/ConfirmDialog';
@@ -14,6 +14,7 @@ import { APP_HOME, getActiveTenant, hubAPI, setActiveTenant } from './lib/api';
 import { localizeTemplate, useI18n } from './lib/i18n';
 import { buildAppURLSearch, normalizeNavView, normalizeSessionTab, readAppURLState, sidebarItemFor, writeAppURLState, type NavView, type SidebarItem } from './lib/urlState';
 import { AgentDetailPage } from './pages/AgentDetailPage';
+import { AgentEditorPage } from './pages/AgentEditorPage';
 import { AgentHubPage } from './pages/AgentHubPage';
 import { APIDocsPage, type DocSection } from './pages/APIDocsPage';
 import { AuthManagePage } from './pages/AuthManagePage';
@@ -33,7 +34,14 @@ import { WebhooksPage } from './pages/WebhooksPage';
 import type { AXGateway, AXTask, AXWorkspace, AgentTeam, ArtifactInfo, SystemInfo, Tenant, ToolApproval, User } from './types/api';
 
 interface Toast { id: number; msg: string; kind?: 'ok' | 'err' }
-interface CreateModalState { open: boolean; preset?: string; presetWS?: string; lockRunner?: boolean; recreateTask?: AXTask | null }
+interface AgentEditorState {
+  preset?: string;
+  presetWS?: string;
+  lockRunner?: boolean;
+  recreateTask?: AXTask | null;
+  editTaskName?: string;
+  returnView?: NavView;
+}
 
 const THEME_KEY = 'ax_agent_hub_theme';
 const VIEW_KEY = 'apex_active_view';
@@ -46,7 +54,7 @@ const OBS_TABS = new Set<ObservabilityPageTab>(['overview', 'traces']);
 function readInitialURLState() {
   const savedTask = localStorage.getItem(SELECTED_TASK_KEY);
   const savedMapped = normalizeNavView(localStorage.getItem(VIEW_KEY));
-  const fallbackView: NavView = savedMapped && savedMapped.view !== 'apidocs' && savedMapped.view !== 'sdk' && (savedMapped.view !== 'agent-detail' || Boolean(savedTask)) ? savedMapped.view : 'hub';
+  const fallbackView: NavView = savedMapped && savedMapped.view !== 'apidocs' && savedMapped.view !== 'sdk' && savedMapped.view !== 'agent-create' && (savedMapped.view !== 'agent-detail' || Boolean(savedTask)) ? savedMapped.view : 'hub';
   const st = readAppURLState(fallbackView, savedTask);
   if (!new URLSearchParams(window.location.search).has('view') && !st.tab) {
     const savedTab = savedMapped?.tab ?? (st.view === 'platform' ? localStorage.getItem('apex_platform_tab') : null);
@@ -111,7 +119,9 @@ export function App() {
     }
     return 'rpc';
   });
-  const [createModal, setCreateModal] = useState<CreateModalState>({ open: false });
+  const [editorState, setEditorState] = useState<AgentEditorState>(() => (
+    initURL.view === 'agent-create' && initURL.task ? { editTaskName: initURL.task, returnView: 'hub' } : {}
+  ));
   const [integrateTask, setIntegrateTask] = useState<string | null>(null);
   const [integrateTeam, setIntegrateTeam] = useState<AgentTeam | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -140,7 +150,7 @@ export function App() {
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
   useEffect(() => {
-    if (!isStandalone && currentUser) localStorage.setItem(VIEW_KEY, view);
+    if (!isStandalone && currentUser && view !== 'agent-create') localStorage.setItem(VIEW_KEY, view);
   }, [view, isStandalone, currentUser]);
   useEffect(() => {
     if (selectedTask) localStorage.setItem(SELECTED_TASK_KEY, selectedTask);
@@ -154,10 +164,11 @@ export function App() {
   };
   const activeTab = tabs[view];
 
+  const editTargetName = editorState.recreateTask?.metadata.name || editorState.editTaskName || '';
   const primaryRouteKey = [
     view,
     activeTenant,
-    view === 'agent-detail' ? (selectedTask || '') : '',
+    view === 'agent-detail' ? (selectedTask || '') : view === 'agent-create' ? (editTargetName || 'new') : '',
     view === 'sessions' ? (sessionScope.sessionID ? `${sessionScope.task || ''}:${sessionScope.sessionID}` : '') : '',
     view === 'collab' ? `${selectedTeamID}:${collabSessionID}` : '',
     view === 'storage' ? storageTab : '',
@@ -176,14 +187,14 @@ export function App() {
     writeAppURLState({
       view,
       tenant: activeTenant,
-      task: view === 'sessions' ? sessionScope.task : selectedTask || undefined,
+      task: view === 'sessions' ? sessionScope.task : view === 'agent-create' ? (editTargetName || undefined) : selectedTask || undefined,
       session: view === 'sessions' ? sessionScope.sessionID : view === 'collab' ? (selectedTeamID && collabSessionID ? collabSessionID : undefined) : undefined,
       team: view === 'collab' ? selectedTeamID || undefined : undefined,
       filter: view === 'storage' && activeTab === 'artifacts' ? artifactFilter || undefined : undefined,
       tab: activeTab,
       standalone: (view === 'apidocs' || view === 'sdk') && initURL.standalone ? true : undefined,
     }, mode);
-  }, [primaryRouteKey, view, activeTenant, selectedTask, selectedTeamID, collabSessionID, sessionScope, activeTab, artifactFilter, initURL.standalone]);
+  }, [primaryRouteKey, view, activeTenant, selectedTask, editTargetName, selectedTeamID, collabSessionID, sessionScope, activeTab, artifactFilter, initURL.standalone]);
 
   const resetTenantState = useCallback(() => {
     refreshGenRef.current += 1;
@@ -192,7 +203,7 @@ export function App() {
     setCollabSessionID('');
     setSessionScope({});
     setArtifactFilter('');
-    setCreateModal({ open: false });
+    setEditorState({});
     setIntegrateTask(null);
     setIntegrateTeam(null);
     setRegisterOpen(false);
@@ -218,7 +229,7 @@ export function App() {
       poppedRouteKeyRef.current = [
         st.view,
         nextTenant,
-        st.view === 'agent-detail' ? (st.task || '') : '',
+        st.view === 'agent-detail' ? (st.task || '') : st.view === 'agent-create' ? (st.task || 'new') : '',
         st.view === 'sessions' ? (st.session ? `${st.task || ''}:${st.session}` : '') : '',
         st.view === 'collab' ? `${st.team || ''}:${st.session || ''}` : '',
         st.view === 'storage' ? nextStorageTab : '',
@@ -229,7 +240,10 @@ export function App() {
         setActiveTenantState(nextTenant);
       }
       setView(st.view);
-      if (st.task !== undefined) setSelectedTask(st.task || null);
+      if (st.view === 'agent-create') {
+        setEditorState(st.task ? { editTaskName: st.task, returnView: 'hub' } : { returnView: 'hub' });
+      }
+      if (st.task !== undefined && st.view !== 'agent-create') setSelectedTask(st.task || null);
       if (st.view === 'collab') {
         setSelectedTeamID(st.team || '');
         setCollabSessionID(st.session || '');
@@ -346,7 +360,7 @@ export function App() {
     if (!slug || slug === activeTenant) return;
     setActiveTenant(slug);
     resetTenantState();
-    setView((prev) => (prev === 'agent-detail' ? 'hub' : prev));
+    setView((prev) => (prev === 'agent-detail' || prev === 'agent-create' ? 'hub' : prev));
     setActiveTenantState(slug);
     notify(t('已切换至租户空间：{slug}', 'Switched to tenant: {slug}', { slug }), 'ok');
   }, [activeTenant, resetTenantState, notify, t]);
@@ -500,7 +514,7 @@ export function App() {
 
   const openSessions = (scope: SessionScope = {}) => { setSessionScope(scope); setView('sessions'); };
   const openAgent = (name: string) => { setSelectedTask(name); setView('agent-detail'); };
-  const openDebug = (name: string) => { setSelectedTask(name); setSessionScope({ task: name, sessionID: 'default', tab: 'chat' }); setView('sessions'); };
+  const openDebug = (name: string, sessionID = 'default') => { setSelectedTask(name); setSessionScope({ task: name, sessionID: sessionID || 'default', tab: 'chat' }); setView('sessions'); };
   const openCopilot = useCallback((opts?: Omit<CopilotLaunchOptions, 'nonce'>) => {
     setCopilotOpen(true);
     if (opts) setCopilotLaunch({ ...opts, nonce: Date.now() });
@@ -525,6 +539,10 @@ export function App() {
       case 'sessions':
         setSessionScope({});
         break;
+      case 'collab':
+        setSelectedTeamID('');
+        setCollabSessionID('');
+        break;
       case 'workspaces':
       case 'artifacts':
         setStorageTab(item);
@@ -540,9 +558,17 @@ export function App() {
     setView(item);
   }, []);
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
-  const openCreate = (opts: Omit<CreateModalState, 'open'> = {}) => setCreateModal({ open: true, ...opts });
-  const closeCreate = () => setCreateModal({ open: false });
-  const openRecreate = (task: AXTask) => openCreate({ recreateTask: task });
+  const openCreate = (opts: Omit<AgentEditorState, 'returnView'> = {}) => {
+    const returnView: NavView = view === 'agent-create' ? (editorState.returnView || 'hub') : view;
+    setEditorState({ ...opts, returnView });
+    setView('agent-create');
+  };
+  const closeCreate = () => {
+    const dest = editorState.returnView && editorState.returnView !== 'agent-create' ? editorState.returnView : 'hub';
+    setEditorState({});
+    setView(dest);
+  };
+  const openRecreate = (task: AXTask) => openCreate({ recreateTask: task, editTaskName: task.metadata.name });
   const openDeployTemplate = (tplID: string) => openCreate({ preset: tplID, lockRunner: true });
   const navigateToTarget = (target: 'skills' | 'mcps' | 'env-profiles') => {
     if (target === 'env-profiles') {
@@ -702,6 +728,35 @@ export function App() {
               onOpenAgent={openAgent} onAnalyzeTrace={analyzeTraceWithCopilot} onCopy={copyText} onNotify={notify}
             />
           )}
+          {view === 'agent-create' && (
+            <AgentEditorPage
+              key={`${activeTenant}:${editTargetName || 'new'}`}
+              presetRunner={editorState.preset}
+              presetWorkspace={editorState.presetWS}
+              lockRunner={Boolean(editorState.lockRunner)}
+              recreateTask={editorState.recreateTask ?? null}
+              editTaskName={editorState.editTaskName}
+              loadingTasks={initialLoading}
+              isDeveloper={isAdmin || ['admin', 'developer'].includes(tenantRole || '')}
+              existingTasks={tasks}
+              templates={templates}
+              models={models}
+              gateways={gateways}
+              workspaces={workspaces}
+              defaultGateway={defaultGateway}
+              defaultModel={sysInfo?.default_model || 'gpt-4o-mini'}
+              defaultTaskCPU={sysInfo?.default_task_cpu || '500m'}
+              defaultTaskMemory={sysInfo?.default_task_memory || '1Gi'}
+              onBack={closeCreate}
+              onNavigate={openLibraryTargetInNewTab}
+              onCreated={(name) => {
+                setEditorState({});
+                void refreshAll();
+                openAgent(name);
+              }}
+              onNotify={notify}
+            />
+          )}
           {view === 'webhooks' && (
             <WebhooksPage key={activeTenant} tasks={tasks} workspaces={workspaces} canManage={isAdmin || tenantRole === 'admin' || tenantRole === 'developer'} onCopy={copyText} onNotify={notify} />
           )}
@@ -797,19 +852,6 @@ export function App() {
         </main>
       </div>
 
-      <CreateAgentModal
-        key={activeTenant}
-        open={createModal.open} presetRunner={createModal.preset} presetWorkspace={createModal.presetWS}
-        lockRunner={Boolean(createModal.lockRunner)} recreateTask={createModal.recreateTask ?? null}
-        isDeveloper={isAdmin || ['admin', 'developer'].includes(tenantRole || '')}
-        existingTasks={tasks} templates={templates} models={models} gateways={gateways} workspaces={workspaces}
-        defaultGateway={defaultGateway} defaultModel={sysInfo?.default_model || 'gpt-4o-mini'}
-        defaultTaskCPU={sysInfo?.default_task_cpu || '500m'} defaultTaskMemory={sysInfo?.default_task_memory || '1Gi'}
-        onClose={closeCreate}
-        onNavigate={openLibraryTargetInNewTab}
-        onCreated={(name, recreated) => { closeCreate(); refreshAll(); if (!recreated) setIntegrateTask(name); }}
-        onNotify={notify}
-      />
       <Modal
         open={approvalsOpen}
         size="2xl"

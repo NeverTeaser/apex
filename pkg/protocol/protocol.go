@@ -17,6 +17,8 @@ type (
 		ProfileID                  string                   `json:"profile_id,omitempty"`
 		ConfigVersion              int64                    `json:"config_version,omitempty"`
 		TeamID                     string                   `json:"team_id,omitempty"`
+		SwarmID                    string                   `json:"swarm_id,omitempty"`
+		SwarmMember                string                   `json:"swarm_member,omitempty"`
 		CallDepth                  int                      `json:"call_depth,omitempty"`
 		SessionID                  string                   `json:"session_id,omitempty"`
 		Content                    string                   `json:"content,omitempty"`

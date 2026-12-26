@@ -107,3 +107,35 @@ func TestBuildTraceSpansDeduplicatesRepeatedArtifactEvents(t *testing.T) {
 		t.Fatalf("expected updated artifact size 42, got %+v", artSpans[0].Meta)
 	}
 }
+
+func TestGetSessionTrajectorySupportsCollabAndSwarmWorkerSessions(t *testing.T) {
+	ax, meta, hub := testutil.NewMemAX(), testutil.NewMemMeta(), NewSessionHub()
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, ax, nil, nil, hub, nil, "").WithMetadataStore(meta)
+	ctx := domain.WithAuthPrincipal(t.Context(), domain.AuthPrincipal{User: domain.User{ID: "u1", Username: "admin", Role: "admin"}})
+
+	t1 := time.Now().UTC().Add(-20 * time.Second)
+	t2 := t1.Add(4 * time.Second)
+	exitZero := 0
+	_ = meta.CreateRun(ctx, domain.AgentRun{
+		ID: "run-sw-worker-1", TraceID: "tr-sw-1", Atespace: "default", TaskName: "sub-demo-backend", SessionID: "sw-abc-backend",
+		Source: domain.RunSourceCollab, CallerType: "swarm", Prompt: "build schema", Status: "completed",
+		DurationMs: 4000, InputTokens: 200, OutputTokens: 120, CreatedAt: t1, FinishedAt: &t2,
+	})
+	_, _ = meta.AppendRunEvent(ctx, "run-sw-worker-1", protocol.BridgeEvent{
+		ReqID: "run-sw-worker-1", Type: protocol.EventToolCall, Step: 1, Tool: "write_file", ToolInput: `{"path":"schema.sql"}`, Timestamp: t1.Add(time.Second),
+	})
+	_, _ = meta.AppendRunEvent(ctx, "run-sw-worker-1", protocol.BridgeEvent{
+		ReqID: "run-sw-worker-1", Type: protocol.EventToolResult, Step: 1, Tool: "write_file", Content: "ok", ExitCode: &exitZero, Timestamp: t1.Add(2 * time.Second),
+	})
+
+	traj, err := svc.GetSessionTrajectory(ctx, "default", "sub-demo-backend", "sw-abc-backend", 50)
+	if err != nil {
+		t.Fatalf("GetSessionTrajectory failed: %v", err)
+	}
+	if traj.TotalRuns != 1 || len(traj.Runs) != 1 || traj.Runs[0].Run.ID != "run-sw-worker-1" {
+		t.Fatalf("expected 1 swarm worker run in trajectory, got %+v", traj)
+	}
+	if traj.ToolCallCount < 1 || traj.TotalTokens != 320 {
+		t.Fatalf("expected tool_call_count>=1 and total_tokens=320, got tools=%d tokens=%d", traj.ToolCallCount, traj.TotalTokens)
+	}
+}

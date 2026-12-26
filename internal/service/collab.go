@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/service/swarmcore"
 )
 
 const maxCollabCallDepth = 3
@@ -110,12 +111,16 @@ func (s *HubService) CreateTeam(ctx context.Context, req domain.CreateTeamReques
 				leaderModel, gwName = defaultStr(leaderModel, mc.ModelID), pick(strings.TrimSpace(req.GatewayName) == "" && mc.GatewayName != "", mc.GatewayName, gwName)
 			}
 		}
-		leaderPrompt := fmt.Sprintf("你是协作团队「%s」(team_id=%s) 的协调者（Leader）。\n不要预设固定工作流，根据用户目标自主决策：\n1. 简单任务可直接自己完成；\n2. 需要专职能力或可并行拆分时，先调用 hub_list_agents 查看可用专职模板或在线实例，再用 hub_call_agent 委派执行：\n   - 委派模板（kind=template）时必须传 target_template（如 opencode/omp/pi），task_name 可省略或仅作短别名，平台会自动派生子沙箱；\n   - 委派已存在的在线实例（kind=online_task）时传 task_name；\n3. 关键进展和交接信息可用 hub_board_post 发到共享消息板；\n4. 汇总所有子 Agent 结论与 MinIO 产物路径后，给用户清晰、结构化的最终汇报。", name, id)
+		roster, rerr := s.sanitizeTeamRoster(ctx, ns, req.AllowedTemplates, req.Roster)
+		if rerr != nil {
+			return domain.AgentTeam{}, rerr
+		}
+		leaderPrompt := swarmcore.BuildCoordinatorSystemPrompt(name, id, roster)
 		wsName, wsPath := strings.TrimSpace(req.WorkspaceName), strings.TrimSpace(req.WorkspacePath)
 		if _, err := s.CreateTask(ctx, domain.CreateTaskRequest{Name: leaderTask, Atespace: ns, GatewayName: gwName, WorkspaceName: wsName, WorkspacePath: wsPath, Runner: leaderRunner, ModelConfigID: modelConfigID, Model: leaderModel, SystemPrompt: leaderPrompt, EnableCollab: true, TeamID: id, Goal: fmt.Sprintf("Dynamic Multi-Agent Team Leader for %s", name), AutoResume: &autoResume}); err != nil {
 			return domain.AgentTeam{}, fmt.Errorf("deploy leader task %s: %w", leaderTask, err)
 		}
-		team := domain.AgentTeam{ID: id, Name: name, Description: strings.TrimSpace(req.Description), Atespace: ns, GatewayName: gwName, WorkspaceName: wsName, WorkspacePath: wsPath, LeaderRunner: leaderRunner, LeaderTask: leaderTask, LeaderModel: leaderModel, ModelConfigID: modelConfigID, AllowedTemplates: req.AllowedTemplates, MaxSubagents: maxSub, MaxCalls: maxCalls, OwnerID: ownerID, OwnerUsername: ownerUsername, CreatedAt: time.Now().UTC()}
+		team := domain.AgentTeam{ID: id, Name: name, Description: strings.TrimSpace(req.Description), Atespace: ns, GatewayName: gwName, WorkspaceName: wsName, WorkspacePath: wsPath, LeaderRunner: leaderRunner, LeaderTask: leaderTask, LeaderModel: leaderModel, ModelConfigID: modelConfigID, AllowedTemplates: req.AllowedTemplates, Roster: roster, MaxSubagents: maxSub, MaxCalls: maxCalls, OwnerID: ownerID, OwnerUsername: ownerUsername, CreatedAt: time.Now().UTC()}
 		readyMsg := fmt.Sprintf("动态协作团队「%s」已就绪（Leader: %s / %s，护栏：最多 %d 个子沙箱，单轮最多 %d 次委派）。", name, leaderTask, leaderRunner, maxSub, maxCalls)
 		var err error
 		if s.meta != nil {
@@ -180,6 +185,13 @@ func (s *HubService) UpdateTeam(ctx context.Context, teamID string, req domain.U
 		}
 		team.AllowedTemplates = allowed
 	}
+	if req.Roster != nil {
+		roster, rerr := s.sanitizeTeamRoster(ctx, team.Atespace, team.AllowedTemplates, *req.Roster)
+		if rerr != nil {
+			return domain.AgentTeam{}, rerr
+		}
+		team.Roster = roster
+	}
 	if req.ModelConfigID != nil {
 		mcID := strings.TrimSpace(*req.ModelConfigID)
 		team.ModelConfigID = mcID
@@ -215,6 +227,15 @@ func (s *HubService) UpdateTeam(ctx context.Context, teamID string, req domain.U
 			return domain.AgentTeam{}, err
 		}
 	}
+	if (req.Roster != nil || req.Name != nil) && team.LeaderTask != "" {
+		if ha, _ := s.getHarnessAgent(ctx, team.Atespace, team.LeaderTask); ha != nil {
+			ha.SystemPrompt = swarmcore.BuildCoordinatorSystemPrompt(team.Name, team.ID, team.Roster)
+			if hs, ok := s.harnessStore(); ok {
+				_, _ = hs.UpsertHarnessAgent(ctx, *ha)
+				s.invalidateHarnessAgentCache(ctx, team.Atespace, team.LeaderTask)
+			}
+		}
+	}
 	team.LeaderOnline, _, _ = s.hub.IsOnline(team.Atespace, team.LeaderTask)
 	return team, nil
 }
@@ -225,6 +246,7 @@ func (s *HubService) DeleteTeam(ctx context.Context, teamID string) error {
 	} else if err := s.RequireTenantAccess(ctx, target.Atespace, "developer"); err != nil {
 		return err
 	}
+	s.cleanupTeamSwarms(ctx, teamID)
 	if target.LeaderTask != "" {
 		if s.ax != nil {
 			_ = s.ax.DeleteTask(ctx, target.Atespace, target.LeaderTask)
@@ -275,6 +297,9 @@ func (s *HubService) RunTeam(ctx context.Context, teamID string, req domain.RunT
 	team, err := s.requireTeamAccess(ctx, teamID)
 	if err != nil {
 		return nil, err
+	}
+	if _, ok := s.swarmStore(); ok {
+		return s.runTeamSwarm(ctx, *team, req)
 	}
 	s.collabMu.Lock()
 	s.collabCalls[teamID] = 0

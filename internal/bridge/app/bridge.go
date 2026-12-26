@@ -305,6 +305,7 @@ func runTurnSafe(parentCtx, tctx context.Context, cancel context.CancelFunc, m p
 		callerName, teamID = strings.TrimSpace(prof.AgentName), cmp.Or(teamID, strings.TrimSpace(prof.TeamID))
 	}
 	tctx = runtime.WithCollabContext(tctx, strings.TrimSpace(m.ProfileID), callerName, teamID, m.CallDepth)
+	tctx = runtime.WithSwarmContext(tctx, m.SwarmID, m.SwarmMember)
 	if len(m.Memories) > 0 {
 		if err := profiles.LoadMemoryFiles(tctx, m.Memories); err != nil {
 			emit(protocol.BridgeEvent{ReqID: m.ReqID, SessionID: sid, Type: protocol.EventError, Error: err.Error()})

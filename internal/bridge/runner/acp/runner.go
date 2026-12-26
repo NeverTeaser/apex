@@ -66,7 +66,7 @@ func (r *Runner) sessionFile(lockKey string) string {
 	return filepath.Join(r.sessDir, hex.EncodeToString(sum[:8]))
 }
 
-func (r *Runner) buildMCPServersForSession(p *acpProcess, prof *protocol.BridgeRuntimeProfile, sid string, sc runtime.SessionTurnConfig) []any {
+func (r *Runner) buildMCPServersForSession(ctx context.Context, p *acpProcess, prof *protocol.BridgeRuntimeProfile, sid string, sc runtime.SessionTurnConfig) []any {
 	rawServers := r.cfgMCP
 	scopeID := "task:" + r.cfg.TaskName
 	if len(sc.MCPServers) > 0 {
@@ -137,6 +137,16 @@ func (r *Runner) buildMCPServersForSession(p *acpProcess, prof *protocol.BridgeR
 			if collabAllowedCSV != "" {
 				mcpEnv["AX_ALLOWED_COLLAB_AGENTS"] = collabAllowedCSV
 			}
+			cc := runtime.CollabFrom(ctx)
+			if cc.SwarmID != "" {
+				mcpEnv["AX_SWARM_ID"] = cc.SwarmID
+			}
+			if cc.SwarmMember != "" {
+				mcpEnv["AX_SWARM_MEMBER"] = cc.SwarmMember
+			}
+			if cc.TeamID != "" {
+				mcpEnv["AX_TEAM_ID"] = cc.TeamID
+			}
 			out = append(out, acpStdioMCPServer{Name: "ax-hub", Command: selfExe, Args: []string{"mcp-server"}, Env: mapToNameVals(mcpEnv)})
 		}
 	}
@@ -151,7 +161,7 @@ func (r *Runner) ensureSession(ctx context.Context, p *acpProcess, lockKey, sid 
 		return existing, false, nil
 	}
 
-	mcpList := r.buildMCPServersForSession(p, prof, sid, sc)
+	mcpList := r.buildMCPServersForSession(ctx, p, prof, sid, sc)
 	if mcpList == nil {
 		mcpList = []any{}
 	}
@@ -252,9 +262,11 @@ func (r *Runner) HandleTurn(ctx context.Context, reqID, sessionID, userMsg, mode
 			}
 		}
 		sysPrompt, _ = runtime.MergeSessionSystemPrompt(sysPrompt, false, sc)
-		if collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc); collabEnabled && !strings.Contains(sysPrompt, "hub_call_agent") {
+		if collabEnabled, _ := runtime.EffectiveSessionCollab(r.cfg, prof, sc); collabEnabled && !strings.Contains(sysPrompt, "hub_call_agent") && !strings.Contains(sysPrompt, "swarm_post") {
 			hint := collab.SystemHint
-			if prof != nil && len(prof.CallableAgents) > 0 {
+			if runtime.CollabFrom(ctx).SwarmID != "" {
+				hint = collab.SwarmSystemHint
+			} else if prof != nil && len(prof.CallableAgents) > 0 {
 				hint = runtime.BuildCallableAgentsHint(prof.CallableAgents)
 			}
 			if hint != "" {

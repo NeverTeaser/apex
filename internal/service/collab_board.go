@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,11 @@ func (s *HubService) GetTeamBoardForSession(ctx context.Context, teamID, session
 		return []domain.TeamBoardMessage{}
 	}
 	sid := strings.TrimSpace(sessionID)
+	if sid != "" {
+		if msgs, ok := s.swarmBoardMessagesForSession(ctx, teamID, sid, limit); ok {
+			return msgs
+		}
+	}
 	if s.meta != nil {
 		var msgs []domain.TeamBoardMessage
 		var lerr error
@@ -102,9 +108,9 @@ func (s *HubService) ListTeamSessions(ctx context.Context, teamID string) ([]dom
 			return nil, errUp(err)
 		}
 		if items == nil {
-			return []domain.TeamSessionSummary{}, nil
+			items = []domain.TeamSessionSummary{}
 		}
-		return items, nil
+		return s.mergeSwarmTeamSessions(ctx, teamID, items), nil
 	}
 	all := s.GetTeamBoard(ctx, teamID, 200)
 	type acc struct {
@@ -175,6 +181,32 @@ func (s *HubService) PostTeamBoard(ctx context.Context, teamID string, msg domai
 		return domain.TeamBoardMessage{}, err
 	} else {
 		msg.ID, msg.TeamID, msg.Kind, msg.From, msg.Timestamp = NewReqID(), teamID, defaultStr(msg.Kind, "note"), defaultStr(msg.From, "user"), nonZeroTime(msg.Timestamp, time.Now().UTC())
+		if ss, ok := s.swarmStore(); ok && !strings.HasPrefix(teamID, "global:") && msg.From != "system" {
+			sid := defaultStr(strings.TrimSpace(msg.SessionID), "default")
+			if sw, serr := ss.GetSwarmByTeamSession(ctx, teamID, sid); serr == nil && sw != nil {
+				text := strings.TrimSpace(msg.Content)
+				if to := strings.TrimSpace(msg.To); to != "" && !strings.Contains(text, "@") {
+					if strings.EqualFold(to, "all") {
+						text = "@all " + text
+					} else {
+						text = "@" + strings.ToLower(to) + " " + text
+					}
+				}
+				as, caller := "", ""
+				if msg.From == "user" || msg.From == domain.SwarmYou || msg.From == "" {
+					as = domain.SwarmYou
+				} else {
+					caller = msg.From
+				}
+				if post, perr := s.SwarmPost(ctx, domain.SwarmPostRequest{
+					SwarmID: sw.ID, As: as, CallerMember: caller, Text: text, Artifacts: msg.Artifacts,
+				}); perr == nil {
+					msg.ID = fmt.Sprintf("%s#%d", sw.ID, post.Seq)
+					msg.Timestamp = post.Time
+					return msg, nil
+				}
+			}
+		}
 		if s.meta != nil {
 			return wrapUp(msg, s.meta.AppendBoardMessage(ctx, msg))
 		}

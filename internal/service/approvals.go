@@ -75,6 +75,11 @@ func (s *HubService) recordApprovalRequest(ctx context.Context, ev protocol.Brid
 	}
 	s.warnErr("persist tool approval request failed", as.CreateToolApproval(ctx, ap), "approval_id", ap.ID, "run_id", ap.RunID)
 	s.DispatchApprovalCallback(ap, run)
+	if ss, ok := s.swarmStore(); ok && ap.RunID != "" {
+		if mem, err := ss.FindSwarmMemberByRun(ctx, ap.RunID); err == nil && mem != nil {
+			s.notifySwarmWaiters(mem.SwarmID)
+		}
+	}
 }
 
 func (s *HubService) cancelPendingApprovalsForRun(ctx context.Context, runID, reason string) {
@@ -159,6 +164,11 @@ func (s *HubService) DecideToolApproval(ctx context.Context, approvalID string, 
 		}
 	}
 	s.RecordAudit(ctx, ap.Atespace, "tool_approval."+nextStatus, "tool_approval", ap.ID, "ok", map[string]any{"run_id": ap.RunID, "tool": ap.ToolName, "reason": reason})
+	if ss, ok := s.swarmStore(); ok && ap.RunID != "" {
+		if mem, err := ss.FindSwarmMemberByRun(ctx, ap.RunID); err == nil && mem != nil {
+			s.notifySwarmWaiters(mem.SwarmID)
+		}
+	}
 
 	if fresh, gerr := as.GetToolApproval(ctx, ap.ID); gerr == nil && fresh != nil {
 		return *fresh, nil

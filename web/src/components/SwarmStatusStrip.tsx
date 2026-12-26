@@ -1,0 +1,140 @@
+import { useMemo } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
+import type { SwarmMemberView, SwarmSnapshot } from '../types/api';
+
+export function memberDotClass(m: SwarmMemberView): string {
+  switch (String(m.state || '')) {
+    case 'working':
+      return 'animate-pulse bg-slate-900 dark:bg-zinc-100';
+    case 'blocked':
+      return 'animate-pulse bg-blue-600 ring-2 ring-blue-500/30 dark:bg-blue-400';
+    case 'starting':
+      return 'animate-pulse bg-slate-400 dark:bg-zinc-500';
+    case 'waiting':
+      return m.done ? 'bg-slate-900 dark:bg-zinc-200' : 'bg-slate-400/70 dark:bg-zinc-500';
+    case 'stopped':
+    case 'killed':
+      return 'bg-slate-300 dark:bg-zinc-700';
+    default:
+      return 'bg-slate-400';
+  }
+}
+
+export function SwarmStatusStrip({
+  snapshot,
+  onOpenPanel,
+  onJumpNeedsYou,
+}: {
+  snapshot: SwarmSnapshot;
+  onOpenPanel: (tab?: 'overview' | 'board' | 'members' | 'graph') => void;
+  onJumpNeedsYou?: () => void;
+}) {
+  const { t } = useI18n();
+  const swarm = snapshot.swarm;
+  const members = snapshot.members ?? [];
+
+  const summary = useMemo(() => {
+    const live = members.filter((m) => m.state !== 'killed');
+    const workers = live.filter((m) => m.role !== 'coordinator');
+    const doneWorkers = workers.filter((m) => m.done).length;
+    const working = (swarm?.counts?.working ?? 0) + (swarm?.counts?.starting ?? 0);
+    const waiting = swarm?.counts?.waiting ?? 0;
+    const asks = swarm?.asks?.length ?? 0;
+    const blocked = swarm?.blocked?.length ?? 0;
+    return { live, workers, doneWorkers, working, waiting, asks, blocked, needsYou: asks + blocked };
+  }, [members, swarm]);
+
+  if (!swarm) return null;
+
+  const isDone = Boolean(swarm.done);
+  const progress = summary.workers.length > 0 ? summary.doneWorkers / summary.workers.length : isDone ? 1 : 0;
+  const r = 5.5;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - progress);
+
+  const statusParts: string[] = [];
+  if (isDone) {
+    statusParts.push(t('已完成', 'Done'));
+  } else {
+    if (summary.working > 0) statusParts.push(t('{n} 运行中', '{n} working', { n: summary.working }));
+    if (summary.waiting > 0) statusParts.push(t('{n} 等待中', '{n} waiting', { n: summary.waiting }));
+  }
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenPanel(summary.asks > 0 ? 'board' : 'overview')}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenPanel(summary.asks > 0 ? 'board' : 'overview'); } }}
+      className="group flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-xs shadow-xs backdrop-blur-xs transition hover:border-slate-300 hover:bg-slate-50/90 dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/80"
+    >
+      <div className="flex shrink-0 items-center gap-1">
+        {summary.live.slice(0, 8).map((m) => (
+          <span
+            key={m.name}
+            title={`@${m.name} · ${m.state}`}
+            className={`h-2 w-2 rounded-full ${memberDotClass(m)}`}
+          />
+        ))}
+        {summary.live.length > 8 && (
+          <span className="ml-0.5 font-mono text-[10.5px] tabular-nums text-slate-400">+{summary.live.length - 8}</span>
+        )}
+      </div>
+
+      <span className="max-w-[240px] truncate font-semibold text-slate-900 dark:text-zinc-100" title={swarm.title}>
+        {swarm.title}
+      </span>
+
+      {statusParts.length > 0 && (
+        <span className="hidden shrink-0 text-slate-500 sm:inline dark:text-zinc-400">
+          {statusParts.join(' · ')}
+        </span>
+      )}
+
+      <div className="flex-1" />
+
+      {summary.needsYou > 0 && !isDone && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onJumpNeedsYou) onJumpNeedsYou();
+            else onOpenPanel(summary.blocked > 0 ? 'overview' : 'board');
+          }}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-50 px-2 py-0.5 text-[11.5px] font-medium text-blue-600 transition hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-400"
+        >
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+          {t('需要你', 'Needs you')}
+        </button>
+      )}
+
+      {summary.workers.length > 0 && !isDone && (
+        <div className="inline-flex shrink-0 items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+          <svg width="14" height="14" viewBox="0 0 14 14" className="-rotate-90">
+            <circle cx="7" cy="7" r={r} fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.18" />
+            {progress > 0 && (
+              <circle
+                cx="7"
+                cy="7"
+                r={r}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeDasharray={circ}
+                strokeDashoffset={dashOffset}
+                strokeLinecap="round"
+                className="text-slate-900 transition-all duration-300 dark:text-zinc-100"
+              />
+            )}
+          </svg>
+          <span className="font-mono text-[11.5px] font-medium tabular-nums">
+            {summary.doneWorkers}/{summary.workers.length}
+          </span>
+        </div>
+      )}
+
+      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-600 dark:group-hover:text-zinc-300" />
+    </div>
+  );
+}

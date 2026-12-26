@@ -131,6 +131,16 @@ type (
 		dreamWorkerRunning   atomic.Bool
 		dreamWake            chan struct{}
 		dreamLLM             dreamLLMFunc
+		swarmLoopRunning     atomic.Bool
+		swarmWake            chan string
+		swarmMu              sync.Mutex
+		swarmWaiters         map[string]map[int]chan struct{}
+		swarmNextWaiter      int
+		swarmRetryAfter      map[string]time.Time
+		swarmEndedTurn       map[string]int
+		swarmLocks           runtime.SessionLockMap
+		swarmClock           func() time.Time
+		swarmStallThreshold  time.Duration
 		bgWG                 sync.WaitGroup
 		draining             atomic.Bool
 		shutdownCh           chan struct{}
@@ -159,6 +169,10 @@ func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store Ob
 		limiter:           newSlidingWindowLimiter(), metrics: NewMetrics(),
 		outboxWake:       make(chan struct{}, 1),
 		dreamWake:        make(chan struct{}, 1),
+		swarmWake:        make(chan string, 64),
+		swarmWaiters:     map[string]map[int]chan struct{}{},
+		swarmRetryAfter:  map[string]time.Time{},
+		swarmEndedTurn:   map[string]int{},
 		shutdownCh:       make(chan struct{}),
 		httpClient:       &http.Client{Timeout: 20 * time.Second},
 		whClient:         &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},

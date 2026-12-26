@@ -153,7 +153,9 @@ func (s *HubService) CreateWorkspace(ctx context.Context, req domain.CreateWorks
 		resp, err := s.createWorkspaceInternal(ctx, workspaceCreateOpts{Atespace: atespace, Name: name, GatewayName: gwName, Image: image, Runner: baseRunner, CPULimit: cpuLimit, MemoryLimit: memLimit, AgentsMD: req.AgentsMD, GitRepos: setupGit, SetupCommands: cleanCmds, ExtraFiles: cleanFiles})
 		if err != nil {
 			if !isAlreadyExists(err) {
-				_ = s.ax.DeleteWorkspace(ctx, atespace, name)
+				cleanCtx, cancelClean := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+				_ = s.ax.DeleteWorkspace(cleanCtx, atespace, name)
+				cancelClean()
 			}
 			return nil, wrapWorkspaceAXErr(err)
 		}
