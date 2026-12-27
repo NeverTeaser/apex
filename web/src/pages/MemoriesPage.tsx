@@ -263,10 +263,10 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
         )}
       />
 
-      <div className="relative flex-1 overflow-y-auto px-7 py-5">
+      <div className="relative flex-1 overflow-y-auto">
         {dragActive && (
-          <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-violet-500 bg-violet-50/90 backdrop-blur-xs dark:bg-violet-950/80">
-            <div className="flex flex-col items-center gap-2 text-violet-700 dark:text-violet-200">
+          <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center border-2 border-dashed border-zinc-900 bg-zinc-50/95 backdrop-blur-xs dark:border-zinc-200 dark:bg-zinc-950/90">
+            <div className="flex flex-col items-center gap-2 text-zinc-900 dark:text-zinc-100">
               <Upload className="h-8 w-8" />
               <span className="text-sm font-semibold">{t('松手即可上传 Markdown 记忆文件', 'Drop Markdown memory files to upload')}</span>
             </div>
@@ -275,7 +275,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
 
         <div className="w-full">
         {tab === 'docs' && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、摘要或正文…', 'Search name, summary, or content...')} className="w-64" />
               <Select
@@ -293,7 +293,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
                 ]}
               />
             </div>
-            <span className="text-xs text-slate-500 dark:text-zinc-400">
+            <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
               {t('共 {n} 份记忆文档', '{n} memory docs', { n: filteredMemories.length })}
             </span>
           </div>
@@ -301,7 +301,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
 
         {tab === 'docs' ? (
           loading && !memories.length ? (
-            <CardSkeletonGrid count={8} cols="md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" />
+            <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div>
           ) : !filteredMemories.length ? (
             <EmptyState
               icon={<Brain className="h-5 w-5" />}
@@ -315,41 +315,33 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
               ) : undefined}
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
               {filteredMemories.map((m) => {
                 const [cText, cTone] = catLabel(m.category);
                 const editable = canManage && (isAdmin || !m.is_shared);
                 return (
-                  <div key={m.id} className={`${CLS.card} flex flex-col justify-between p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
-                            <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3>
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <Badge tone={cTone}>{cText}</Badge>
-                            <Badge>{injectLabel(m.inject_mode)}</Badge>
-                            <Badge mono>v{m.version}</Badge>
-                            {m.end_user_id && <Badge tone="slate">{t('个人记忆', 'Personal')}</Badge>}
-                            {m.is_shared && <Badge tone="slate"><Globe className="mr-0.5 inline h-2.5 w-2.5" /> {t('全局共享', 'Shared')}</Badge>}
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{m.slug}.md</span>
+                  <div key={m.id} className="flex flex-col gap-2 px-7 py-3.5 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                        <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3>
+                        <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{m.slug}.md</code>
+                        <Badge tone={cTone}>{cText}</Badge>
+                        <Badge>{injectLabel(m.inject_mode)}</Badge>
+                        <Badge mono>v{m.version}</Badge>
+                        {m.end_user_id && <Badge tone="slate">{t('个人记忆', 'Personal')}</Badge>}
+                        {m.is_shared && <Badge tone="slate"><Globe className="mr-0.5 inline h-2.5 w-2.5" /> {t('全局共享', 'Shared')}</Badge>}
+                        {(m.source_sessions?.length || 0) > 0 && (
+                          <Badge tone="slate">{t('{n} 会话提炼', '{n} sessions', { n: m.source_sessions?.length || 0 })}</Badge>
+                        )}
                       </div>
-                      <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                      <p className="line-clamp-1 max-w-3xl text-xs text-zinc-500 dark:text-zinc-400">
                         {m.summary || m.description || m.content.slice(0, 140)}
                       </p>
                     </div>
 
-                    <div className="mt-3.5 flex items-center justify-between border-t border-zinc-100 pt-2.5 dark:border-zinc-800/80">
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-                        <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {formatTime(m.updated_at)}</span>
-                        {(m.source_sessions?.length || 0) > 0 && (
-                          <Badge tone="violet">{t('{n} 会话提炼', '{n} sessions', { n: m.source_sessions?.length || 0 })}</Badge>
-                        )}
-                      </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="flex items-center gap-1 font-mono text-[11px] text-zinc-400 dark:text-zinc-500"><Clock className="h-3 w-3" /> {formatTime(m.updated_at)}</span>
                       <div className="flex items-center gap-1">
                         <Btn size="xs" onClick={() => setPreviewMem(m)} title={t('预览', 'Preview')} aria-label={t('预览', 'Preview')}><Eye className="h-3 w-3" /></Btn>
                         <Btn size="xs" onClick={() => void openVersions(m)} title={t('版本历史', 'Versions')} aria-label={t('版本历史', 'Versions')}><History className="h-3 w-3" /></Btn>
@@ -377,30 +369,30 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
               ) : undefined}
             />
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
               {jobs.map((j) => {
-                const statusTone: Tone = j.status === 'completed' ? 'emerald' : j.status === 'failed' ? 'red' : 'violet';
+                const statusTone: Tone = j.status === 'completed' ? 'emerald' : j.status === 'failed' ? 'red' : 'slate';
                 const statusText = j.status === 'completed' ? t('已完成', 'Completed') : j.status === 'failed' ? t('失败', 'Failed') : j.status === 'running' ? t('提炼中…', 'Running...') : t('排队中', 'Pending');
                 return (
-                  <div key={j.id} className={`${CLS.card} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+                  <div key={j.id} className="flex flex-wrap items-center justify-between gap-3 px-7 py-3 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={statusTone}>
                           {(j.status === 'pending' || j.status === 'running') && <Loader2 className="mr-1 inline h-2.5 w-2.5 animate-spin" />}
                           {statusText}
                         </Badge>
-                        <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">{j.result_name || j.memory_name || j.id}</span>
-                        <Badge mono>{j.id}</Badge>
-                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">{t('{n} 个会话', '{n} sessions', { n: j.sessions?.length || 0 })}</span>
-                        {j.saved_memory_id && <Badge tone="blue">{t('已入库', 'Saved')}</Badge>}
+                        <span className="text-xs font-semibold text-zinc-950 dark:text-zinc-100">{j.result_name || j.memory_name || j.id}</span>
+                        <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{j.id}</code>
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('{n} 个会话', '{n} sessions', { n: j.sessions?.length || 0 })}</span>
+                        {j.saved_memory_id && <Badge tone="slate">{t('已入库', 'Saved')}</Badge>}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         {j.error_message || j.result_summary || t('提交于 {time}', 'Submitted at {time}', { time: formatTime(j.created_at) })}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       {(j.input_tokens || j.output_tokens) ? (
-                        <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{(j.input_tokens || 0) + (j.output_tokens || 0)} tok</span>
+                        <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{(j.input_tokens || 0) + (j.output_tokens || 0)} tok</span>
                       ) : null}
                       <Btn size="xs" onClick={() => { setInspectJob(j); setDreamOpen(true); }}>
                         {j.status === 'completed' && !j.saved_memory_id ? t('预览并保存', 'Preview & Save') : t('查看详情', 'Inspect')}

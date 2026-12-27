@@ -164,9 +164,7 @@ export function Sidebar({
   const tenantSlug = currentTenantObj?.slug || activeTenant;
   const brand = (
     <>
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white p-1 ring-1 ring-zinc-200/90 dark:bg-zinc-900 dark:ring-zinc-800">
-        <img src={logoImg} alt="" className="h-full w-full object-contain" />
-      </span>
+      <img src={logoImg} alt="" className="h-7 w-7 shrink-0 object-contain" />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-[13.5px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-zinc-100">{brandName}</span>
         {currentTenantObj && (
@@ -207,7 +205,7 @@ export function Sidebar({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="truncate font-medium">{t.name}</span>
-                            <span className="rounded-[4px] border border-zinc-200 bg-white px-1 py-0.2 text-[10.5px] font-normal text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+                            <span className="border border-zinc-200 bg-white px-1 py-0.2 text-[10.5px] font-normal text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
                               {roleLabel(t.member_role)}
                             </span>
                           </div>
@@ -244,7 +242,7 @@ export function Sidebar({
             <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
             <span className="truncate">{t('快速跳转...', 'Quick jump...')}</span>
           </span>
-          <kbd className="shrink-0 rounded-[4px] border border-zinc-200 bg-zinc-50 px-1 py-0.2 font-mono text-[10px] leading-4 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">⌘K</kbd>
+          <kbd className="shrink-0 border border-zinc-200 bg-zinc-50 px-1 py-0.2 font-mono text-[10px] leading-4 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">⌘K</kbd>
         </button>
       )}
 
@@ -292,7 +290,7 @@ export function Sidebar({
                           <span className="truncate">{label}</span>
                         </span>
                         {id === 'sessions' && pendingApprovalCount > 0 && (
-                          <span className="shrink-0 rounded-[4px] border border-amber-200/80 bg-amber-50 px-1.5 py-0.2 font-mono text-[10.5px] font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                          <span className="shrink-0 border border-amber-200/80 bg-amber-50 px-1.5 py-0.2 font-mono text-[10.5px] font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
                             {pendingApprovalCount}
                           </span>
                         )}
@@ -323,7 +321,7 @@ export function Sidebar({
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <span className="truncate">{t('待人工审批', 'Pending Approvals')}</span>
             </span>
-            <span className="shrink-0 rounded-[4px] bg-amber-600 px-1.5 py-0.2 font-mono text-[10.5px] text-white">{pendingApprovalCount}</span>
+            <span className="shrink-0 bg-amber-600 px-1.5 py-0.2 font-mono text-[10.5px] text-white">{pendingApprovalCount}</span>
           </button>
         )}
         {onOpenCopilot && (
@@ -363,7 +361,7 @@ export function Sidebar({
           <div className="flex items-center justify-between gap-1.5">
             <button type="button" onClick={() => onSelectItem('auth')} title={`${currentUser.display_name || currentUser.username} · @${currentUser.username}`} aria-label={t('账号与 API Key 管理', 'Account & API Keys')}
               className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-zinc-200/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:hover:bg-zinc-900/80">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-[5px] border border-zinc-200 bg-white text-[10px] font-semibold text-zinc-700 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              <span className="grid h-5 w-5 shrink-0 place-items-center border border-zinc-200 bg-white text-[10px] font-semibold text-zinc-700 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 {(currentUser.display_name || currentUser.username).slice(0, 1)}
               </span>
               <span className="truncate text-[12px] font-medium text-zinc-800 dark:text-zinc-200">{currentUser.display_name || currentUser.username}</span>

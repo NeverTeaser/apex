@@ -256,7 +256,7 @@ export function CommandPalette({
             aria-label={t('搜索命令', 'Search commands')}
             className="w-full bg-transparent text-xs text-zinc-950 placeholder:text-zinc-400 outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
-          <kbd className="shrink-0 rounded-[4px] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">ESC</kbd>
+          <kbd className="shrink-0 border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">ESC</kbd>
         </div>
 
         <div ref={listRef} className="sidebar-scroll flex-1 overflow-y-auto p-2">

@@ -102,9 +102,9 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
         </div>
       )}
 
-      <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 py-6'}>
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto'}>
         <div className={embedded ? '' : 'w-full'}>
-        {loading && !profiles.length ? <CardSkeletonGrid count={6} cols="xl:grid-cols-2 2xl:grid-cols-3" /> : !filtered.length ? (
+        {loading && !profiles.length ? <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div> : !filtered.length ? (
           <EmptyState
             icon={<SlidersHorizontal className="h-5 w-5" />}
             title={q ? t('没有匹配的环境变量配置集', 'No matching env profiles') : t('尚未配置环境变量注入集', 'No env profiles yet')}
@@ -112,15 +112,16 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             action={canManage && !q && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
+          <div className={`divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800 ${embedded ? 'border-t' : ''}`}>
             {filtered.map((p) => {
               const editable = canManage && (!p.is_shared || isAdmin);
               return (
-                <div key={p.id} className={`${CLS.card} flex flex-col p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700 ${p.enabled ? '' : 'opacity-65'}`}>
+                <div key={p.id} className={`flex flex-col gap-2.5 py-4 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50 ${embedded ? 'px-4' : 'px-7'} ${p.enabled ? '' : 'opacity-65'}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{p.name}</h3>
+                        <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{p.name}</h3>
+                        <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{p.id}</code>
                         <Badge tone={p.auto_inject ? 'emerald' : 'slate'}>{p.auto_inject ? <><Sparkles className="h-2.5 w-2.5" /> {t('自动注入', 'Auto-inject')}</> : t('按需挂载', 'On-demand')}</Badge>
                         {p.is_shared && <Badge tone="slate"><Globe className="h-2.5 w-2.5" /> {t('全局共享', 'Global')}</Badge>}
                         {!p.enabled && <Badge tone="amber">{t('已停用', 'Disabled')}</Badge>}
@@ -134,24 +135,18 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
                       </div>
                     )}
                   </div>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {p.entries.map((e) => (
-                      <span key={e.key} className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200/80 bg-[#fafafa] px-2 py-1 font-mono text-[11px] dark:border-zinc-800 dark:bg-zinc-950">
+                      <span key={e.key} className="inline-flex items-center gap-1.5 border border-zinc-200/80 bg-[#fafafa] px-2 py-0.5 font-mono text-[11px] dark:border-zinc-800 dark:bg-zinc-950">
                         {e.secret && <Lock className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" />}
                         <span className="font-semibold text-zinc-800 dark:text-zinc-200">{e.key}</span>
                         <span className="text-zinc-400">=</span>
                         <span className="max-w-[180px] truncate text-zinc-500 dark:text-zinc-400">{e.secret ? '••••••••' : e.value || '""'}</span>
                       </span>
                     ))}
-                  </div>
-                  <div className="mt-auto pt-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span>{t('适用运行时：', 'Target runtimes:')}</span>
-                        {p.target_runners?.length ? p.target_runners.map((r) => <Badge key={r} mono>{r}</Badge>) : <span>{t('全部运行时', 'All runtimes')}</span>}
-                      </div>
-                      <span className="font-mono">{p.id}</span>
-                    </div>
+                    <span className="ml-auto text-[11px] text-zinc-400 dark:text-zinc-500">
+                      {p.target_runners?.length ? p.target_runners.join(' · ') : t('全部运行时', 'All runtimes')}
+                    </span>
                   </div>
                 </div>
               );

@@ -131,36 +131,37 @@ export function RuntimesPage({
         </div>
       )}
 
-      <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 py-6'}>
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto'}>
         <div className={embedded ? '' : 'w-full'}>
         {tab === 'builtin' && (
-          <div className="space-y-4">
-            {!embedded && <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div>
+            {!embedded && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />
+                <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: filteredBuiltin.length })}</span>
+              </div>
+            )}
+            <div className={`divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800 ${embedded ? 'border-t' : ''}`}>
               {filteredBuiltin.map((tpl) => (
-                <div key={tpl.id} className={`${CLS.card} flex flex-col p-5 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{tpl.name}</h3>
-                    <Badge tone="slate">{tpl.badge || tpl.id}</Badge>
-                  </div>
-                  {tpl.description && <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{tpl.description}</p>}
-                  <div className="mt-4 space-y-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {!isSystemWorkspace(tpl.default_workspace) && (
-                      <div className="truncate rounded-lg border border-zinc-200/80 bg-[#fafafa] px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-                        {t('工作环境：{ws}', 'Environment: {ws}', { ws: tpl.default_workspace })}
-                      </div>
-                    )}
-                    <div className="truncate rounded-lg border border-zinc-200/80 bg-[#fafafa] px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/60" title={tpl.default_image}>
-                      {tpl.default_image}
+                <div key={tpl.id} className={`flex flex-col gap-3 py-4 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50 ${embedded ? 'px-4' : 'px-7'}`}>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{tpl.name}</h3>
+                      <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{tpl.id}</code>
+                      <Badge tone="slate">{tpl.badge || tpl.id}</Badge>
+                    </div>
+                    {tpl.description && <p className="max-w-3xl text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{tpl.description}</p>}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+                      <span className="max-w-xl truncate" title={tpl.default_image}>{tpl.default_image}</span>
+                      {!isSystemWorkspace(tpl.default_workspace) && (
+                        <span>{t('工作环境：{ws}', 'Env: {ws}', { ws: tpl.default_workspace })}</span>
+                      )}
                     </div>
                   </div>
-                  <div className="mt-auto pt-4">
-                    <div className="flex items-center justify-between border-t border-zinc-100 pt-3.5 dark:border-zinc-800/80">
-                      <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{tpl.id}</span>
-                      <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}>
-                        <Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}
-                      </Btn>
-                    </div>
+                  <div className="shrink-0">
+                    <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}>
+                      <Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}
+                    </Btn>
                   </div>
                 </div>
               ))}
@@ -169,9 +170,15 @@ export function RuntimesPage({
         )}
 
         {tab === 'custom' && (
-          <div className="space-y-4">
-            {!embedded && <SearchInput value={search} onChange={setSearch} placeholder={t('搜索自定义运行时', 'Search custom runtimes')} className="w-full max-w-xs" />}
+          <div>
+            {!embedded && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索自定义运行时', 'Search custom runtimes')} className="w-full max-w-xs" />
+                <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: customTemplates.length })}</span>
+              </div>
+            )}
             <DataTable
+              flush={!embedded}
               data={customTemplates}
               columns={columns}
               globalFilter={search}

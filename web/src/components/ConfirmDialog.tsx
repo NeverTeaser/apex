@@ -71,7 +71,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 <div className="min-w-0 flex-1">
                   <h3 id={titleId} className="text-[14px] font-semibold text-zinc-950 dark:text-zinc-100">{state.title}</h3>
                   {state.target && (
-                    <div className="mt-1.5 inline-block max-w-full truncate rounded-[5px] border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                    <div className="mt-1.5 inline-block max-w-full truncate border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
                       {state.target}
                     </div>
                   )}

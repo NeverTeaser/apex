@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Activity, Bot, Box, Code2, MessageSquare, Network, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { Activity, Bot, Code2, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { DataTable } from '../components/DataTable';
-import { ActionMenu, Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, StatCard, Tabs, type ActionMenuItem } from '../components/ui';
+import { ActionMenu, Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, Tabs, type ActionMenuItem } from '../components/ui';
 import { getLazySandboxBadge, getTaskEnv, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { AXTask } from '../types/api';
@@ -235,39 +235,14 @@ export function AgentHubPage({
           </>
         )}
       />
-      <div className="flex-1 overflow-y-auto px-7 py-6">
-        <div className="w-full">
-        <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatCard
-            label="Agent"
-            icon={<Bot className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
-            value={loading && !tasks.length ? '—' : tasks.length}
-            sub={loading && !tasks.length
-              ? t('同步中...', 'Syncing...')
-              : suspendedCnt > 0
-                ? t('就绪 {ready} · 休眠 {suspended}', 'Ready {ready} · Suspended {suspended}', { ready: readyCnt, suspended: suspendedCnt })
-                : t('就绪 {ready}', 'Ready {ready}', { ready: readyCnt })}
-          />
-          <StatCard
-            label={t('运行产物', 'Artifacts')}
-            icon={<Box className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
-            value={loading && !tasks.length ? '—' : artifactCount}
-            sub={t('工作区输出文件累计', 'Total published output files')}
-          />
-          <StatCard
-            label={t('支持团队协作', 'Team-Enabled')}
-            icon={<Network className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
-            value={loading && !tasks.length ? '—' : teamEnabledCnt}
-            sub={t('可参与跨 Agent 委派与消息板', 'Eligible for delegation and team board')}
-          />
-        </div>
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex-1 overflow-y-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
           <div className="flex flex-wrap items-center gap-2.5">
             <SearchInput value={search} onChange={setSearch} placeholder={t('搜索 ID、名称、模型或运行时', 'Search ID, name, model, or runtime')} className="w-80 max-w-full" />
             {runnerTabs.length > 2 && <Tabs value={runnerFilter} onChange={setRunnerFilter} items={runnerTabs} />}
           </div>
-          {activeSelected.length > 0 && onBatchTaskAction && (
-            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+          {activeSelected.length > 0 && onBatchTaskAction ? (
+            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 border border-zinc-300 bg-zinc-50 px-2.5 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900">
               <span className="font-medium text-zinc-800 dark:text-zinc-200">
                 {t('已选 {n} 个', '{n} selected', { n: activeSelected.length })}
               </span>
@@ -284,9 +259,24 @@ export function AgentHubPage({
                 <X className="h-3 w-3" /> {t('取消', 'Clear')}
               </Btn>
             </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {t('就绪 {n}', 'Ready {n}', { n: loading && !tasks.length ? '—' : readyCnt })}
+              </span>
+              {suspendedCnt > 0 && (
+                <span>{t('休眠 {n}', 'Suspended {n}', { n: suspendedCnt })}</span>
+              )}
+              <span className="text-zinc-300 dark:text-zinc-700">/</span>
+              <span>{t('产物 {n}', 'Artifacts {n}', { n: loading && !tasks.length ? '—' : artifactCount })}</span>
+              <span className="text-zinc-300 dark:text-zinc-700">/</span>
+              <span>{t('支持协作 {n}', 'Team-Enabled {n}', { n: loading && !tasks.length ? '—' : teamEnabledCnt })}</span>
+            </div>
           )}
         </div>
         <DataTable
+          flush
           data={visibleTasks}
           columns={columns}
           loading={loading && !tasks.length}
@@ -303,7 +293,7 @@ export function AgentHubPage({
                 <>
                   {onOpenCopilotCreate && (
                     <Btn variant="soft" onClick={onOpenCopilotCreate}>
-                      <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> {t('AI 创建', 'AI Create')}
+                      <Sparkles className="h-3.5 w-3.5 text-zinc-600 dark:text-zinc-300" /> {t('AI 创建', 'AI Create')}
                     </Btn>
                   )}
                   <Btn variant="primary" onClick={onOpenCreate}><Plus className="h-3.5 w-3.5" /> {t('新建 Agent', 'New Agent')}</Btn>
@@ -312,7 +302,6 @@ export function AgentHubPage({
             />
           )}
         />
-        </div>
       </div>
     </div>
   );

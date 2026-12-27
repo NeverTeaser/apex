@@ -174,7 +174,7 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
   ], [onDeployWorkspace, t]);
 
   return (
-    <div className={embedded ? 'flex-1 overflow-y-auto px-7 py-6' : 'flex h-full flex-col overflow-hidden'}>
+    <div className={embedded ? 'flex-1 overflow-y-auto' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded && (
         <PageHeader
           title={t('工作环境', 'Environments')}
@@ -188,12 +188,11 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
         />
       )}
 
-      <div className={embedded ? 'w-full space-y-4' : 'flex-1 overflow-y-auto px-7 py-6'}>
-        <div className="w-full space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex-1 overflow-y-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
           <div className="flex flex-wrap items-center gap-3">
             <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、网关或镜像', 'Search by name, gateway, or image')} className="w-64 max-w-full" />
-            <span className="text-xs text-slate-500 dark:text-zinc-400">{t('共 {count} 个工作环境', '{count} environments total', { count: workspaces.length })}</span>
+            <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {count} 个工作环境', '{count} environments total', { count: workspaces.length })}</span>
           </div>
           {embedded && (
             <div className="flex items-center gap-2">
@@ -203,6 +202,7 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
           )}
         </div>
         <DataTable
+          flush
           data={workspaces}
           columns={cols}
           globalFilter={search}
@@ -391,7 +391,6 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
             </div>
           )}
         </Modal>
-        </div>
       </div>
     </div>
   );

@@ -132,11 +132,11 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
         )}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-5">
-        <div className="w-full space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex-1 overflow-y-auto">
+        <div className="w-full">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
             <SearchInput value={search} onChange={setSearch} placeholder={tab === 'skills' ? t('搜索 Skill 名称、描述...', 'Search Skills by name or description...') : t('搜索连接器名称、工具...', 'Search Connectors by name or tool...')} className="w-72" />
-            <span className="text-xs text-slate-500 dark:text-zinc-400">
+            <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
               {tab === 'skills'
                 ? t('共 {n} 个 Skill', '{n} Skills', { n: fSkills.length })
                 : t('共 {n} 个连接器', '{n} Connectors', { n: fMCPs.length })}
@@ -145,7 +145,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
 
           {tab === 'skills' && (
             loading && !skills.length ? (
-              <CardSkeletonGrid count={8} cols="md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" />
+              <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div>
             ) : !fSkills.length ? (
               <EmptyState
                 icon={<BookOpen className="h-5 w-5" />}
@@ -161,25 +161,29 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                 ) : undefined}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
                 {fSkills.map((s) => (
-                  <div key={s.id} className={`${CLS.card} flex flex-col justify-between p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5"><h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{s.name}</h3><Badge tone="slate">{s.source_type === 'skillhub' ? 'SkillHub' : s.source_type === 'git' ? 'Git' : t('本地', 'Local')}</Badge>{s.bundle_url && <Badge tone="slate"><FileArchive className="h-2.5 w-2.5" />{t('ZIP 包', 'ZIP')}</Badge>}{s.is_shared && <Badge tone="emerald">{t('共享', 'Shared')}</Badge>}</div>
-                          <div className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{s.slug} · v{s.version || '1.0.0'}</div>
-                        </div>
-                        {canManage && (
-                          <div className="flex shrink-0 gap-1">
-                            <Btn variant="ghost" size="icon" aria-label={t('编辑 Skill {name}', 'Edit Skill {name}', { name: s.name })} title={t('编辑', 'Edit')} onClick={() => { setSk({ id: s.id, name: s.name, slug: s.slug, desc: s.description || '', category: s.category || 'general', content: s.content, sourceType: (s.source_type as 'local' | 'skillhub' | 'git') || 'local', externalID: s.external_id || '', sourceURL: s.source_url || '', bundleURL: s.bundle_url || '', version: s.version || '1.0.0', shared: Boolean(s.is_shared) }); setSkAdv(false); setSkOpen(true); }}><Pencil className="h-3.5 w-3.5" /></Btn>
-                            <Btn variant="ghost" size="icon" aria-label={t('删除 Skill {name}', 'Delete Skill {name}', { name: s.name })} title={t('删除', 'Delete')} className="hover:bg-red-50 hover:text-red-600" onClick={() => void confirmDel(t('删除 Skill', 'Delete Skill'), s.name, t('确认从能力库删除该 Skill？相关配置将在下次刷新时解除对该 Skill 的绑定。', 'Delete this Skill from Capabilities? Related configs will unbind it on next refresh.'), () => hubAPI.deleteSkill(s.id), t('已删除 Skill「{name}」', 'Deleted Skill "{name}"', { name: s.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
-                          </div>
-                        )}
+                  <div key={s.id} className="flex flex-col gap-2 px-7 py-3.5 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{s.name}</h3>
+                        <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{s.slug} · v{s.version || '1.0.0'}</code>
+                        <Badge tone="slate">{s.source_type === 'skillhub' ? 'SkillHub' : s.source_type === 'git' ? 'Git' : t('本地', 'Local')}</Badge>
+                        {s.bundle_url && <Badge tone="slate"><FileArchive className="h-2.5 w-2.5" />{t('ZIP 包', 'ZIP')}</Badge>}
+                        {s.is_shared && <Badge tone="emerald">{t('共享', 'Shared')}</Badge>}
+                        <Badge>{s.category || 'general'}</Badge>
                       </div>
-                      <p className="mt-2 line-clamp-2 text-xs text-slate-600 dark:text-zinc-400">{s.description || s.content.slice(0, 120)}</p>
+                      <p className="line-clamp-1 max-w-3xl text-xs text-zinc-500 dark:text-zinc-400">{s.description || s.content.slice(0, 120)}</p>
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400"><Badge>{s.category || 'general'}</Badge><span>{s.owner_username || t('平台', 'Platform')}</span></div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{s.owner_username || t('平台', 'Platform')}</span>
+                      {canManage && (
+                        <div className="flex shrink-0 gap-1">
+                          <Btn variant="ghost" size="icon" aria-label={t('编辑 Skill {name}', 'Edit Skill {name}', { name: s.name })} title={t('编辑', 'Edit')} onClick={() => { setSk({ id: s.id, name: s.name, slug: s.slug, desc: s.description || '', category: s.category || 'general', content: s.content, sourceType: (s.source_type as 'local' | 'skillhub' | 'git') || 'local', externalID: s.external_id || '', sourceURL: s.source_url || '', bundleURL: s.bundle_url || '', version: s.version || '1.0.0', shared: Boolean(s.is_shared) }); setSkAdv(false); setSkOpen(true); }}><Pencil className="h-3.5 w-3.5" /></Btn>
+                          <Btn variant="ghost" size="icon" aria-label={t('删除 Skill {name}', 'Delete Skill {name}', { name: s.name })} title={t('删除', 'Delete')} className="hover:bg-red-50 hover:text-red-600" onClick={() => void confirmDel(t('删除 Skill', 'Delete Skill'), s.name, t('确认从能力库删除该 Skill？相关配置将在下次刷新时解除对该 Skill 的绑定。', 'Delete this Skill from Capabilities? Related configs will unbind it on next refresh.'), () => hubAPI.deleteSkill(s.id), t('已删除 Skill「{name}」', 'Deleted Skill "{name}"', { name: s.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -188,7 +192,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
 
           {tab === 'mcps' && (
             loading && !mcps.length ? (
-              <CardSkeletonGrid count={3} cols="md:grid-cols-1" />
+              <div className="px-7 py-5"><CardSkeletonGrid count={3} cols="md:grid-cols-1" /></div>
             ) : !fMCPs.length ? (
               <EmptyState
                 icon={<Plug className="h-5 w-5" />}
@@ -201,14 +205,14 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                 ) : undefined}
               />
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
                 {fMCPs.map((m) => (
-                  <div key={m.id} className={`${CLS.card} p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
+                  <div key={m.id} className="px-7 py-4 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3><Badge tone="slate" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>
-                        <div className="font-mono text-[11.5px] text-slate-600 dark:text-zinc-400">{m.slug} · {m.transport === 'stdio' ? `${m.command} ${(m.args || []).join(' ')}` : m.endpoint}</div>
-                        {m.description && <p className="text-xs text-slate-600 dark:text-zinc-400">{m.description}</p>}
+                        <div className="flex flex-wrap items-center gap-2"><h3 className="text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3><Badge tone="slate" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>
+                        <div className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{m.slug} · {m.transport === 'stdio' ? `${m.command} ${(m.args || []).join(' ')}` : m.endpoint}</div>
+                        {m.description && <p className="text-xs text-zinc-500 dark:text-zinc-400">{m.description}</p>}
                       </div>
                       {canManage && (
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -218,13 +222,13 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                         </div>
                       )}
                     </div>
-                    <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
+                    <div className="mt-2.5 pt-2">
                       {m.cached_tools?.length ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-zinc-400"><Wrench className="h-3 w-3" /> {t('已探测 {count} 个工具：', '{count} tools discovered:', { count: m.cached_tools.length })}</span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400"><Wrench className="h-3 w-3" /> {t('已探测 {count} 个工具：', '{count} tools discovered:', { count: m.cached_tools.length })}</span>
                           {m.cached_tools.map((tl) => { const restricted = (m.default_allowed_tools || []).length > 0 && !(m.default_allowed_tools || []).includes(tl.name); return <Badge key={tl.name} mono title={tl.description || tl.name} tone={restricted ? 'slate' : 'emerald'} className={restricted ? 'line-through opacity-60' : ''}>{!restricted && <CheckCircle2 className="h-2.5 w-2.5" />}{tl.name}</Badge>; })}
                         </div>
-                      ) : <div className="text-[11px] text-slate-500 dark:text-zinc-400">{m.transport !== 'stdio' ? t('尚未探测工具列表，点击「探测工具」查看可用工具', 'Tools not discovered yet. Click "Discover Tools" to inspect available tools.') : t('Stdio 连接器可在编辑中配置默认允许工具白名单', 'Configure default allowed tools whitelist in Edit for Stdio connectors')}</div>}
+                      ) : <div className="text-[11px] text-zinc-400 dark:text-zinc-500">{m.transport !== 'stdio' ? t('尚未探测工具列表，点击「探测工具」查看可用工具', 'Tools not discovered yet. Click "Discover Tools" to inspect available tools.') : t('Stdio 连接器可在编辑中配置默认允许工具白名单', 'Configure default allowed tools whitelist in Edit for Stdio connectors')}</div>}
                     </div>
                   </div>
                 ))}

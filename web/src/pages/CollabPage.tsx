@@ -803,41 +803,40 @@ export function CollabPage({
       />
 
       {!activeTeam ? (
-        <div className="flex flex-1 flex-col overflow-y-auto px-7 py-5">
-          <div className="w-full">
-            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作环境', 'Search name, ID, or environment')} className="w-64" />
-                {(() => {
-                  const present = new Set(teams.map((tm) => tm.leader_runner));
-                  const items = [
-                    { id: 'all', label: t('全部', 'All') },
-                    { id: 'builtin-react', label: t('默认运行时', 'Default Runtime') },
-                    ...([{ id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }].filter((x) => present.has(x.id) || leaderFilter === x.id)),
-                  ];
-                  return items.length > 2 ? <Tabs value={leaderFilter} onChange={setLeaderFilter} items={items} /> : null;
-                })()}
-              </div>
-              <span className="text-xs text-slate-600 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作环境', 'Search name, ID, or environment')} className="w-64" />
+              {(() => {
+                const present = new Set(teams.map((tm) => tm.leader_runner));
+                const items = [
+                  { id: 'all', label: t('全部', 'All') },
+                  { id: 'builtin-react', label: t('默认运行时', 'Default Runtime') },
+                  ...([{ id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }, { id: 'acp', label: 'ACP' }].filter((x) => present.has(x.id) || leaderFilter === x.id)),
+                ];
+                return items.length > 2 ? <Tabs value={leaderFilter} onChange={setLeaderFilter} items={items} /> : null;
+              })()}
             </div>
-            <DataTable
-              data={filteredTeams}
-              columns={teamColumns}
-              globalFilter={search}
-              tableClassName="table-fixed min-w-[940px]"
-              emptyNode={(
-                <EmptyState
-                  compact
-                  icon={<Network className="h-5 w-5" />}
-                  title={search || leaderFilter !== 'all' ? t('未找到匹配的 Agent 团队', 'No matching Agent teams') : t('暂无 Agent 团队', 'No Agent teams yet')}
-                  desc={t('在对话中自动拆分任务并调度多个智能体并行协作。', 'Break down tasks in chat and coordinate multiple agents in parallel.')}
-                  action={!search && leaderFilter === 'all' ? (
-                    <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
-                  ) : undefined}
-                />
-              )}
-            />
+            <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
           </div>
+          <DataTable
+            flush
+            data={filteredTeams}
+            columns={teamColumns}
+            globalFilter={search}
+            tableClassName="table-fixed min-w-[940px]"
+            emptyNode={(
+              <EmptyState
+                compact
+                icon={<Network className="h-5 w-5" />}
+                title={search || leaderFilter !== 'all' ? t('未找到匹配的 Agent 团队', 'No matching Agent teams') : t('暂无 Agent 团队', 'No Agent teams yet')}
+                desc={t('在对话中自动拆分任务并调度多个智能体并行协作。', 'Break down tasks in chat and coordinate multiple agents in parallel.')}
+                action={!search && leaderFilter === 'all' ? (
+                  <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+                ) : undefined}
+              />
+            )}
+          />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

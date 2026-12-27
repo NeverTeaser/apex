@@ -616,16 +616,17 @@ export function PlatformConfigPage({
         )}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-6">
+      <div className="flex-1 overflow-y-auto">
         <div className="w-full">
 
         {tab === 'models' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
               <SearchInput value={modelSearch} onChange={setModelSearch} placeholder={t('搜索模型', 'Search models')} className="w-full max-w-xs" />
               <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
             </div>
             <DataTable
+              flush
               data={models}
               columns={modelCols}
               globalFilter={modelSearch}
@@ -754,12 +755,13 @@ export function PlatformConfigPage({
         )}
 
         {tab === 'gw' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
               <SearchInput value={gwSearch} onChange={setGwSearch} placeholder={t('搜索网关', 'Search gateways')} className="w-full max-w-xs" />
-              {canManageGW ? <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModalTab('config'); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn> : <span className="text-xs text-slate-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>}
+              {canManageGW ? <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModalTab('config'); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn> : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>}
             </div>
             <DataTable
+              flush
               data={gateways}
               columns={gwCols}
               globalFilter={gwSearch}
