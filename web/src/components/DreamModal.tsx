@@ -258,13 +258,13 @@ export function DreamModal({
           <Field label={t('选择历史会话 · {n}/20', 'Select Sessions · {n}/20', { n: selected.length })}>
             <div className="space-y-2">
               <SearchInput value={search} onChange={setSearch} placeholder={t('搜索 Agent、会话标题或消息内容', 'Search Agent, session title, or message')} className="w-full" />
-              <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2 dark:border-zinc-800 dark:bg-zinc-950/40">
+              <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-zinc-200 bg-[#F7F8FB] p-2 dark:border-zinc-800 dark:bg-[#0D1017]">
                 {loadingSessions ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-400">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('加载会话列表…', 'Loading sessions...')}
+                  <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-500 dark:text-zinc-400">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500" /> {t('加载会话列表…', 'Loading sessions...')}
                   </div>
                 ) : filteredSessions.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-slate-400">{t('暂无包含对话记录的历史会话', 'No sessions with messages found')}</p>
+                  <p className="py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">{t('暂无包含对话记录的历史会话', 'No sessions with messages found')}</p>
                 ) : (
                   filteredSessions.map((s) => {
                     const checked = selectedKeys.has(sessionKey(s));
@@ -275,22 +275,22 @@ export function DreamModal({
                         onClick={() => toggleSession(s)}
                         className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
                           checked
-                            ? 'border-violet-400 bg-violet-50/80 dark:border-violet-500/60 dark:bg-violet-500/15'
-                            : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700'
+                            ? 'border-indigo-400 bg-indigo-50/80 dark:border-indigo-500/60 dark:bg-indigo-500/15'
+                            : 'border-zinc-200/80 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#151822] dark:hover:border-zinc-700'
                         }`}
                       >
-                        <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${checked ? 'border-violet-600 bg-violet-600 text-white' : 'border-slate-300 dark:border-zinc-600'}`}>
+                        <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${checked ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-zinc-300 dark:border-zinc-600'}`}>
                           {checked && <Check className="h-2.5 w-2.5" />}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-xs font-medium text-slate-800 dark:text-zinc-100">{s.title || s.last_prompt || s.session_id}</span>
+                            <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">{s.title || s.last_prompt || s.session_id}</span>
                             <Badge mono>{s.task_name}</Badge>
-                            <span className="text-[11px] text-slate-400">{t('{n} 条消息', '{n} msgs', { n: s.message_count })}</span>
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('{n} 条消息', '{n} msgs', { n: s.message_count })}</span>
                           </div>
-                          {s.last_message && <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">{s.last_message}</p>}
+                          {s.last_message && <p className="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">{s.last_message}</p>}
                         </div>
-                        <span className="shrink-0 text-[10.5px] text-slate-400">{formatTime(s.last_updated_at)}</span>
+                        <span className="shrink-0 text-[11px] text-zinc-500 dark:text-zinc-400">{formatTime(s.last_updated_at)}</span>
                       </button>
                     );
                   })
@@ -345,18 +345,18 @@ export function DreamModal({
             <textarea rows={2} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={t('例如：重点保留接口约定和排障命令，忽略前端样式讨论', 'e.g. Keep API contracts and debug commands, ignore CSS tweaks')} className={CLS.input} />
           </Field>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
-            <input type="checkbox" checked={autoSave} onChange={(e) => setAutoSave(e.target.checked)} className="rounded border-slate-300 text-blue-600" />
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+            <input type="checkbox" checked={autoSave} onChange={(e) => setAutoSave(e.target.checked)} className="rounded border-zinc-300 accent-indigo-600 dark:border-zinc-600 dark:accent-indigo-400" />
             {t('提炼完成后自动保存', 'Auto-save when completed')}
           </label>
         </div>
       ) : isRunning ? (
         <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
-          <div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
+          <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+          <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             {job.status === 'pending' ? t('任务已进入异步队列，等待 Dreaming 执行…', 'Queued for async Dreaming...') : t('正在执行 Dreaming 提炼与记忆整合…', 'Dreaming and consolidating session memories...')}
           </div>
-          <p className="max-w-md text-xs text-slate-500 dark:text-zinc-400">
+          <p className="max-w-md text-xs text-zinc-500 dark:text-zinc-400">
             {t('任务 ID：{id} · 已选 {n} 个会话。可以关闭弹窗，稍后在「Dreaming 任务记录」查看结果。',
               'Job ID: {id} · {n} sessions. You can close this dialog and inspect the result later under Dreaming Jobs.',
               { id: job.id, n: job.sessions?.length || 0 })}
@@ -422,7 +422,7 @@ export function DreamModal({
           </div>
 
           {resultTab === 'preview' && (
-            <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="max-h-96 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#0D1017]">
               <MarkdownView content={draftContent} />
             </div>
           )}
@@ -431,13 +431,13 @@ export function DreamModal({
           )}
           {resultTab === 'diff' && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <div className="mb-2 text-[11px] font-semibold text-slate-500">{mergeBase ? t('最新版本 v{v}，请将需要保留的修改复制到草稿', 'Latest v{v}. Copy changes you want to keep into the draft.', { v: mergeBase.version }) : t('合并前', 'Before Merge')}</div>
-                <pre className="max-h-80 overflow-y-auto font-mono text-[11.5px] whitespace-pre-wrap text-slate-600 dark:text-zinc-400">{mergeBase?.content ?? job.previous_content}</pre>
+              <div className="rounded-xl border border-zinc-200 bg-[#F7F8FB] p-3 dark:border-zinc-800 dark:bg-[#0D1017]">
+                <div className="mb-2 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">{mergeBase ? t('最新版本 v{v}，请将需要保留的修改复制到草稿', 'Latest v{v}. Copy changes you want to keep into the draft.', { v: mergeBase.version }) : t('合并前', 'Before Merge')}</div>
+                <pre className="max-h-80 overflow-y-auto font-mono text-[11.5px] whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{mergeBase?.content ?? job.previous_content}</pre>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/20">
                 <div className="mb-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{t('Dreaming 合并后', 'After Dreaming')}</div>
-                <pre className="max-h-80 overflow-y-auto font-mono text-[11.5px] whitespace-pre-wrap text-slate-800 dark:text-zinc-200">{draftContent}</pre>
+                <pre className="max-h-80 overflow-y-auto font-mono text-[11.5px] whitespace-pre-wrap text-zinc-800 dark:text-zinc-200">{draftContent}</pre>
               </div>
             </div>
           )}

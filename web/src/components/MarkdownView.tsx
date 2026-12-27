@@ -71,13 +71,13 @@ function renderInline(text: string): ReactNode[] {
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
-    if (tok.startsWith('`')) nodes.push(<code key={k++} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-blue-700 dark:bg-zinc-800 dark:text-blue-400">{tok.slice(1, -1)}</code>);
-    else if (tok.startsWith('**')) nodes.push(<strong key={k++} className="font-semibold text-slate-900 dark:text-zinc-100">{renderInline(tok.slice(2, -2))}</strong>);
+    if (tok.startsWith('`')) nodes.push(<code key={k++} className="rounded-sm border border-zinc-200/80 bg-[#F2F3F7] px-1.5 py-0.5 font-mono text-[12px] text-indigo-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-indigo-300">{tok.slice(1, -1)}</code>);
+    else if (tok.startsWith('**')) nodes.push(<strong key={k++} className="font-semibold text-zinc-950 dark:text-zinc-50">{renderInline(tok.slice(2, -2))}</strong>);
     else if (tok.startsWith('*')) nodes.push(<em key={k++} className="italic">{tok.slice(1, -1)}</em>);
     else {
       const lm = tok.match(/^\[([^\]\n]+)\]\(([^)\n]+)\)$/);
-      if (lm && /^https?:\/\//i.test(lm[2].trim())) nodes.push(<a key={k++} href={lm[2].trim()} target="_blank" rel="noreferrer" className="text-blue-600 underline decoration-blue-300 underline-offset-2 hover:text-blue-700 dark:text-blue-400">{lm[1]}</a>);
-      else if (lm) nodes.push(<code key={k++} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">{lm[1]}</code>);
+      if (lm && /^https?:\/\//i.test(lm[2].trim())) nodes.push(<a key={k++} href={lm[2].trim()} target="_blank" rel="noreferrer" className="text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-700 dark:text-indigo-400 dark:decoration-indigo-500/50">{lm[1]}</a>);
+      else if (lm) nodes.push(<code key={k++} className="rounded-sm bg-zinc-100 px-1.5 py-0.5 font-mono text-[12px] text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{lm[1]}</code>);
       else nodes.push(tok);
     }
     last = m.index + tok.length;
@@ -87,39 +87,39 @@ function renderInline(text: string): ReactNode[] {
 }
 
 const HEADING_CLS: Record<1 | 2 | 3 | 4, string> = {
-  1: 'border-b border-slate-200 pb-2.5 text-2xl font-bold tracking-tight text-slate-900 dark:border-zinc-800 dark:text-zinc-100',
-  2: 'pt-3 text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100',
-  3: 'pt-1.5 text-[15px] font-semibold text-slate-900 dark:text-zinc-100',
-  4: 'text-sm font-semibold text-slate-800 dark:text-zinc-200',
+  1: 'border-b border-zinc-200 pb-2.5 text-xl font-semibold tracking-[-0.025em] text-zinc-950 dark:border-zinc-800 dark:text-zinc-50',
+  2: 'pt-3 text-[16px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-zinc-50',
+  3: 'pt-1.5 text-[14.5px] font-semibold text-zinc-900 dark:text-zinc-100',
+  4: 'text-[13.5px] font-semibold text-zinc-800 dark:text-zinc-200',
 };
 
 export const MarkdownView = memo(function MarkdownView({ content, onCopy }: { content: string; onCopy?: (text: string) => void }) {
   const { t } = useI18n();
   const blocks = useMemo(() => parseBlocks(content || ''), [content]);
   return (
-    <div className="space-y-3.5 text-[13.5px] leading-relaxed text-slate-700 dark:text-zinc-300 break-words">
+    <div className="space-y-3.5 text-[13.5px] leading-relaxed text-zinc-700 dark:text-zinc-300 break-words">
       {blocks.map((b, idx) => {
         if (b.type === 'code') return (
-          <div key={idx} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 font-mono text-[11px] text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+          <div key={idx} className="overflow-hidden rounded-lg border border-zinc-200/90 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#0C0E14]">
+            <div className="flex items-center justify-between border-b border-zinc-200/80 bg-[#F2F3F7]/90 px-3 py-1.5 font-mono text-[11.5px] text-zinc-600 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-300">
               <span>{b.lang}</span>
-              {onCopy && <button type="button" onClick={() => onCopy(b.body)} className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 py-0.5 text-slate-700 hover:bg-slate-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-200 dark:hover:bg-zinc-800"><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</button>}
+              {onCopy && <button type="button" onClick={() => onCopy(b.body)} className="inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 py-0.5 text-zinc-700 hover:bg-zinc-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:text-zinc-200 dark:hover:bg-zinc-800"><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</button>}
             </div>
-            <pre className="overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100"><code>{b.body}</code></pre>
+            <pre className="overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed text-zinc-900 dark:text-zinc-100"><code>{b.body}</code></pre>
           </div>
         );
         if (b.type === 'heading') {
           const Tag = `h${b.level}` as 'h1' | 'h2' | 'h3' | 'h4';
           return <Tag key={idx} className={HEADING_CLS[b.level]}>{renderInline(b.text)}</Tag>;
         }
-        if (b.type === 'hr') return <hr key={idx} className="my-4 border-slate-200 dark:border-zinc-800" />;
-        if (b.type === 'blockquote') return <blockquote key={idx} className="rounded-r-lg border-l-3 border-blue-500 bg-blue-50/50 py-2 pr-3 pl-3.5 text-xs dark:bg-blue-500/10">{b.lines.map((l, i) => <p key={i}>{renderInline(l)}</p>)}</blockquote>;
+        if (b.type === 'hr') return <hr key={idx} className="my-4 border-zinc-200 dark:border-zinc-800" />;
+        if (b.type === 'blockquote') return <blockquote key={idx} className="rounded-lg border border-zinc-200/85 bg-[#F7F8FB] px-3.5 py-2.5 text-[12.5px] text-zinc-700 dark:border-zinc-800 dark:bg-[#161923] dark:text-zinc-300">{b.lines.map((l, i) => <p key={i}>{renderInline(l)}</p>)}</blockquote>;
         if (b.type === 'table') return (
-          <div key={idx} className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead><tr className="border-b border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-900/80">{b.headers.map((h, i) => <th key={i} className="px-3.5 py-2.5 font-semibold" style={{ textAlign: b.aligns[i] || 'left' }}>{renderInline(h)}</th>)}</tr></thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                {b.rows.map((row, ri) => <tr key={ri} className="hover:bg-slate-50/70 dark:hover:bg-zinc-900/40">{b.headers.map((_, ci) => <td key={ci} className="px-3.5 py-2.5 align-top text-slate-600 dark:text-zinc-300" style={{ textAlign: b.aligns[ci] || 'left' }}>{renderInline(row[ci] ?? '')}</td>)}</tr>)}
+          <div key={idx} className="overflow-x-auto rounded-lg border border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-[#12151E]">
+            <table className="w-full border-collapse text-left text-[12.5px]">
+              <thead><tr className="border-b border-zinc-200/80 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#161923]">{b.headers.map((h, i) => <th key={i} className="px-3.5 py-2.5 font-semibold text-zinc-700 dark:text-zinc-200" style={{ textAlign: b.aligns[i] || 'left' }}>{renderInline(h)}</th>)}</tr></thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                {b.rows.map((row, ri) => <tr key={ri} className="hover:bg-[#F7F8FB]/70 dark:hover:bg-white/[0.02]">{b.headers.map((_, ci) => <td key={ci} className="px-3.5 py-2.5 align-top text-zinc-600 dark:text-zinc-300" style={{ textAlign: b.aligns[ci] || 'left' }}>{renderInline(row[ci] ?? '')}</td>)}</tr>)}
               </tbody>
             </table>
           </div>

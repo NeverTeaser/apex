@@ -68,27 +68,27 @@ function AgentProposalCard({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-blue-200/90 bg-blue-50/40 dark:border-blue-500/30 dark:bg-blue-950/20">
-      <div className="flex items-center justify-between gap-2 border-b border-blue-200/70 bg-white/80 px-3.5 py-2.5 dark:border-blue-500/20 dark:bg-zinc-900/80">
-        <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-zinc-100">
-          <Bot className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+    <div className="overflow-hidden rounded-xl border border-indigo-200/85 bg-indigo-50/40 dark:border-indigo-500/30 dark:bg-indigo-500/8">
+      <div className="flex items-center justify-between gap-2 border-b border-indigo-200/70 bg-white/90 px-3.5 py-2.5 dark:border-indigo-500/20 dark:bg-[#151822]">
+        <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+          <Bot className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           {t('智能体创建方案', 'Agent Creation Proposal')}
         </span>
         {createdName ? (
           <Badge tone="emerald"><CheckCircle2 className="h-3 w-3" /> {t('已创建', 'Created')}</Badge>
         ) : (
-          <Badge tone="blue">{t('待确认', 'Ready to Create')}</Badge>
+          <Badge tone="indigo">{t('待确认', 'Ready to Create')}</Badge>
         )}
       </div>
 
       <div className="space-y-3 p-3.5 text-xs">
         {proposal.summary && (
-          <p className="text-slate-600 dark:text-zinc-300">{proposal.summary}</p>
+          <p className="text-zinc-600 dark:text-zinc-300">{proposal.summary}</p>
         )}
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div>
-            <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('Agent 名称', 'Agent Name')}</div>
+            <div className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">{t('Agent 名称', 'Agent Name')}</div>
             <input
               value={name}
               disabled={creating || Boolean(createdName)}
@@ -97,20 +97,20 @@ function AgentProposalCard({
             />
           </div>
           <div>
-            <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('绑定模型', 'Model')}</div>
-            <div className="flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 font-medium text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+            <div className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">{t('绑定模型', 'Model')}</div>
+            <div className="flex h-8 items-center rounded-md border border-zinc-200/90 bg-white px-2.5 font-medium text-zinc-700 dark:border-zinc-800 dark:bg-[#161923] dark:text-zinc-200">
               <span className="truncate">{proposal.model_name || proposal.request.model || t('默认模型', 'Default Model')}</span>
             </div>
           </div>
           <div>
-            <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('运行时与网关', 'Runtime & Gateway')}</div>
-            <div className="truncate font-mono text-slate-700 dark:text-zinc-200">
+            <div className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">{t('运行时与网关', 'Runtime & Gateway')}</div>
+            <div className="truncate font-mono text-zinc-700 dark:text-zinc-200">
               {runnerDisplayName(proposal.request.runner, lang)} · {proposal.request.gateway_name || 'default'}
             </div>
           </div>
           <div>
-            <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('工作环境与推理', 'Environment & Reasoning')}</div>
-            <div className="truncate text-slate-700 dark:text-zinc-200">
+            <div className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">{t('工作环境与推理', 'Environment & Reasoning')}</div>
+            <div className="truncate text-zinc-700 dark:text-zinc-200">
               {proposal.request.workspace_name || t('默认环境', 'Default Env')} · {proposal.request.reasoning_effort || t('模型默认', 'Model Default')}
             </div>
           </div>
@@ -118,8 +118,8 @@ function AgentProposalCard({
 
         {proposal.request.goal && (
           <div>
-            <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('职责描述', 'Description')}</div>
-            <div className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            <div className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">{t('职责描述', 'Description')}</div>
+            <div className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-2 text-zinc-700 dark:border-zinc-800 dark:bg-[#161923] dark:text-zinc-300">
               {proposal.request.goal}
             </div>
           </div>
@@ -130,16 +130,16 @@ function AgentProposalCard({
             {(proposal.skill_names ?? []).map((s) => <Badge key={s} tone="emerald">Skill · {s}</Badge>)}
             {(proposal.mcp_names ?? []).map((m) => <Badge key={m} tone="indigo">{t('连接器', 'Connector')} · {m}</Badge>)}
             {proposal.request.enable_collab && <Badge tone="violet">{t('已开启 Agent 团队', 'Agent Team')}</Badge>}
-            {proposal.request.web_search && <Badge tone="blue">{t('联网搜索', 'Web Search')}</Badge>}
+            {proposal.request.web_search && <Badge tone="indigo">{t('联网搜索', 'Web Search')}</Badge>}
           </div>
         )}
 
         {proposal.request.system_prompt && (
-          <details className="rounded-lg border border-slate-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-            <summary className="cursor-pointer px-2.5 py-1.5 text-[11px] font-medium text-slate-500 select-none">
+          <details className="rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-[#161923]">
+            <summary className="cursor-pointer px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 select-none dark:text-zinc-300">
               {t('查看系统提示词', 'View System Prompt')}
             </summary>
-            <pre className="max-h-40 overflow-auto border-t border-slate-100 p-2.5 whitespace-pre-wrap break-words font-mono text-[11px] text-slate-700 dark:border-zinc-800 dark:text-zinc-300">
+            <pre className="max-h-40 overflow-auto border-t border-zinc-100 p-2.5 whitespace-pre-wrap break-words font-mono text-[11px] text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
               {proposal.request.system_prompt}
             </pre>
           </details>
@@ -356,7 +356,7 @@ export function PlatformCopilotDrawer({
       onClose={onClose}
       title={
         <>
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
           <span>
@@ -367,7 +367,7 @@ export function PlatformCopilotDrawer({
           <Badge mono>{activeTenant}</Badge>
         </>
       }
-      subtitle={t('链路诊断与 Agent 配置助手', 'Trace diagnosis & Agent assistant')}
+      subtitle={t('轨迹诊断与 Agent 配置助手', 'Trajectory diagnosis & Agent assistant')}
       headerExtra={
         <div className="flex items-center gap-2">
           {models.length > 0 && (
@@ -391,7 +391,7 @@ export function PlatformCopilotDrawer({
     >
       <div className="flex min-h-0 flex-1 flex-col">
         {context && (context.run_id || context.task_name || context.session_id) && (
-          <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-800 dark:border-blue-500/30 dark:bg-blue-950/30 dark:text-blue-200">
+          <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-200/80 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
             <span className="font-medium">{t('分析上下文', 'Context')}</span>
             {context.task_name && <Badge mono>{context.task_name}</Badge>}
             {context.run_id && <Badge mono>{context.run_id}</Badge>}
@@ -409,15 +409,15 @@ export function PlatformCopilotDrawer({
         >
           {!turns.length ? (
             <div className="flex flex-col items-center justify-center gap-4 py-10 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-                <Sparkles className="h-6 w-6" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200/80 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
+                <Sparkles className="h-5 w-5" />
               </div>
               <div className="max-w-md space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  {t('链路诊断与智能体创建助手', 'Trace Diagnosis & Agent Builder')}
+                <h3 className="text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">
+                  {t('运行轨迹诊断与智能体构建', 'Trajectory Diagnosis & Agent Builder')}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  {t('直接读取当前租户的调用链路、网关规则、模型与技能配置，支持根因分析并生成可一键确认的智能体方案。', 'Reads traces, gateway egress rules, models, and skills in the active tenant to diagnose issues and draft confirmed Agent specs.')}
+                <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {t('直接读取当前租户的运行轨迹、网关规则、模型与技能配置，支持根因分析并生成可确认的智能体方案。', 'Reads trajectories, gateway rules, models, and skills in the active tenant to diagnose issues and draft confirmed Agent specs.')}
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
@@ -426,7 +426,7 @@ export function PlatformCopilotDrawer({
                     key={s.label}
                     type="button"
                     onClick={() => void sendMessage(s.prompt, { mode: s.mode })}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-500/40"
+                    className="rounded-lg border border-zinc-200/90 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
                   >
                     {s.label}
                   </button>
@@ -437,22 +437,22 @@ export function PlatformCopilotDrawer({
             turns.map((m, idx) => (
               <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'space-y-2'}>
                 {m.role === 'user' ? (
-                  <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-600 px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words text-white">
+                  <div className="max-w-[85%] rounded-xl rounded-br-sm border border-indigo-200/75 bg-indigo-50/80 px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap break-words text-zinc-950 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-zinc-50">
                     {m.content}
                   </div>
                 ) : (
-                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
+                  <div className="space-y-2.5 rounded-xl border border-zinc-200/85 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#151822]">
                     {(m.steps?.length ?? 0) > 0 && (
-                      <details className="rounded-lg border border-slate-200/80 bg-slate-50/80 dark:border-zinc-800 dark:bg-zinc-950/70">
-                        <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-600 select-none dark:text-zinc-300">
+                      <details className="rounded-lg border border-zinc-200/80 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#12151E]">
+                        <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[11.5px] font-medium text-zinc-600 select-none dark:text-zinc-300">
                           <span className="inline-flex items-center gap-1.5">
-                            <Wrench className="h-3.5 w-3.5 text-violet-500" />
+                            <Wrench className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                             {t('已执行 {n} 步诊断查询', '{n} diagnostic steps', { n: m.steps!.filter((x) => x.kind === 'tool_call').length || m.steps!.length })}
                           </span>
                         </summary>
-                        <div className="space-y-1.5 border-t border-slate-200/80 p-2.5 dark:border-zinc-800">
+                        <div className="space-y-1.5 border-t border-zinc-200/80 p-2.5 dark:border-zinc-800">
                           {m.steps!.map((st, sIdx) => (
-                            <div key={sIdx} className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-400">
+                            <div key={sIdx} className="flex items-center justify-between gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
                               <span className="truncate font-medium">
                                 {st.kind === 'thinking' ? t('思考过程', 'Thinking') : st.summary || st.tool}
                               </span>
@@ -486,7 +486,7 @@ export function PlatformCopilotDrawer({
                     )}
 
                     {streaming && idx === turns.length - 1 && statusLabel && (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                      <div className="inline-flex items-center gap-2 rounded-md border border-indigo-200/80 bg-indigo-50/80 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
                         <Loader2 className="h-3 w-3 animate-spin" />
                         <span>{statusLabel}</span>
                       </div>
@@ -503,7 +503,7 @@ export function PlatformCopilotDrawer({
             e.preventDefault();
             if (!streaming && draft.trim()) void sendMessage(draft);
           }}
-          className="mt-2 flex shrink-0 items-end gap-2 border-t border-slate-200 pt-3 dark:border-zinc-800"
+          className="mt-2 flex shrink-0 items-end gap-2 border-t border-zinc-200/80 pt-3 dark:border-zinc-800"
         >
           <textarea
             rows={2}
@@ -516,8 +516,8 @@ export function PlatformCopilotDrawer({
                 if (!streaming && draft.trim()) void sendMessage(draft);
               }
             }}
-            placeholder={t('输入问题，例如分析某条链路耗时，或描述想创建的智能体', 'Ask to diagnose a trace or describe an Agent to create')}
-            className={`${CLS.input} min-h-[44px] flex-1 resize-none py-2 text-xs`}
+            placeholder={t('输入问题，例如分析某条运行轨迹耗时，或描述想创建的智能体', 'Ask to diagnose a trajectory or describe an Agent to create')}
+            className={`${CLS.input} min-h-[44px] flex-1 resize-none py-2 text-[13px]`}
           />
           {streaming ? (
             <Btn variant="danger" onClick={handleStop}>

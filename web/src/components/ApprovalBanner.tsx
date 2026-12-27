@@ -102,10 +102,10 @@ export function InlineApprovalBar({
           <div
             key={item.id}
             data-approval-id={item.id}
-            className={`rounded-xl border p-3 shadow-xs ${
+            className={`rounded-xl border p-3 ${
               risk === 'high'
-                ? 'border-red-300/90 bg-red-50/70 dark:border-red-500/40 dark:bg-red-950/30'
-                : 'border-amber-300/90 bg-amber-50/90 dark:border-amber-500/40 dark:bg-amber-950/35'
+                ? 'border-red-300/90 bg-red-50/75 dark:border-red-500/40 dark:bg-red-950/30'
+                : 'border-amber-300/90 bg-amber-50/85 dark:border-amber-500/40 dark:bg-amber-950/35'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,7 +114,7 @@ export function InlineApprovalBar({
                 <span className={`text-xs font-semibold ${risk === 'high' ? 'text-red-900 dark:text-red-200' : 'text-amber-900 dark:text-amber-200'}`}>
                   {t('等待人工审批', 'Awaiting Human Approval')}
                 </span>
-                <Badge tone={risk === 'high' ? 'red' : risk === 'write' ? 'amber' : 'blue'}>
+                <Badge tone={risk === 'high' ? 'red' : risk === 'write' ? 'amber' : 'indigo'}>
                   {risk === 'high' ? t('高危执行', 'High Risk') : risk === 'write' ? t('写入变更', 'Write Action') : t('外部调用', 'External Tool')}
                 </Badge>
                 <Badge tone="amber" mono>{item.tool_name}</Badge>
@@ -123,7 +123,7 @@ export function InlineApprovalBar({
                     <button
                       type="button"
                       onClick={() => onOpenTask(item.task_name)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium text-blue-700 hover:bg-blue-100/70 dark:text-blue-300 dark:hover:bg-blue-500/20"
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 hover:bg-indigo-100/70 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
                     >
                       <span>{item.task_name}</span>
                       <ArrowUpRight className="h-3 w-3" />
@@ -148,7 +148,7 @@ export function InlineApprovalBar({
               </div>
             </div>
             {formatted && (
-              <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-amber-200/80 bg-white/95 px-2.5 py-2 font-mono text-[11px] whitespace-pre-wrap break-all text-slate-800 dark:border-amber-500/25 dark:bg-zinc-950/85 dark:text-zinc-200">
+              <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-amber-200/80 bg-white/95 px-2.5 py-2 font-mono text-[11px] whitespace-pre-wrap break-all text-zinc-800 dark:border-amber-500/25 dark:bg-[#12151E] dark:text-zinc-200">
                 {formatted}
               </pre>
             )}
@@ -160,7 +160,7 @@ export function InlineApprovalBar({
                   onChange={(e) => setReasons((prev) => ({ ...prev, [item.id]: e.target.value }))}
                   placeholder={t('审批意见，选填', 'Optional decision note')}
                   disabled={busy || expired}
-                  className={`${CLS.input} h-7 min-w-[180px] flex-1 bg-white text-xs dark:bg-zinc-900`}
+                  className={`${CLS.input} h-8 min-w-[180px] flex-1 bg-white text-xs dark:bg-[#161923]`}
                 />
                 <Btn
                   size="xs"

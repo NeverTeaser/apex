@@ -223,7 +223,7 @@ export function NewSessionModal({
       onClose={() => { if (!creating) onClose(); }}
       footer={(
         <div className="flex w-full items-center justify-between gap-4">
-          <span className="truncate text-[11.5px] text-slate-500 dark:text-zinc-400" title={footerSummary}>
+          <span className="truncate text-[11.5px] text-zinc-500 dark:text-zinc-400" title={footerSummary}>
             {footerSummary}
           </span>
           <div className="flex shrink-0 items-center gap-2">
@@ -237,7 +237,7 @@ export function NewSessionModal({
       )}
     >
       {!tasks.length ? (
-        <p className="py-8 text-center text-xs text-slate-500">
+        <p className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
           {t('当前空间没有可用 Agent，请先在「Agent」页面创建。', 'No available agents in this tenant. Create one in Agents first.')}
         </p>
       ) : (
@@ -262,9 +262,9 @@ export function NewSessionModal({
           </div>
 
           {selectedTask && taskStatus && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2 text-[11.5px] text-slate-600 dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-300">
-              <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <Badge tone="blue">{runnerDisplayName(getTaskRunner(selectedTask), lang)}</Badge>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200/80 bg-[#F7F8FB] px-3.5 py-2 text-[11.5px] text-zinc-600 dark:border-zinc-800 dark:bg-[#0D1017] dark:text-zinc-300">
+              <Cpu className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
+              <Badge tone="indigo">{runnerDisplayName(getTaskRunner(selectedTask), lang)}</Badge>
               {agentModel && <Badge mono>{agentModel}</Badge>}
               <Badge mono>CPU {selectedTaskWS?.spec?.profile?.resources?.limits?.cpu || t('默认', 'Default')}</Badge>
               <Badge mono>RAM {selectedTaskWS?.spec?.profile?.resources?.limits?.memory || t('默认', 'Default')}</Badge>
@@ -278,7 +278,7 @@ export function NewSessionModal({
             extra={(
               <div className="flex items-center gap-2">
                 {systemPrompt.trim() && (
-                  <span className="font-mono text-[10.5px] text-slate-400">
+                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                     {t('{n} 字', '{n} chars', { n: systemPrompt.trim().length })}
                   </span>
                 )}
@@ -303,22 +303,22 @@ export function NewSessionModal({
               className={`${CLS.textarea} min-h-[84px] resize-y leading-relaxed`}
             />
             {agentSystemPrompt && (
-              <div className="rounded-lg border border-slate-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-[#151822]">
                 <button
                   type="button"
                   onClick={() => setShowAgentPrompt((v) => !v)}
-                  className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
                 >
                   <span className="inline-flex items-center gap-1.5">
                     {showAgentPrompt ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                     {t('查看 Agent 默认提示词', 'View Agent default prompt')}
                   </span>
-                  <span className="font-mono text-[10.5px] text-slate-400">
+                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                     {t('{n} 字', '{n} chars', { n: agentSystemPrompt.length })}
                   </span>
                 </button>
                 {showAgentPrompt && (
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words border-t border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300">
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words border-t border-zinc-200/80 bg-[#F7F8FB] px-3 py-2 text-[11px] leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-[#0D1017] dark:text-zinc-300">
                     {agentSystemPrompt}
                   </pre>
                 )}
@@ -328,7 +328,7 @@ export function NewSessionModal({
 
           <SectionCard
             title={t('子 Agent 配置', 'Sub-Agent Scope')}
-            icon={<Network className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />}
+            icon={<Network className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />}
             extra={agentCollabEnabled ? (
               <Tabs
                 value={collabPolicy}
@@ -344,7 +344,7 @@ export function NewSessionModal({
             )}
           >
             {!agentCollabEnabled ? (
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {t('当前 Agent 未开启多 Agent 协作，会话仅支持在 Agent 已授权范围内收窄，如需协作请先在 Agent 配置中开启。', 'Collaboration is off on this Agent. Sessions can only narrow authorized sub-agents; enable collaboration on the Agent first.')}
               </p>
             ) : collabPolicy === 'disabled' ? (
@@ -353,7 +353,7 @@ export function NewSessionModal({
               </p>
             ) : collabPolicy === 'inherit' ? (
               <div className="space-y-2">
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   {agentCollabTargets.length > 0
                     ? t('沿用 Agent 允许调用的子 Agent 白名单。', 'Inherits the Agent allowed sub-agent list.')
                     : t('沿用 Agent 默认协作范围，可调用同空间全部可用 Agent。', 'Inherits Agent default collaboration scope across this tenant.')}
@@ -374,14 +374,14 @@ export function NewSessionModal({
                     className="min-w-[180px] flex-1"
                   />
                   <div className="flex items-center gap-2 text-[11px]">
-                    <span className="text-slate-500">
+                    <span className="text-zinc-500 dark:text-zinc-400">
                       {t('已选 {n} / {total}', '{n} / {total} selected', { n: collabAllowed.length, total: candidateCollabTasks.length })}
                     </span>
                     {candidateCollabTasks.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setCollabAllowed(candidateCollabTasks.map((it) => it.metadata.name))}
-                        className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                        className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                       >
                         {t('全选', 'All')}
                       </button>
@@ -390,7 +390,7 @@ export function NewSessionModal({
                       <button
                         type="button"
                         onClick={() => setCollabAllowed([])}
-                        className="font-medium text-slate-500 hover:underline dark:text-zinc-400"
+                        className="font-medium text-zinc-500 hover:underline dark:text-zinc-400"
                       >
                         {t('清空', 'Clear')}
                       </button>
@@ -416,38 +416,38 @@ export function NewSessionModal({
                     })}
                   </div>
                 ) : (
-                  <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-3 text-center text-xs text-slate-400 dark:border-zinc-800 dark:bg-zinc-900">
+                  <p className="rounded-lg border border-dashed border-zinc-200 bg-white px-3 py-3 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-400">
                     {candidateCollabTasks.length > 0
                       ? t('未找到匹配的子 Agent', 'No matching sub-agents')
                       : t('当前空间暂无其他可选子 Agent', 'No other selectable sub-agents in this tenant')}
                   </p>
                 )}
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   {t('白名单由服务端在发现与调用环节强制校验，不会突破 Agent 授权边界。', 'Enforced by the server during discovery and invocation within the Agent boundary.')}
                 </p>
               </div>
             )}
           </SectionCard>
 
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 dark:border-zinc-800 dark:bg-zinc-950/40">
+          <div className="rounded-xl border border-zinc-200/80 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#0D1017]">
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
             >
               <span className="inline-flex items-center gap-1.5">
                 {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
                 <span>{t('高级设置', 'Advanced Settings')}</span>
               </span>
               {advancedCount > 0 ? (
-                <Badge tone="blue">{t('已配置 {n} 项', '{n} configured', { n: advancedCount })}</Badge>
+                <Badge tone="indigo">{t('已配置 {n} 项', '{n} configured', { n: advancedCount })}</Badge>
               ) : (
-                <span className="text-[11px] text-slate-400">{t('环境、思考强度、步数与变量', 'Environment, reasoning, steps & env vars')}</span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('环境、思考强度、步数与变量', 'Environment, reasoning, steps & env vars')}</span>
               )}
             </button>
             {showAdvanced && (
-              <div className="space-y-3.5 border-t border-slate-200/80 p-3.5 dark:border-zinc-800">
+              <div className="space-y-3.5 border-t border-zinc-200/80 p-3.5 dark:border-zinc-800">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label={t('工作环境', 'Environment')}>
                     <Select

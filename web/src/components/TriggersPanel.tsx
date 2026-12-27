@@ -154,7 +154,7 @@ export function TriggersPanel({ tasks, workspaces, canManage, onCopy, onNotify }
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs text-slate-500 dark:text-zinc-400">
+        <div className="text-xs text-zinc-500 dark:text-zinc-400">
           {t('支持定时 Cron、GitHub/GitLab 事件和飞书/Slack 回调自动拉起 Agent 异步执行任务。', 'Trigger async Agent runs automatically from Cron schedules, Git events, webhooks, or IM channels.')}
         </div>
         <div className="flex items-center gap-2">
@@ -172,7 +172,7 @@ export function TriggersPanel({ tasks, workspaces, canManage, onCopy, onNotify }
             <Btn size="xs" onClick={() => setCreatedSecret(null)}>{t('知道了', 'Dismiss')}</Btn>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px]">
-            <code className="rounded bg-white px-2 py-1 text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">{createdSecret.secret}</code>
+            <code className="rounded bg-white px-2 py-1 text-zinc-800 dark:bg-[#0D1017] dark:text-zinc-100">{createdSecret.secret}</code>
             <Btn size="xs" variant="soft" onClick={() => onCopy(createdSecret.secret)}><Copy className="h-3 w-3" /> {t('复制密钥', 'Copy Secret')}</Btn>
             {createdSecret.hookURL && (
               <Btn size="xs" onClick={() => onCopy(createdSecret.hookURL)}><Copy className="h-3 w-3" /> {t('复制回调地址', 'Copy Hook URL')}</Btn>
@@ -182,55 +182,49 @@ export function TriggersPanel({ tasks, workspaces, canManage, onCopy, onNotify }
       )}
 
       {!triggers.length ? (
-        <div className={`${CLS.card} py-12 text-center text-xs text-slate-400`}>
+        <div className="rounded-xl border border-dashed border-zinc-200 bg-white py-14 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-400">
           {t('暂无入站触发器，点击右上角创建第一个定时或事件触发规则。', 'No inbound triggers yet. Click New Trigger to create a Cron or webhook automation.')}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200/80 bg-white dark:divide-zinc-800/60 dark:border-zinc-800/80 dark:bg-[#151822]">
           {triggers.map((item) => (
-            <div key={item.id} className={`${CLS.card} flex flex-col justify-between gap-3 p-4`}>
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      {item.kind === 'cron' ? <Clock className="h-4 w-4 text-blue-600" /> : <Zap className="h-4 w-4 text-violet-600" />}
-                      <span className="truncate font-semibold">{item.name}</span>
-                      <Badge tone={item.enabled ? 'emerald' : 'slate'}>{item.enabled ? t('已启用', 'Enabled') : t('已暂停', 'Paused')}</Badge>
-                      <Badge tone="blue" mono>{item.kind}</Badge>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-500">
-                      <span>Agent: {item.task_name}</span>
-                      {item.workspace_name && <span>· WS: {item.workspace_name}</span>}
-                      <span>· {item.session_policy}</span>
-                    </div>
-                  </div>
+            <div key={item.id} className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-zinc-50/90 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-800/35">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {item.kind === 'cron' ? <Clock className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> : <Zap className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />}
+                  <span className="truncate text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">{item.name}</span>
+                  <Badge tone={item.enabled ? 'emerald' : 'slate'}>{item.enabled ? t('已启用', 'Enabled') : t('已暂停', 'Paused')}</Badge>
+                  <Badge tone="slate" mono>{item.kind}</Badge>
+                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Agent: {item.task_name}{item.workspace_name ? ` · ${item.workspace_name}` : ''} · {item.session_policy}
+                  </span>
                 </div>
                 {item.kind === 'cron' ? (
-                  <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-600 dark:bg-zinc-900 dark:text-zinc-300">
-                    {item.cron_expr} ({item.timezone || 'UTC'})
-                    {item.next_run_at && <span className="ml-2 text-slate-400">→ {formatTime(item.next_run_at, lang)}</span>}
+                  <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {item.cron_expr} · {item.timezone || 'UTC'}
+                    {item.next_run_at && <span className="ml-2 text-zinc-500 dark:text-zinc-400">→ {formatTime(item.next_run_at, lang)}</span>}
                   </div>
                 ) : item.hook_url ? (
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-600 dark:bg-zinc-900 dark:text-zinc-300">
-                    <span className="truncate">{fullHookURL(item.hook_url)}</span>
-                    <button type="button" onClick={() => onCopy(fullHookURL(item.hook_url))} className="shrink-0 text-blue-600 hover:underline dark:text-blue-400">
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <span className="max-w-xl truncate">{fullHookURL(item.hook_url)}</span>
+                    <button type="button" onClick={() => onCopy(fullHookURL(item.hook_url))} className="shrink-0 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200">
                       <Copy className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 ) : null}
                 {item.last_run_at && (
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     {t('最近执行', 'Last run')}: {formatTime(item.last_run_at, lang)} · <span className="font-mono">{item.last_status || '-'}</span>
                   </div>
                 )}
               </div>
               {canManage && (
-                <div className="flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
-                  <Btn variant="soft" size="xs" disabled={firingID === item.id} onClick={() => void handleFire(item)}>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Btn variant="ghost" size="xs" disabled={firingID === item.id} onClick={() => void handleFire(item)}>
                     <Play className="h-3 w-3" /> {firingID === item.id ? t('触发中...', 'Firing...') : t('立即试跑', 'Run Now')}
                   </Btn>
-                  <Btn size="xs" onClick={() => openModal(item)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-                  <Btn variant="danger" size="xs" onClick={() => void handleDelete(item)}><Trash2 className="h-3 w-3" /></Btn>
+                  <Btn variant="ghost" size="xs" onClick={() => openModal(item)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
+                  <Btn variant="ghost" size="icon" className="hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400" onClick={() => void handleDelete(item)}><Trash2 className="h-3.5 w-3.5" /></Btn>
                 </div>
               )}
             </div>
@@ -238,26 +232,26 @@ export function TriggersPanel({ tasks, workspaces, canManage, onCopy, onNotify }
         </div>
       )}
 
-      <div className={`${CLS.card} p-4`}>
-        <div className="mb-3 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200">
-            <WebhookIcon className="h-3.5 w-3.5 text-blue-600" /> {t('最近触发记录', 'Recent Trigger Deliveries')}
+      <div className="space-y-3 rounded-xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/80 dark:bg-[#151822]">
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
+            <WebhookIcon className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> {t('最近触发记录', 'Recent Trigger Deliveries')}
           </span>
           <Badge>{deliveries.length}</Badge>
         </div>
         {!deliveries.length ? (
-          <div className="py-6 text-center text-xs text-slate-400">{t('暂无触发记录', 'No trigger deliveries yet')}</div>
+          <div className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">{t('暂无触发记录', 'No trigger deliveries yet')}</div>
         ) : (
-          <div className="divide-y divide-slate-100 text-xs dark:divide-zinc-800">
+          <div className="divide-y divide-zinc-100 border-t border-zinc-200/70 text-xs dark:divide-zinc-800/60 dark:border-zinc-800/80">
             {deliveries.slice(0, 20).map((d) => (
-              <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <Badge tone={d.status === 'triggered' ? 'emerald' : 'red'}>{d.status}</Badge>
                   <Badge mono>{d.kind}</Badge>
-                  <span className="truncate font-mono text-[11px]">{d.event_summary || d.trigger_id}</span>
-                  {d.run_id && <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400">{d.run_id}</span>}
+                  <span className="truncate font-mono text-[11px] text-zinc-700 dark:text-zinc-200">{d.event_summary || d.trigger_id}</span>
+                  {d.run_id && <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{d.run_id}</span>}
                 </div>
-                <div className="shrink-0 font-mono text-[11px] text-slate-400">{formatTime(d.created_at, lang)}</div>
+                <div className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{formatTime(d.created_at, lang)}</div>
               </div>
             ))}
           </div>

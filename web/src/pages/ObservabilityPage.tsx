@@ -27,7 +27,7 @@ export function ObservabilityPage({
   const { t } = useI18n();
   const safeTab: ObservabilityPageTab = tab === 'traces' ? 'traces' : 'overview';
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         title={t('运行观测', 'Observability')}
         icon={<Activity className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
@@ -43,14 +43,14 @@ export function ObservabilityPage({
             onChange={setTab}
             items={[
               { id: 'overview', label: t('概览与费用', 'Overview & Cost'), icon: BarChart3 },
-              { id: 'traces', label: t('调用链路', 'Traces'), icon: GitBranch },
+              { id: 'traces', label: t('运行轨迹', 'Trajectories'), icon: GitBranch },
             ]}
           />
         )}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-6">
-        <div className="w-full">
+      <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
+        <div className="mx-auto w-full max-w-[1440px]">
           <ObservabilityPanel
             activeTab={safeTab}
             onTabChange={(next) => setTab(next === 'traces' ? 'traces' : 'overview')}

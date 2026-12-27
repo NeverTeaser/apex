@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ArrowLeft, ArrowRight, Brain, Check, Eye, Loader2, MessagesSquare, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Brain, Check, Code2, Cpu, GitBranch, Loader2, MessagesSquare, Package, Pause, Play, Plus, RefreshCw, Send, Sparkles } from 'lucide-react';
 import { DataTable } from '../components/DataTable';
 import { DreamModal } from '../components/DreamModal';
 import { InstancePicker } from '../components/InstancePicker';
@@ -8,7 +8,7 @@ import { MarkdownView } from '../components/MarkdownView';
 import { NewSessionModal } from '../components/NewSessionModal';
 import { SessionConversation } from '../components/SessionConversation';
 import { formatCost, formatTokens, sourceMeta } from '../components/TraceDrawer';
-import { Badge, Btn, EmptyState, Modal, PageHeader, Pager, SearchInput, Tabs } from '../components/ui';
+import { ActionMenu, Badge, Btn, EmptyState, Modal, PageHeader, Pager, SearchInput, Tabs, type ActionMenuItem } from '../components/ui';
 import { getActiveTenant, hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -58,16 +58,46 @@ export function SessionsPage({
   const [mcpServers, setMCPServers] = useState<MCPServerItem[]>([]);
   const [selectedForDream, setSelectedForDream] = useState<GlobalSessionSummary[]>([]);
   const [dreamOpen, setDreamOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(() => scope.tab === 'chat');
+  const pendingComposerOpenRef = useRef(false);
   const [listFilterTask, setListFilterTask] = useState<string | undefined>(() => (!scope.sessionID ? scope.task : undefined));
 
   const inDetail = Boolean(scope.sessionID);
-  const activeDetailTab: SessionDetailTab = scope.tab || 'traces';
+  const activeDetailTab: SessionDetailTab = scope.tab && scope.tab !== 'chat' ? scope.tab : 'traces';
+  const currentSessionKey = scope.sessionID ? `${scope.task || ''}:${scope.sessionID}` : '';
+
+  useEffect(() => {
+    if (!currentSessionKey) {
+      pendingComposerOpenRef.current = false;
+      setComposerOpen(false);
+      return;
+    }
+    const shouldOpen = pendingComposerOpenRef.current || scope.tab === 'chat';
+    pendingComposerOpenRef.current = false;
+    setComposerOpen(shouldOpen);
+    if (shouldOpen) {
+      setFocusChatTick((n) => n + 1);
+    }
+    // Only reset when switching sessions; tab transitions are handled explicitly below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSessionKey]);
+
+  useEffect(() => {
+    if (inDetail && scope.tab === 'chat') {
+      setComposerOpen(true);
+      setFocusChatTick((n) => n + 1);
+    }
+  }, [inDetail, scope.tab]);
+
   const setDetailTab = useCallback((tab: SessionDetailTab) => {
     onScopeChange({ ...scope, tab: tab === 'traces' ? undefined : tab });
   }, [onScopeChange, scope]);
   const openChatAndFocus = useCallback(() => {
+    setComposerOpen(true);
     setFocusChatTick((n) => n + 1);
-    onScopeChange({ ...scope, tab: 'chat' });
+    if (scope.tab && scope.tab !== 'traces') {
+      onScopeChange({ ...scope, tab: undefined });
+    }
   }, [onScopeChange, scope]);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
   const taskNameSet = useMemo(() => new Set(tasks.map((item) => item.metadata.name)), [tasks]);
@@ -169,21 +199,29 @@ export function SessionsPage({
     return () => clearTimeout(timer);
   }, [inDetail, activeSession, sessions, refresh]);
 
-  const openSessionDetail = useCallback((s: GlobalSessionSummary) => {
+  const openSessionDetail = useCallback((s: GlobalSessionSummary, tab: SessionDetailTab = 'traces', openComposer = false) => {
+    pendingComposerOpenRef.current = openComposer;
     setActiveSession(s);
-    onScopeChange({ task: s.task_name, sessionID: s.session_id });
+    if (openComposer) {
+      setComposerOpen(true);
+      setFocusChatTick((n) => n + 1);
+    }
+    onScopeChange({ task: s.task_name, sessionID: s.session_id, ...(tab === 'traces' || tab === 'chat' ? {} : { tab }) });
   }, [onScopeChange]);
 
   const backToList = useCallback(() => {
     setActiveSession(null);
+    setComposerOpen(false);
     onScopeChange({ ...(listFilterTask ? { task: listFilterTask } : {}) });
   }, [listFilterTask, onScopeChange]);
 
   const handleSessionCreated = useCallback((created: GlobalSessionSummary) => {
     setPage(0);
+    pendingComposerOpenRef.current = true;
     setActiveSession(created);
+    setComposerOpen(true);
     setFocusChatTick((n) => n + 1);
-    onScopeChange({ task: created.task_name, sessionID: created.session_id, tab: 'chat' });
+    onScopeChange({ task: created.task_name, sessionID: created.session_id });
     refresh();
   }, [onScopeChange, refresh]);
 
@@ -224,7 +262,7 @@ export function SessionsPage({
             aria-pressed={checked}
             title={t('勾选用于提炼记忆', 'Select for memory consolidation')}
             onClick={(e) => { e.stopPropagation(); toggleDreamPick(s); }}
-            className={`grid h-4 w-4 place-items-center rounded border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/45 ${checked ? 'border-violet-600 bg-violet-600 text-white' : 'border-slate-300 bg-white hover:border-violet-400 dark:border-zinc-700 dark:bg-zinc-900'}`}
+            className={`grid h-4 w-4 place-items-center rounded-sm border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35 ${checked ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500' : 'border-zinc-300 bg-white hover:border-indigo-400 dark:border-zinc-700 dark:bg-[#161923]'}`}
           >
             {checked && <Check className="h-2.5 w-2.5" />}
           </button>
@@ -232,36 +270,32 @@ export function SessionsPage({
       },
     },
     {
-      id: 'session_id',
-      header: 'ID',
-      meta: { className: 'w-[10.5%]' },
-      accessorFn: (r) => `${r.session_id} ${r.title || ''} ${r.last_prompt || r.last_message || ''} ${r.task_name}`,
-      cell: ({ row: { original: s } }) => (
-        <button
-          type="button"
-          title={s.session_id}
-          onClick={() => openSessionDetail(s)}
-          className="flex w-full min-w-0 items-center gap-1.5 text-left font-mono text-xs font-semibold text-slate-800 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400"
-        >
-          <span className={`h-2 w-2 shrink-0 rounded-full ${s.running ? 'animate-pulse bg-blue-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-          <span className="truncate">{s.session_id}</span>
-        </button>
-      ),
-    },
-    {
       id: 'session',
       header: t('会话', 'Session'),
-      accessorFn: (r) => (r.title || r.last_prompt || r.last_message || '').trim(),
+      accessorFn: (r) => `${r.title || r.last_prompt || r.last_message || ''} ${r.session_id} ${r.task_name}`,
       cell: ({ row: { original: s } }) => {
         const title = (s.title || s.last_prompt || s.last_message || '').trim();
+        const sources = s.sources?.filter(Boolean) || [];
+        const firstSource = sources.length ? sourceMeta(sources[0], lang) : null;
         return (
           <button
             type="button"
             title={title || s.session_id}
-            onClick={() => openSessionDetail(s)}
-            className="block w-full truncate text-left text-xs font-medium text-slate-700 hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400"
+            onClick={() => openSessionDetail(s, 'traces', false)}
+            className="group flex w-full min-w-0 flex-col gap-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35"
           >
-            {title || t('新会话', 'New Session')}
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${s.running ? 'animate-pulse bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'}`} />
+              <span className="truncate text-[13px] font-medium text-zinc-900 group-hover:text-indigo-600 dark:text-zinc-100 dark:group-hover:text-indigo-400">
+                {title || t('新会话', 'New Session')}
+              </span>
+              {firstSource && (
+                <Badge tone="slate">{firstSource.label}{sources.length > 1 ? ` +${sources.length - 1}` : ''}</Badge>
+              )}
+            </span>
+            <span className="truncate pl-4 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              {s.session_id}
+            </span>
           </button>
         );
       },
@@ -269,113 +303,72 @@ export function SessionsPage({
     {
       id: 'instance',
       header: t('所属 Agent', 'Agent'),
-      meta: { className: 'w-[10.5%]' },
+      meta: { className: 'w-[18%]' },
       accessorFn: (r) => r.task_name,
       cell: ({ row: { original: s } }) => {
         const avail = taskNameSet.has(s.task_name);
-        if (avail) {
-          return (
-            <button
-              type="button"
-              onClick={() => onOpenAgent(s.task_name)}
-              title={s.task_name}
-              className="block w-full truncate text-left text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
-            >
-              {s.task_name}
-            </button>
-          );
-        }
         return (
-          <span className="block w-full truncate text-xs font-medium text-rose-500 dark:text-rose-400" title={`${s.task_name} · ${t('已删除', 'Deleted')}`}>
-            {s.task_name}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'source',
-      header: t('调用方式', 'Source'),
-      meta: { className: 'w-[9.5%]', align: 'center' },
-      accessorFn: (r) => (r.sources?.length ? r.sources.map((src) => sourceMeta(src, lang).label).join(' ') : ''),
-      cell: ({ row: { original: s } }) => {
-        const list = s.sources?.filter(Boolean) || [];
-        if (!list.length) {
-          return <span className="text-xs text-slate-400 dark:text-zinc-500">-</span>;
-        }
-        const first = sourceMeta(list[0], lang);
-        const allTitle = list.map((src) => sourceMeta(src, lang).label).join(' · ');
-        return (
-          <div className="inline-flex max-w-full items-center gap-1 whitespace-nowrap" title={allTitle}>
-            <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none ${first.cls}`}>
-              {first.label}
-            </span>
-            {list.length > 1 && (
-              <span className="font-mono text-[10.5px] text-slate-500 dark:text-zinc-400">+{list.length - 1}</span>
+          <div className="min-w-0 space-y-0.5">
+            {avail ? (
+              <button
+                type="button"
+                onClick={() => onOpenAgent(s.task_name)}
+                title={s.task_name}
+                className="block w-full truncate text-left text-[12.5px] font-medium text-zinc-700 hover:text-indigo-600 hover:underline dark:text-zinc-200 dark:hover:text-indigo-400"
+              >
+                {s.task_name}
+              </button>
+            ) : (
+              <span className="block w-full truncate text-[12.5px] font-medium text-red-600 dark:text-red-400" title={`${s.task_name} · ${t('已删除', 'Deleted')}`}>
+                {s.task_name}
+              </span>
             )}
+            <span className={`block text-[11px] ${s.running ? 'font-medium text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'}`}>
+              {s.running ? t('执行中', 'Running') : avail ? t('空闲', 'Idle') : t('已删除', 'Deleted')}
+            </span>
           </div>
         );
       },
     },
     {
-      id: 'status',
-      header: t('状态', 'Status'),
-      meta: { className: 'w-[6.5%]', align: 'center' },
-      accessorFn: (r) => (r.running ? t('执行中', 'Running') : t('空闲', 'Idle')),
+      id: 'usage',
+      header: t('用量与费用', 'Usage & Cost'),
+      meta: { className: 'w-[20%]' },
+      accessorFn: (r) => r.total_tokens || r.message_count,
       cell: ({ row: { original: s } }) => (
-        <div className="whitespace-nowrap">
-          <Badge tone={s.running ? 'blue' : 'slate'}>{s.running ? t('执行中', 'Running') : t('空闲', 'Idle')}</Badge>
+        <div className="space-y-0.5 font-mono text-[11.5px] tabular-nums">
+          <div className="truncate text-zinc-800 dark:text-zinc-200">
+            {t('{n} 条', '{n} msgs', { n: s.message_count })} · {formatTokens(s.total_tokens)} tok
+          </div>
+          <div className={`truncate text-[11px] ${s.estimated_cost ? 'text-amber-700 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'}`}>
+            {formatCost(s.estimated_cost, s.cost_currency)}
+          </div>
         </div>
-      ),
-    },
-    {
-      id: 'messages',
-      header: t('消息数', 'Messages'),
-      meta: { className: 'w-[7.5%]', align: 'center' },
-      accessorFn: (r) => r.message_count,
-      cell: ({ row: { original: s } }) => (
-        <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-700 dark:text-zinc-200">
-          {s.message_count}
-        </span>
-      ),
-    },
-    {
-      id: 'tokens',
-      header: 'Token',
-      meta: { className: 'w-[7%]', align: 'center' },
-      accessorFn: (r) => r.total_tokens,
-      cell: ({ row: { original: s } }) => (
-        <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-700 dark:text-zinc-200">
-          {formatTokens(s.total_tokens)}
-        </span>
-      ),
-    },
-    {
-      id: 'cost',
-      header: t('金额', 'Cost'),
-      meta: { className: 'w-[7.5%]', align: 'center' },
-      accessorFn: (r) => r.estimated_cost || 0,
-      cell: ({ row: { original: s } }) => (
-        <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-700 dark:text-zinc-200">
-          {formatCost(s.estimated_cost, s.cost_currency)}
-        </span>
       ),
     },
     {
       id: 'updated',
       header: t('最近活跃', 'Last Active'),
-      meta: { className: 'w-[10%]', align: 'center' },
+      meta: { className: 'w-[14%]' },
       accessorFn: (r) => r.last_updated_at,
-      cell: ({ row: { original: s } }) => <span className="whitespace-nowrap font-mono text-xs text-slate-500">{formatTime(s.last_updated_at, lang)}</span>,
+      cell: ({ row: { original: s } }) => (
+        <span className="whitespace-nowrap font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
+          {formatTime(s.last_updated_at, lang)}
+        </span>
+      ),
     },
     {
       id: 'actions',
       header: t('操作', 'Actions'),
-      meta: { className: 'w-[96px] 2xl:w-[116px]', align: 'center' },
+      meta: { className: 'w-[146px]', align: 'right' },
       enableSorting: false,
       cell: ({ row: { original: s } }) => (
-        <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-          <Btn variant="primary" size="xs" onClick={() => openSessionDetail(s)}>
-            <Eye className="h-3.5 w-3.5" /> {t('详情', 'Details')}
+        <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+          <Btn variant="soft" size="xs" title={t('查看运行轨迹', 'Inspect trajectory')} onClick={() => openSessionDetail(s, 'traces', false)}>
+            <GitBranch className="h-3 w-3" /> {t('轨迹', 'Trace')}
+          </Btn>
+          <Btn variant="ghost" size="xs" title={t('打开并发送消息', 'Open and send message')} onClick={() => openSessionDetail(s, 'traces', true)}>
+            <Send className="h-3 w-3" /> {t('发消息', 'Send')}
           </Btn>
         </div>
       ),
@@ -387,23 +380,72 @@ export function SessionsPage({
     setModalOpen(true);
   };
 
+  const isZeroEmpty = !inDetail && !loading && !pageRows.length && !query && !listFilterTask && statusFilter !== 'running' && page === 0;
+  const activeTaskObj = activeSession ? taskMap.get(activeSession.task_name) : undefined;
+  const activeAvail = Boolean(activeSession && taskNameSet.has(activeSession.task_name));
+  const activeIsHarness = activeTaskObj?.execution_mode === 'harness';
+  const activeCanResume = Boolean(activeAvail && activeTaskObj && !activeIsHarness && !activeTaskObj.bridge?.online);
+  const activeCanSuspend = Boolean(
+    activeAvail
+    && activeTaskObj
+    && (!String(activeTaskObj.status?.state ?? '').includes('SUSPENDED') || activeTaskObj.bridge?.online)
+    && (!activeIsHarness || String(activeTaskObj.sandbox_state ?? activeTaskObj.status?.sandbox_state ?? '').toLowerCase() === 'running'),
+  );
+
+  const detailMenuItems = useMemo<ActionMenuItem[]>(() => {
+    if (!activeSession) return [];
+    const items: ActionMenuItem[] = [
+      {
+        id: 'consolidate',
+        label: t('提炼记忆', 'Consolidate Memory'),
+        icon: <Sparkles className="h-3.5 w-3.5" />,
+        onSelect: () => { setSelectedForDream([activeSession]); setDreamOpen(true); },
+      },
+    ];
+    if (activeAvail) {
+      items.push({
+        id: 'agent',
+        label: t('Agent 详情', 'Agent Details'),
+        icon: <ArrowRight className="h-3.5 w-3.5" />,
+        onSelect: () => onOpenAgent(activeSession.task_name),
+      });
+      if (onOpenIntegrate && activeCanResume) {
+        items.push({
+          id: 'api',
+          label: t('API 接入代码', 'API Integration'),
+          icon: <Code2 className="h-3.5 w-3.5" />,
+          onSelect: () => onOpenIntegrate(activeSession.task_name),
+        });
+      }
+      if (activeCanSuspend && onTaskAction) {
+        items.push({
+          id: 'suspend',
+          label: activeIsHarness ? t('释放环境', 'Release Env') : t('休眠 Agent', 'Suspend Agent'),
+          icon: <Pause className="h-3.5 w-3.5 text-amber-600" />,
+          onSelect: () => onTaskAction(activeSession.task_name, 'suspend'),
+        });
+      }
+    }
+    return items;
+  }, [activeAvail, activeCanResume, activeCanSuspend, activeIsHarness, activeSession, onOpenAgent, onOpenIntegrate, onTaskAction, t]);
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         back={inDetail ? (
-          <Btn variant="ghost" size="xs" onClick={backToList}><ArrowLeft className="h-3.5 w-3.5" /> {t('列表', 'Sessions')}</Btn>
+          <Btn variant="ghost" size="xs" onClick={backToList}><ArrowLeft className="h-3.5 w-3.5" /> {t('会话', 'Sessions')}</Btn>
         ) : undefined}
         icon={inDetail ? (
-          <span className={`block h-2 w-2 rounded-full ${activeSession?.running ? 'animate-pulse bg-blue-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+          <span className={`block h-2 w-2 rounded-full ${activeSession?.running ? 'animate-pulse bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
         ) : (
-          <MessagesSquare className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+          <MessagesSquare className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
         )}
         title={inDetail
           ? (activeSession?.title || activeSession?.task_name || scope.task || t('会话详情', 'Session Detail'))
           : t('会话', 'Sessions')}
         badge={inDetail ? (
           <>
-            <Badge mono className="max-w-[200px] truncate">{activeSession?.session_id || scope.sessionID}</Badge>
+            <Badge mono className="max-w-[180px] truncate">{activeSession?.session_id || scope.sessionID}</Badge>
             {(activeSession?.memory_ids || []).map((mid) => {
               const m = memoryMap.get(mid);
               return (
@@ -415,28 +457,54 @@ export function SessionsPage({
             {(activeSession?.sources || []).map((src) => <Badge key={src}>{sourceMeta(src, lang).label}</Badge>)}
           </>
         ) : undefined}
+        tabs={inDetail && activeSession ? (
+          <Tabs
+            variant="underline"
+            value={activeDetailTab}
+            onChange={setDetailTab}
+            items={[
+              { id: 'traces', label: t('运行轨迹', 'Trajectories'), icon: GitBranch, badge: activeSession.run_count || undefined },
+              { id: 'agent', label: t('智能体', 'Agent'), icon: Bot },
+              { id: 'artifacts', label: t('产物', 'Artifacts'), icon: Package },
+              { id: 'resources', label: t('资源与环境', 'Resources & Env'), icon: Cpu },
+            ]}
+          />
+        ) : undefined}
         actions={(
           <>
             <Btn disabled={inDetail ? detailLoading : loading} onClick={refresh}>
               <RefreshCw className={`h-3.5 w-3.5 ${(inDetail ? detailLoading : loading) ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}
             </Btn>
-            {inDetail && activeSession && (
-              <Btn onClick={() => { setSelectedForDream([activeSession]); setDreamOpen(true); }}>
-                <Sparkles className="h-3.5 w-3.5 text-violet-500" /> {t('提炼记忆', 'Consolidate')}
+            {inDetail && activeSession && activeCanResume && onTaskAction && (
+              <Btn variant="emeraldSoft" onClick={() => onTaskAction(activeSession.task_name, 'resume')}>
+                <Play className="h-3.5 w-3.5" /> {t('唤醒', 'Resume')}
               </Btn>
             )}
-            {inDetail && activeSession && taskNameSet.has(activeSession.task_name) && (
-              <Btn onClick={() => onOpenAgent(activeSession.task_name)}>
-                {t('Agent 详情', 'Agent Details')} <ArrowRight className="h-3.5 w-3.5" />
+            {inDetail && activeSession && activeAvail && !activeCanResume && onOpenIntegrate && (
+              <Btn variant="soft" onClick={() => onOpenIntegrate(activeSession.task_name)}>
+                <Code2 className="h-3.5 w-3.5" /> API
               </Btn>
+            )}
+            {inDetail && activeSession && (
+              <Btn
+                variant="accent"
+                disabled={!activeAvail}
+                title={!activeAvail ? t('实例当前不可用，无法发送消息', 'Instance unavailable') : undefined}
+                onClick={openChatAndFocus}
+              >
+                <Send className="h-3.5 w-3.5" /> {t('发送消息', 'Send Message')}
+              </Btn>
+            )}
+            {inDetail && detailMenuItems.length > 0 && (
+              <ActionMenu items={detailMenuItems} label={t('更多会话操作', 'More session actions')} />
             )}
             {!inDetail && selectedForDream.length > 0 && (
               <Btn onClick={() => setDreamOpen(true)}>
-                <Sparkles className="h-3.5 w-3.5 text-violet-500" />
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                 {t('提炼记忆 · {n}', 'Consolidate · {n}', { n: selectedForDream.length })}
               </Btn>
             )}
-            {!inDetail && (
+            {!inDetail && !isZeroEmpty && (
               <Btn variant="primary" onClick={openNewModal}>
                 <Plus className="h-3.5 w-3.5" /> {t('新建会话', 'New Session')}
               </Btn>
@@ -446,15 +514,15 @@ export function SessionsPage({
       />
 
       {!inDetail ? (
-        <div className="flex-1 overflow-y-auto px-7 py-5">
-          <div className="w-full">
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
+          <div className="mx-auto w-full max-w-[1440px]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <SearchInput
                 value={query}
                 onChange={(v) => { setQuery(v); setPage(0); }}
                 placeholder={t('搜索会话 ID、Agent 或最近消息', 'Search session ID, Agent, or latest message')}
-                className="w-80 max-w-full"
+                className="w-72 max-w-full"
               />
               <InstancePicker
                 tasks={tasks}
@@ -466,7 +534,7 @@ export function SessionsPage({
                   onScopeChange({ ...(nextTask ? { task: nextTask } : {}) });
                   setPage(0);
                 }}
-                className="w-56"
+                className="w-52"
               />
               <Tabs
                 value={statusFilter}
@@ -480,7 +548,7 @@ export function SessionsPage({
           </div>
 
           {error && (
-            <div role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/60 dark:text-red-300">
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50/70 px-4 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/60 dark:text-red-300">
               {error}
             </div>
           )}
@@ -492,7 +560,7 @@ export function SessionsPage({
             hidePagination
             footer={(visibleRows.length > 0 || page > 0 || (effectiveTotal ?? 0) > 0) ? (
               <Pager
-                className="border-t border-slate-200/80 bg-[#f7f8fa]/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/40"
+                className="mt-4 pt-2"
                 page={page}
                 totalPages={totalPages}
                 total={effectiveTotal}
@@ -505,7 +573,7 @@ export function SessionsPage({
               />
             ) : null}
             loading={loading && !pageRows.length}
-            tableClassName="table-fixed min-w-[1080px]"
+            tableClassName="table-fixed min-w-[780px]"
             emptyNode={(
               <EmptyState
                 compact
@@ -513,7 +581,7 @@ export function SessionsPage({
                 title={query || listFilterTask || statusFilter === 'running' ? t('未找到匹配的会话', 'No matching sessions') : t('暂无会话记录', 'No sessions yet')}
                 desc={query || listFilterTask || statusFilter === 'running'
                   ? t('请调整搜索词、筛选的 Agent 或状态条件。', 'Try adjusting your search, agent filter, or status filter.')
-                  : t('发起新会话，与已部署的 Agent 进行对话、调试和链路追踪。', 'Start a new session to chat, debug, and trace runs with any deployed Agent.')}
+                  : t('发起新会话，与已部署的 Agent 进行对话、调试与轨迹追踪。', 'Start a new session to chat, debug, and trace runs with any deployed Agent.')}
                 action={!query && !listFilterTask && statusFilter !== 'running' ? (
                   <Btn variant="primary" onClick={openNewModal}><Plus className="h-3.5 w-3.5" /> {t('新建会话', 'New Session')}</Btn>
                 ) : undefined}
@@ -526,16 +594,16 @@ export function SessionsPage({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {error && !activeSession ? (
             <div className="m-auto max-w-md space-y-3 text-center">
-              <p role="alert" className="text-xs text-red-500">{error}</p>
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>
               <Btn size="xs" onClick={backToList}><ArrowLeft className="h-3.5 w-3.5" /> {t('返回列表', 'Back to List')}</Btn>
             </div>
           ) : !activeSession ? (
-            <div className="m-auto flex flex-col items-center gap-3 text-xs text-slate-500">
+            <div className="m-auto flex flex-col items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
               {detailLoading ? (
-                <><Loader2 className="h-5 w-5 animate-spin text-slate-400" /><span>{t('正在加载会话详情…', 'Loading session details...')}</span></>
+                <><Loader2 className="h-5 w-5 animate-spin text-zinc-400" /><span>{t('正在加载会话详情…', 'Loading session details...')}</span></>
               ) : (
                 <>
-                  <MessagesSquare className="h-8 w-8 text-slate-300" />
+                  <MessagesSquare className="h-8 w-8 text-zinc-300 dark:text-zinc-600" />
                   <span>{t('未找到该会话', 'Session not found')}</span>
                   <Btn size="xs" onClick={backToList}><ArrowLeft className="h-3.5 w-3.5" /> {t('返回列表', 'Back to List')}</Btn>
                 </>
@@ -550,7 +618,8 @@ export function SessionsPage({
               available={taskNameSet.has(activeSession.task_name)}
               canManage={canManage}
               activeTab={activeDetailTab}
-              onTabChange={setDetailTab}
+              composerOpen={composerOpen}
+              onComposerOpenChange={setComposerOpen}
               focusChatTick={focusChatTick}
               workspaces={workspaces}
               models={models}
@@ -588,7 +657,7 @@ export function SessionsPage({
 
       <Modal open={Boolean(previewMem)} size="lg" title={previewMem ? `${previewMem.name} · ${previewMem.slug}.md` : ''} onClose={() => setPreviewMem(null)} footer={<Btn onClick={() => setPreviewMem(null)}>{t('关闭', 'Close')}</Btn>}>
         {previewMem && (
-          <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-zinc-200/85 bg-white p-4 dark:border-zinc-800 dark:bg-[#12151E]">
             <MarkdownView content={previewMem.content} />
           </div>
         )}

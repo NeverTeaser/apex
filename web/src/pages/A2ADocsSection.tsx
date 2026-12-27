@@ -225,14 +225,14 @@ export function A2ADocsSection({
     <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6">
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
         <div className="min-w-0 space-y-4">
-          <div className={`${CLS.card} divide-y divide-slate-100 overflow-hidden dark:divide-zinc-800/80`}>
+          <div className={`${CLS.card} divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800/80`}>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2">
                   <Badge tone="emerald" mono>GET</Badge>
-                  <code className="truncate font-mono text-xs text-slate-900 dark:text-zinc-100">{cardURL}</code>
+                  <code className="truncate font-mono text-xs text-zinc-900 dark:text-zinc-100">{cardURL}</code>
                 </div>
-                <div className="text-xs text-slate-500 dark:text-zinc-400">{t('Agent Card 发现端点', 'Agent Card discovery endpoint')}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t('Agent Card 发现端点', 'Agent Card discovery endpoint')}</div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <a
@@ -241,7 +241,7 @@ export function A2ADocsSection({
                   rel="noopener noreferrer"
                   aria-label={t('在新标签页查看 Agent Card', 'Open Agent Card in new tab')}
                   title={t('在新标签页查看 Agent Card', 'Open Agent Card in new tab')}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-zinc-700 dark:bg-[#161923] dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </a>
@@ -251,10 +251,10 @@ export function A2ADocsSection({
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <Badge tone="blue" mono>POST</Badge>
-                  <code className="truncate font-mono text-xs text-slate-900 dark:text-zinc-100">{rpcURL}</code>
+                  <Badge tone="indigo" mono>POST</Badge>
+                  <code className="truncate font-mono text-xs text-zinc-900 dark:text-zinc-100">{rpcURL}</code>
                 </div>
-                <div className="text-xs text-slate-500 dark:text-zinc-400">{t('A2A v1.0 JSON-RPC 2.0 端点', 'A2A v1.0 JSON-RPC 2.0 endpoint')}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t('A2A v1.0 JSON-RPC 2.0 端点', 'A2A v1.0 JSON-RPC 2.0 endpoint')}</div>
               </div>
               <Btn size="xs" aria-label={t('复制 A2A RPC 地址', 'Copy A2A RPC URL')} onClick={() => onCopy(rpcURL)}><Copy className="h-3 w-3" /></Btn>
             </div>
@@ -262,7 +262,7 @@ export function A2ADocsSection({
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
+              <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('A2A v1.0 方法参考', 'A2A v1.0 Methods')}
               </div>
               <SearchInput value={query} onChange={setQuery} placeholder={t('搜索 A2A 方法...', 'Filter A2A methods...')} className="w-56" />
@@ -270,25 +270,25 @@ export function A2ADocsSection({
 
             <div className={`${CLS.card} overflow-hidden`}>
               {filteredMethods.length === 0 ? (
-                <div className="px-4 py-10 text-center text-xs text-slate-400">{t('没有匹配的方法', 'No matching methods')}</div>
+                <div className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">{t('没有匹配的方法', 'No matching methods')}</div>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {filteredMethods.map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => setActiveMethod(m)}
-                      className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-slate-50/90 dark:hover:bg-zinc-900/70"
+                      className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-zinc-50/90 dark:hover:bg-white/[0.03]"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <Badge tone={m.kind === 'get' ? 'emerald' : m.kind === 'sse' ? 'violet' : 'blue'} mono>
+                        <Badge tone={m.kind === 'get' ? 'emerald' : m.kind === 'sse' ? 'violet' : 'indigo'} mono>
                           {m.kind === 'get' ? 'GET' : m.kind === 'sse' ? 'SSE' : 'RPC'}
                         </Badge>
-                        <code className="truncate font-mono text-xs font-medium text-slate-900 dark:text-zinc-100">{m.method}</code>
+                        <code className="truncate font-mono text-xs font-medium text-zinc-900 group-hover:text-indigo-600 dark:text-zinc-100 dark:group-hover:text-indigo-400">{m.method}</code>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                      <div className="flex shrink-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                         <span className="max-w-[280px] truncate">{m.summary}</span>
-                        <ArrowUpRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:text-blue-600 dark:text-zinc-600 dark:group-hover:text-blue-400" />
+                        <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400 transition group-hover:text-indigo-600 dark:text-zinc-500 dark:group-hover:text-indigo-400" />
                       </div>
                     </button>
                   ))}
@@ -299,36 +299,36 @@ export function A2ADocsSection({
 
           <div className={`${CLS.card} space-y-4 p-4 text-xs`}>
             <div className="space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('任务生命周期状态', 'Task Lifecycle States')}</div>
+              <div className="font-semibold text-zinc-900 dark:text-zinc-100">{t('任务生命周期状态', 'Task Lifecycle States')}</div>
               <div className="flex flex-wrap gap-1.5">
                 {taskStates.map(([state, tone, label]) => (
-                  <span key={state} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200/80 bg-slate-50/70 px-2 py-1 dark:border-zinc-800 dark:bg-zinc-900/70">
+                  <span key={state} className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200/80 bg-[#F7F8FB] px-2 py-1 dark:border-zinc-800 dark:bg-[#0D1017]">
                     <Badge tone={tone} mono>{state}</Badge>
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400">{label}</span>
+                    <span className="text-[11px] text-zinc-600 dark:text-zinc-400">{label}</span>
                   </span>
                 ))}
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-slate-100 pt-3.5 dark:border-zinc-800/80">
-              <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('SSE 流式帧结构 · StreamResponse', 'SSE Stream Frames · StreamResponse')}</div>
-              <div className="space-y-1.5 text-slate-600 dark:text-zinc-400">
+            <div className="space-y-2 border-t border-zinc-100 pt-3.5 dark:border-zinc-800/80">
+              <div className="font-semibold text-zinc-900 dark:text-zinc-100">{t('SSE 流式帧结构 · StreamResponse', 'SSE Stream Frames · StreamResponse')}</div>
+              <div className="space-y-1.5 text-zinc-600 dark:text-zinc-400">
                 {streamFrames.map(([field, desc]) => (
                   <div key={field} className="flex items-start gap-2">
-                    <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">result.{field}</code>
+                    <code className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">result.{field}</code>
                     <span>{desc}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-slate-100 pt-3.5 dark:border-zinc-800/80">
-              <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('JSON-RPC 2.0 错误码', 'JSON-RPC 2.0 Error Codes')}</div>
+            <div className="space-y-2 border-t border-zinc-100 pt-3.5 dark:border-zinc-800/80">
+              <div className="font-semibold text-zinc-900 dark:text-zinc-100">{t('JSON-RPC 2.0 错误码', 'JSON-RPC 2.0 Error Codes')}</div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {errorCodes.map(([code, name, desc]) => (
-                  <div key={code} className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
-                    <code className="shrink-0 font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">{code}</code>
-                    <span className="truncate font-mono text-xs text-slate-600 dark:text-zinc-400">{name}</span>
+                  <div key={code} className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                    <code className="shrink-0 font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">{code}</code>
+                    <span className="truncate font-mono text-xs text-zinc-600 dark:text-zinc-400">{name}</span>
                     <span className="truncate text-xs">· {desc}</span>
                   </div>
                 ))}
@@ -339,12 +339,12 @@ export function A2ADocsSection({
 
         <div className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-800 dark:text-zinc-100">{t('A2A 快速接入示例', 'A2A Quickstart')}</h2>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{t('A2A 快速接入示例', 'A2A Quickstart')}</h2>
             <Tabs value={lang} onChange={onLangChange} items={[{ id: 'curl', label: 'cURL' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'go', label: 'Go' }]} />
           </div>
           <DocsCode code={quickstart} lang={lang === 'curl' ? 'bash' : lang === 'py' ? 'python' : lang === 'ts' ? 'typescript' : 'go'} onCopy={onCopy} />
-          <div className={`${CLS.card} space-y-2 p-4 text-xs text-slate-600 dark:text-zinc-400`}>
-            <div className="font-semibold text-slate-900 dark:text-zinc-100">{t('A2A 协议约定', 'A2A Conventions')}</div>
+          <div className={`${CLS.card} space-y-2 p-4 text-xs text-zinc-600 dark:text-zinc-400`}>
+            <div className="font-semibold text-zinc-900 dark:text-zinc-100">{t('A2A 协议约定', 'A2A Conventions')}</div>
             <div>• {t('鉴权统一使用 Authorization: Bearer <API_KEY>，响应头固定返回 A2A-Version: 1.0。', 'Authenticate with Authorization: Bearer <API_KEY>. Responses include A2A-Version: 1.0.')}</div>
             <div>• {t('默认租户同时兼容简写路径 /a2a/{slug} 与 /a2a/{slug}/.well-known/agent-card.json。', 'The default tenant also accepts shorthand /a2a/{slug} and /a2a/{slug}/.well-known/agent-card.json paths.')}</div>
             <div>• {t('message.contextId 自动映射为 {brand} 会话 ID；携带 X-End-User-Id 可按终端用户隔离会话。', 'message.contextId maps to a {brand} session ID. Pass X-End-User-Id to isolate sessions per end user.', { brand: brandName })}</div>
@@ -364,21 +364,21 @@ export function A2ADocsSection({
         {activeMethod && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={activeMethod.kind === 'get' ? 'emerald' : activeMethod.kind === 'sse' ? 'violet' : 'blue'} mono>
+              <Badge tone={activeMethod.kind === 'get' ? 'emerald' : activeMethod.kind === 'sse' ? 'violet' : 'indigo'} mono>
                 {activeMethod.kind === 'get' ? 'HTTP GET' : activeMethod.kind === 'sse' ? 'SSE STREAM' : 'JSON-RPC 2.0'}
               </Badge>
               <Badge tone="slate" mono>A2A-Version: 1.0</Badge>
-              <span className="font-medium text-slate-800 dark:text-zinc-200">{activeMethod.summary}</span>
+              <span className="font-medium text-zinc-800 dark:text-zinc-200">{activeMethod.summary}</span>
             </div>
-            <p className="text-slate-600 dark:text-zinc-400">{activeMethod.description}</p>
+            <p className="text-zinc-600 dark:text-zinc-400">{activeMethod.description}</p>
             {activeMethod.fields.length > 0 && (
-              <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-zinc-800">
-                <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+              <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
+                <div className="border-b border-zinc-200 bg-[#F7F8FB] px-3 py-2 font-semibold text-zinc-700 dark:border-zinc-800 dark:bg-[#12151E] dark:text-zinc-300">
                   {t('请求参数', 'Request Fields')}
                 </div>
                 <div className="max-h-64 overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-100 text-[11px] text-slate-400 dark:border-zinc-800">
+                    <thead className="border-b border-zinc-100 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                       <tr>
                         <th className="px-3 py-1.5 font-medium">{t('字段', 'Field')}</th>
                         <th className="px-3 py-1.5 font-medium">{t('类型', 'Type')}</th>
@@ -386,13 +386,13 @@ export function A2ADocsSection({
                         <th className="px-3 py-1.5 font-medium">{t('说明', 'Description')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/70">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                       {activeMethod.fields.map((f) => (
                         <tr key={f.name}>
-                          <td className="px-3 py-1.5 font-mono text-slate-900 dark:text-zinc-100">{f.name}</td>
-                          <td className="px-3 py-1.5 font-mono text-slate-500 dark:text-zinc-400">{f.type}</td>
-                          <td className="px-3 py-1.5">{f.required ? <Badge tone="red">{t('是', 'Yes')}</Badge> : <span className="text-slate-400">{t('否', 'No')}</span>}</td>
-                          <td className="px-3 py-1.5 text-slate-600 dark:text-zinc-400">{f.desc}</td>
+                          <td className="px-3 py-1.5 font-mono text-zinc-900 dark:text-zinc-100">{f.name}</td>
+                          <td className="px-3 py-1.5 font-mono text-zinc-500 dark:text-zinc-400">{f.type}</td>
+                          <td className="px-3 py-1.5">{f.required ? <Badge tone="red">{t('是', 'Yes')}</Badge> : <span className="text-zinc-500 dark:text-zinc-400">{t('否', 'No')}</span>}</td>
+                          <td className="px-3 py-1.5 text-zinc-600 dark:text-zinc-400">{f.desc}</td>
                         </tr>
                       ))}
                     </tbody>

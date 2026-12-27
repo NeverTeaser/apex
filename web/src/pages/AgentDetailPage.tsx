@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Ban, Box, Code2, Coins, Globe, Network, Pause, Pencil, Play, Send, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import { ObservabilityPanel } from '../components/ObservabilityPanel';
-import { ActionMenu, Badge, Btn, CLS, PageHeader, type ActionMenuItem } from '../components/ui';
+import { ActionMenu, Badge, Btn, PageHeader, type ActionMenuItem } from '../components/ui';
 import { isSystemWorkspace } from '../lib/api';
 import { formatTime, getTaskEnv, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -103,11 +103,11 @@ export function AgentDetailPage({
             {task?.metadata.id && <Badge mono>{task.metadata.id}</Badge>}
             {st ? (
               <Badge tone={st.tone === 'ok' ? 'emerald' : st.tone === 'warn' ? 'amber' : 'slate'}>
-                <span className={`h-1.5 w-1.5 rounded-full ${st.tone === 'ok' ? 'bg-emerald-500' : st.tone === 'warn' ? 'bg-amber-500' : 'bg-slate-400'}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${st.tone === 'ok' ? 'bg-emerald-500' : st.tone === 'warn' ? 'bg-amber-500' : 'bg-zinc-400'}`} />
                 {st.label}
               </Badge>
             ) : <Badge tone="red">{t('已删除', 'Deleted')}</Badge>}
-            {runner && <Badge>{runnerDisplayName(runner, lang)}</Badge>}
+            {runner && <Badge tone="indigo">{runnerDisplayName(runner, lang)}</Badge>}
           </>
         )}
         actions={task ? (
@@ -118,76 +118,69 @@ export function AgentDetailPage({
           </>
         ) : undefined}
       />
-      <div className="flex-1 overflow-y-auto px-7 py-5">
+
+      <div className="flex-1 overflow-y-auto bg-[#F7F8FB] px-5 py-6 sm:px-7 dark:bg-[#0D1017]">
         <div className="w-full space-y-5">
           {task && (
-            <div className="overflow-hidden rounded-lg border border-zinc-200/80 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-900">
-              <dl className="grid grid-cols-2 divide-y divide-zinc-200 text-xs md:grid-cols-3 md:divide-y-0 md:divide-x xl:grid-cols-5 dark:divide-zinc-800">
-                <div className="min-w-0 px-4 py-3">
-                  <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('生效模型', 'Model')}</dt>
-                  <dd className="mt-1 truncate font-mono font-medium text-slate-900 dark:text-zinc-100" title={modelID || '-'}>{modelID || '—'}</dd>
-                  {matchedModel && ((matchedModel.input_price_per_1m ?? 0) > 0 || (matchedModel.output_price_per_1m ?? 0) > 0) && (
-                    <dd className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-amber-700 dark:text-amber-300">
-                      <Coins className="h-3 w-3 shrink-0" />
-                      <span>{matchedModel.price_currency === 'USD' ? '$' : '¥'}{matchedModel.input_price_per_1m ?? 0} / {matchedModel.output_price_per_1m ?? 0} per 1M</span>
-                    </dd>
-                  )}
-                </div>
-                <div className="min-w-0 px-4 py-3">
-                  <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('出网网关', 'Egress Gateway')}</dt>
-                  <dd className="mt-1 truncate font-mono font-medium text-slate-900 dark:text-zinc-100" title={task.spec?.gateway?.name || '-'}>
-                    {task.spec?.gateway?.name || '—'}
-                  </dd>
-                </div>
-                <div className="min-w-0 px-4 py-3">
-                  <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('工作环境', 'Environment')}</dt>
-                  <dd className="mt-1 truncate font-mono font-medium text-slate-900 dark:text-zinc-100" title={!isSystemWorkspace(task.spec?.workspace?.name) && task.spec?.workspace?.name ? task.spec.workspace.name : undefined}>
-                    {!isSystemWorkspace(task.spec?.workspace?.name) && task.spec?.workspace?.name ? task.spec.workspace.name : t('默认环境', 'Default')}
-                  </dd>
-                </div>
-                <div className="min-w-0 px-4 py-3">
-                  <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('能力与策略', 'Capabilities & Policy')}</dt>
-                  <dd className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-700 dark:text-zinc-300">
-                    {!hasPolicies ? (
-                      <span className="text-slate-500 dark:text-zinc-400">{t('标准默认', 'Standard')}</span>
-                    ) : (
-                      <>
-                        {webSearchOn && <span className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300"><Globe className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />{t('联网搜索', 'Web Search')}</span>}
-                        {collabOn && (
-                          <span
-                            className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300"
-                            title={collabAllowed.length ? t('允许协作的 Agent: {agents}', 'Allowed collab agents: {agents}', { agents: collabAllowed.join(', ') }) : t('允许协作同租户下全部 Agent', 'Allowed to collaborate with all agents in tenant')}
-                          >
-                            <Network className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />
-                            {collabAllowed.length ? t('团队 · {count}', 'Team · {count}', { count: collabAllowed.length }) : t('团队', 'Team')}
-                          </span>
-                        )}
-                        {toolLabel && <span className="inline-flex items-center gap-1"><Wrench className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />{toolLabel}</span>}
-                        {approvalTools.length > 0 && (
-                          <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" title={approvalTools.join(', ')}>
-                            <ShieldCheck className="h-3 w-3" />
-                            {approvalTools.includes('*') ? t('审批 · 全部', 'Ask · All') : t('审批 · {tools}', 'Ask · {tools}', { tools: approvalTools.join(', ') })}
-                          </span>
-                        )}
-                        {deniedTools.length > 0 && (
-                          <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-300" title={deniedTools.join(', ')}>
-                            <Ban className="h-3 w-3" />
-                            {t('拒绝 · {tools}', 'Deny · {tools}', { tools: deniedTools.join(', ') })}
-                          </span>
-                        )}
-                      </>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 rounded-lg border border-zinc-200/85 bg-white px-4 py-3 text-xs dark:border-zinc-800/90 dark:bg-[#151822]">
+              <div className="flex items-center gap-2">
+                <span className="text-zinc-500 dark:text-zinc-400">{t('模型', 'Model')}</span>
+                <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100" title={modelID || '-'}>{modelID || '—'}</span>
+                {matchedModel && ((matchedModel.input_price_per_1m ?? 0) > 0 || (matchedModel.output_price_per_1m ?? 0) > 0) && (
+                  <span className="inline-flex items-center gap-1 rounded-sm bg-amber-50 px-1.5 py-0.2 font-mono text-[11px] text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                    <Coins className="h-3 w-3 shrink-0" />
+                    {matchedModel.price_currency === 'USD' ? '$' : '¥'}{matchedModel.input_price_per_1m ?? 0}/{matchedModel.output_price_per_1m ?? 0} per 1M
+                  </span>
+                )}
+              </div>
+              <span aria-hidden="true" className="hidden h-3.5 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
+              <div className="flex items-center gap-2">
+                <span className="text-zinc-500 dark:text-zinc-400">{t('网关', 'Gateway')}</span>
+                <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">{task.spec?.gateway?.name || '—'}</span>
+              </div>
+              <span aria-hidden="true" className="hidden h-3.5 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
+              <div className="flex items-center gap-2">
+                <span className="text-zinc-500 dark:text-zinc-400">{t('工作环境', 'Env')}</span>
+                <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
+                  {!isSystemWorkspace(task.spec?.workspace?.name) && task.spec?.workspace?.name ? task.spec.workspace.name : t('默认环境', 'Default')}
+                </span>
+              </div>
+              <span aria-hidden="true" className="hidden h-3.5 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-zinc-500 dark:text-zinc-400">{t('策略', 'Policy')}</span>
+                {!hasPolicies ? (
+                  <Badge tone="slate">{t('标准默认', 'Standard')}</Badge>
+                ) : (
+                  <>
+                    {webSearchOn && <Badge tone="indigo"><Globe className="h-3 w-3" />{t('联网搜索', 'Web Search')}</Badge>}
+                    {collabOn && (
+                      <Badge tone="violet" title={collabAllowed.length ? t('允许协作的 Agent: {agents}', 'Allowed collab agents: {agents}', { agents: collabAllowed.join(', ') }) : t('允许协作同租户下全部 Agent', 'Allowed to collaborate with all agents in tenant')}>
+                        <Network className="h-3 w-3" />
+                        {collabAllowed.length ? t('团队 · {count}', 'Team · {count}', { count: collabAllowed.length }) : t('团队', 'Team')}
+                      </Badge>
                     )}
-                  </dd>
-                </div>
-                <div className="min-w-0 px-4 py-3">
-                  <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('创建时间', 'Created')}</dt>
-                  <dd className="mt-1 truncate font-mono text-slate-700 dark:text-zinc-300">
-                    {task.metadata.createTime ? formatTime(task.metadata.createTime, lang) : '—'}
-                  </dd>
-                </div>
-              </dl>
+                    {toolLabel && <Badge tone="slate"><Wrench className="h-3 w-3" />{toolLabel}</Badge>}
+                    {approvalTools.length > 0 && (
+                      <Badge tone="amber" title={approvalTools.join(', ')}>
+                        <ShieldCheck className="h-3 w-3" />
+                        {approvalTools.includes('*') ? t('审批 · 全部', 'Ask · All') : t('审批 · {tools}', 'Ask · {tools}', { tools: approvalTools.join(', ') })}
+                      </Badge>
+                    )}
+                    {deniedTools.length > 0 && (
+                      <Badge tone="red" title={deniedTools.join(', ')}>
+                        <Ban className="h-3 w-3" />
+                        {t('拒绝 · {tools}', 'Deny · {tools}', { tools: deniedTools.join(', ') })}
+                      </Badge>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="ml-auto font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                {task.metadata.createTime ? formatTime(task.metadata.createTime, lang) : '—'}
+              </div>
             </div>
           )}
+
           <ObservabilityPanel actionRevision={actionRevision} taskName={taskName} onOpenAgent={onOpenAgent} onOpenSessions={onOpenSessions} onAnalyzeTrace={onAnalyzeTrace} onCopy={onCopy} onNotify={onNotify} />
         </div>
       </div>

@@ -1,197 +1,138 @@
 ---
 name: Apex Agent Hub
-description: Minimalist charcoal-and-hairline operations console inspired by Linear and Vercel for orchestrating cloud agents, sandboxes, and telemetry
+description: Avant-garde precision engineering console for autonomous AI agent runtimes, multi-agent swarms, model gateways, and execution telemetry
 colors:
-  obsidian-ink: "#09090b"
-  charcoal-hover: "#27272a"
-  steel-accent: "#334663"
-  canvas-ash: "#fafafa"
-  panel-white: "#ffffff"
-  surface-mist: "#f4f4f5"
-  hairline-zinc: "#e4e4e7"
-  rule-strong: "#d4d4d8"
-  ink-primary: "#09090b"
-  ink-secondary: "#52525b"
-  ink-muted: "#71717a"
-  dark-canvas: "#09090b"
-  dark-panel: "#111113"
-  dark-elevated: "#18181b"
-  dark-border: "#27272a"
+  obsidian-cta: "#111318"
+  obsidian-hover: "#252836"
+  precision-indigo: "#4F46E5"
+  precision-indigo-dark: "#6366F1"
+  precision-indigo-ink: "#3730A3"
+  shell-alabaster: "#F2F3F7"
+  canvas-mist: "#F7F8FB"
+  panel-white: "#FFFFFF"
+  subtle-surface: "#F9FAFC"
+  border-subtle: "#E5E7EE"
+  border-strong: "#D0D4E0"
+  ink-primary: "#111318"
+  ink-secondary: "#484E5C"
+  ink-muted: "#606675"
+  dark-shell: "#090B10"
+  dark-canvas: "#0D1017"
+  dark-panel: "#12151E"
+  dark-elevated: "#171B26"
+  dark-border: "#222634"
   signal-emerald: "#059669"
-  signal-amber: "#d97706"
-  signal-crimson: "#dc2626"
+  signal-amber: "#D97706"
+  signal-crimson: "#DC2626"
+  signal-violet: "#7C3AED"
 typography:
   display:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Inter, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+    fontFamily: "Onest, -apple-system, BlinkMacSystemFont, PingFang SC, HarmonyOS Sans SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
     fontSize: "2.25rem"
-    fontWeight: 700
-    lineHeight: 1.15
-    letterSpacing: "-0.03em"
-  headline:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Inter, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-    fontSize: "1.5rem"
     fontWeight: 600
-    lineHeight: 1.25
-    letterSpacing: "-0.025em"
-  title:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Inter, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-    fontSize: "1rem"
+    lineHeight: 1.12
+    letterSpacing: "-0.035em"
+  page-title:
+    fontFamily: "Onest, -apple-system, BlinkMacSystemFont, PingFang SC, HarmonyOS Sans SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+    fontSize: "1.125rem"
+    fontWeight: 600
+    lineHeight: 1.3
+    letterSpacing: "-0.022em"
+  section:
+    fontFamily: "Onest, -apple-system, BlinkMacSystemFont, PingFang SC, HarmonyOS Sans SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+    fontSize: "0.875rem"
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.015em"
   body:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Inter, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-    fontSize: "0.75rem"
+    fontFamily: "Onest, -apple-system, BlinkMacSystemFont, PingFang SC, HarmonyOS Sans SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+    fontSize: "0.84375rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0"
   label:
     fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-    fontSize: "0.6875rem"
+    fontSize: "0.71875rem"
     fontWeight: 500
     lineHeight: 1.35
     letterSpacing: "0.01em"
 rounded:
-  control: "6px"
-  surface: "8px"
-  overlay: "10px"
+  badge: "5px"
+  control: "7px"
+  surface: "10px"
+  overlay: "12px"
+  shell: "12px"
   pill: "9999px"
 spacing:
   xs: "4px"
   sm: "8px"
-  md: "14px"
-  lg: "20px"
-  xl: "28px"
+  md: "16px"
+  lg: "24px"
+  xl: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.obsidian-ink}"
+    backgroundColor: "{colors.obsidian-cta}"
     textColor: "{colors.panel-white}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 12px"
     height: "32px"
-  button-primary-hover:
-    backgroundColor: "{colors.charcoal-hover}"
   button-secondary:
     backgroundColor: "{colors.panel-white}"
     textColor: "{colors.ink-primary}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 12px"
     height: "32px"
   input-field:
     backgroundColor: "{colors.panel-white}"
     textColor: "{colors.ink-primary}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 12px"
-    height: "32px"
+    height: "34px"
   page-header:
     backgroundColor: "{colors.panel-white}"
     textColor: "{colors.ink-primary}"
-    typography: "{typography.title}"
+    typography: "{typography.page-title}"
     padding: "14px 28px"
-  stat-card:
-    backgroundColor: "{colors.panel-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.surface}"
-    padding: "14px"
   status-badge:
-    backgroundColor: "{colors.surface-mist}"
+    backgroundColor: "{colors.subtle-surface}"
     textColor: "{colors.ink-secondary}"
     typography: "{typography.label}"
-    rounded: "4px"
-    padding: "2px 6px"
-  command-trigger:
-    backgroundColor: "{colors.panel-white}"
-    textColor: "{colors.ink-secondary}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    padding: "0px 10px"
-    height: "32px"
-  empty-state:
-    backgroundColor: "{colors.panel-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.surface}"
-    padding: "40px 24px"
+    rounded: "{rounded.badge}"
+    padding: "2px 7px"
 ---
 
 # Design System: Apex Agent Hub
 
 ## Overview
 
-**Creative North Star: "Obsidian & Hairline"**
+**Creative North Star: "Kinetic Obsidian & Precision Indigo"**
 
-Apex Agent Hub is an engineering operations console for managing autonomous cloud agents, sandbox lifecycles, model gateways, and trace telemetry. The visual language follows the restrained architectural minimalism of Linear and Vercel: pure achromatic `zinc` neutrals, crisp `4px` / `6px` / `8px` / `10px` micro-radii, generous `px-8 py-6` whitespace, whisper-light hairlines, borderless transparent Apex brand logo, cardless list views, and monochrome obsidian charcoal primary actions. Color appears only to signal live state or destructive intent—never as decorative chrome.
-
-Every console surface pairs a clean proportional UI sans-serif voice for bilingual navigation and labels with self-hosted `JetBrains Mono` reserved strictly for technical IDs, model slugs, metrics, and code blocks. A full-height `#fafafa` light rail (`#09090b` in dark mode) frames a pure `#ffffff` workspace (`#09090b` in dark mode) and flush `56px` header bar, keeping content dense, calm, and immediately scannable.
+Apex Agent Hub is an avant-garde engineering operations console for deploying autonomous cloud agents, coordinating multi-agent swarms, managing model gateways, and inspecting live execution trajectories. It pairs a disciplined three-layer neutral tonal hierarchy with a single electric **Precision Indigo (`#4F46E5` / `#6366F1`)** accent and self-hosted **Onest + JetBrains Mono** typography.
 
 **Key Characteristics:**
-- Pure neutral `zinc` palette (`#ffffff`, `#fafafa`, `#f4f4f5`, `#e4e4e7`, `#09090b`) across light and dark modes with zero blue-tinted grays or decorative rainbow icons.
-- Crisp Linear/Vercel micro-radius scale: `4px` badges/keycaps, `6px` buttons/inputs/nav pills, `8px` panels/popovers, `10px` modals — never bulky `12px+` pills and never jarring `0px` right angles.
-- Generous `32px × 24px` (`px-8 py-6`) list-page whitespace with borderless tonal controls, ghost row actions, and whisper-light hairlines instead of heavy box cages or top KPI card rows.
-- Thin `1.6px` Lucide stroke weight (`svg.lucide { stroke-width: 1.6; }`) with monochrome neutral icons everywhere.
-- Single primary CTA per view: page-level primary actions use high-contrast obsidian `#09090b` (`#f4f4f5` in dark mode), while table row actions stay quiet hairline secondary buttons.
-- Inline `6px` semantic status dots paired with plain text instead of stacked pill badges.
+- **Inset Architectural Shell**: A full-height L0 rail (`#F2F3F7` light / `#090B10` dark) frames a crisp L1 inset rounded workspace (`#FFFFFF` light / `#12151E` dark, `rounded-xl`, `1px` structural hairline), giving the console native desktop precision.
+- **Self-Hosted Onest + JetBrains Mono**: Variable `Onest` carries navigation, sculpted `18px` page titles, `14px` section headings, and `13.5px` UI copy with clean CJK fallback; `JetBrains Mono` with `tabular-nums` renders technical IDs, model slugs, latency, tokens, costs, and code.
+- **Single Precision Accent**: Obsidian Ink (`#111318` light / `#F3F4F8` dark) anchors primary actions, while Precision Indigo (`#4F46E5` light / `#6366F1` dark) illuminates active tabs, active navigation indicators, focus rings, selected controls, links, and primary telemetry series.
+- **WCAG AA Contrast Floor**: All readable copy, table headers, helper text, and input placeholders meet ≥ 4.5:1 contrast (`#606675` minimum in light mode, `#939BAC` minimum in dark mode).
+- **Honest Semantic Badges**: Five distinct, low-saturation tinted badge tones (`slate`, `indigo`/`blue`, `emerald`, `amber`, `red`, plus `violet` for streaming/AI protocol tags) with crisp 1px borders.
 
-## Colors
+## Named Rules
 
-### Primary & Action
-- **Obsidian Ink**, `#09090b`: Primary button fill, active tab underline, active segmented controls, and dark-mode base canvas.
-- **Charcoal Hover**, `#27272a`: Primary button hover state in light mode and dark-mode structural hairline border.
-- **Steel Accent**, `#334663`: Desaturated slate-steel fallback mapped onto `--color-blue-600` for legacy utility classes so no electric cobalt leaks through.
-
-### Neutral
-- **Canvas Ash**, `#fafafa`: Sidebar rail, subtle table headers, and secondary bands mapped to `--surface-subtle` and `--surface-canvas`.
-- **Panel White**, `#ffffff`: Elevated light-mode cards, page headers, inputs, and table containers mapped to `--surface-panel`.
-- **Surface Mist**, `#f4f4f5`: Neutral badge fills, active nav backgrounds, and segmented control tracks.
-- **Hairline Zinc**, `#e4e4e7`: Default light-mode structural divider and card border mapped to `--border-subtle`.
-- **Rule Strong**, `#d4d4d8`: Form control borders and hover divider emphasis mapped to `--border-strong`.
-- **Ink Primary**, `#09090b`: Primary headings, table keys, and metric numerals mapped to `--text-primary`.
-- **Ink Secondary**, `#52525b`: Secondary copy, form labels, and inactive navigation items mapped to `--text-secondary`.
-- **Ink Muted**, `#71717a`: Helper text, timestamps, and placeholders mapped to `--text-muted`.
-- **Dark Canvas / Panel / Elevated**, `#09090b` / `#111113` / `#18181b`: Layered obsidian dark-mode surfaces separated by `#27272a` 1px borders.
-
-### Semantic Signals
-- **Signal Emerald**, `#059669`: Ready/online `6px` status dots, passing health checks, and succeeded deliveries.
-- **Signal Amber**, `#d97706`: Pending human approvals, waking instances, and warning callouts.
-- **Signal Crimson**, `#dc2626`: Destructive actions, failed runs, and error banners.
-
-### Named Rules
-**The One-Primary-CTA Rule.** Render at most one solid obsidian primary button per viewport header. Never repeat solid primary fills down every row of a `DataTable`; row actions use quiet hairline secondary buttons.
-
-**The Monochrome Icon Rule.** All `PageHeader`, sidebar, section-header, and StatCard icons use monochrome `text-zinc-500 dark:text-zinc-400`. Never color-code sections with a rainbow of blue, amber, violet, indigo, and emerald icons.
-
-**The Crisp Hairline Rule.** Separate every panel, header, and table row with 1px `zinc` borders (`#e4e4e7` light / `#27272a` dark). Static containers declare depth once via border plus surface contrast—never via drop shadows.
-
-## Typography
-
-**UI Sans & Mono Data Pairing:** Proportional system UI sans-serif with `PingFang SC`, `Hiragino Sans GB`, and `Microsoft YaHei` carries navigation, headings, buttons, and copy, while self-hosted `JetBrains Mono` via `@fontsource/jetbrains-mono` renders technical identifiers, model slugs, timestamps, code blocks, and keyboard shortcuts. Global `font-variant-numeric: tabular-nums` keeps counts, durations, token totals, and costs vertically aligned.
-
-## Layout & Elevation
-
-- Fixed `248px` full-height `#fafafa` (`#09090b` dark) navigation rail separated by a single `1px` vertical hairline from the workspace.
-- Horizontal page padding is `32px` (`px-8`) across headers and content bodies, with `24px` (`py-6`) vertical breathing room on list views.
-- Drop shadows appear exclusively on transient floating layers (`Select` menus, `ActionMenu` popovers, `Modal`, `ConfirmDialog`, `Drawer`, `CommandPalette`).
-
-## Shapes
-
-- **Badges, Keycaps & Checkboxes**: `4px` (`rounded-sm`).
-- **Buttons, Inputs, Search & Nav Items**: `6px` (`rounded-md`).
-- **Panels & Popovers**: `8px` (`rounded-lg`).
-- **Modals & Command Palette**: `10px` (`rounded-xl`).
-- **Status Dots**: `9999px` (`6px` diameter).
+- **The One-Primary-CTA Rule.** Render at most one solid Obsidian primary CTA per viewport; hide duplicate header create actions when a zero-item `EmptyState` owns the screen.
+- **The Two-Bar Chrome Budget.** Interactive workspaces (Session Detail, Swarm Chat) keep at most two horizontal chrome bars above the primary canvas.
+- **The Three-Layer Tonal Surface Rule.** Establish hierarchy through surface step contrast (L0 shell → L1 workspace/cards → L2 overlays) and crisp `1px` borders; reserve drop shadows exclusively for floating layers (`Modal`, `Drawer`, `Popover`, `Select`, `CommandPalette`, `Toast`).
+- **The Accessible Interactive Rule.** Every custom form control binds `id`/`aria-describedby` via `Field`, `Tabs` and `ActionMenu` support keyboard arrow navigation, modals trap and return focus via `useDialogA11y`, and destructive bulk/team/gateway deletions require explicit confirmation.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use `PageHeader` with monochrome icons and right-aligned actions on every top-level console page.
-- **Do** represent table row health with a `6px` semantic dot + plain label instead of heavy colored pills.
-- **Do** keep `JetBrains Mono` and `tabular-nums` uniform across IDs, metrics, counts, and code.
-- **Do** preserve `prefers-reduced-motion: reduce` degradation and crisp keyboard focus rings.
+- **Do** use `Onest` for proportional UI and `JetBrains Mono` + `tabular-nums` for IDs, counts, latencies, tokens, costs, and code.
+- **Do** frame studio and configuration sections as elevated L1 white cards over the L0.5 `#F7F8FB` / `#0D1017` canvas.
+- **Do** keep readable muted copy at `text-zinc-500` (`#606675`) or darker in light mode and `dark:text-zinc-400` in dark mode.
+- **Do** honor `prefers-reduced-motion: reduce` and preserve crisp indigo keyboard focus rings.
 
 ### Don't:
-- **Don't** place solid primary buttons inside repeating table rows.
-- **Don't** add `shadow-xs` or `shadow-2xs` to static bordered cards or standard buttons.
-- **Don't** decorate empty states with dotted wallpaper textures or multicolored glow dots.
-- **Don't** assign arbitrary decorative hues to section icons or runtime badges.
+- **Don't** mix legacy `slate-*` classes into the `zinc`/CSS-variable surface system.
+- **Don't** collapse distinct semantic badge tones into identical neutral gray rectangles.
+- **Don't** add drop shadows to static cards or inline controls.
+- **Don't** use `<11px` font sizes or `text-zinc-400` on readable text, table headers, or placeholders.

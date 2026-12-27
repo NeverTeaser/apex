@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Cpu,
-  FileText, Globe, Loader2, Network, Plug, SlidersHorizontal, Upload, Wrench, X,
+  ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Code2, Cpu,
+  FileText, Globe, Loader2, Network, Plug, Search, SlidersHorizontal, Sparkles, Upload, Wrench, X,
 } from 'lucide-react';
 import { AgentEditorSummary, type EditorSectionID } from '../components/AgentEditorSummary';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -24,7 +24,7 @@ import type {
 type StarterID = 'blank' | 'assistant' | 'engineer' | 'analyst';
 
 const LibLink = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">
+  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300">
     {label}<ArrowUpRight className="h-3 w-3" />
   </button>
 );
@@ -38,13 +38,14 @@ export function AgentEditorPage({
   presetRunner, presetWorkspace, lockRunner = false, recreateTask, editTaskName, loadingTasks = false,
   isDeveloper = true, existingTasks = [], templates, models, gateways, workspaces,
   defaultGateway = 'platform-ai-gw', defaultModel, defaultTaskCPU = '500m', defaultTaskMemory = '1Gi',
-  onBack, onNavigate, onCreated, onNotify,
+  registerDirtyGuard, onBack, onNavigate, onCreated, onNotify,
 }: {
   presetRunner?: string; presetWorkspace?: string; lockRunner?: boolean;
   recreateTask?: AXTask | null; editTaskName?: string; loadingTasks?: boolean;
   isDeveloper?: boolean; existingTasks?: AXTask[]; templates: AgentTemplate[];
   models: ModelConfig[]; gateways: AXGateway[]; workspaces: AXWorkspace[];
   defaultGateway?: string; defaultModel: string; defaultTaskCPU?: string; defaultTaskMemory?: string;
+  registerDirtyGuard?: (guard: (() => Promise<boolean>) | null) => void;
   onBack: () => void;
   onNavigate?: (target: 'skills' | 'mcps' | 'env-profiles') => void;
   onCreated: (name: string, recreated: boolean) => void;
@@ -62,6 +63,7 @@ export function AgentEditorPage({
   const [expandedMCPToolsID, setExpandedMCPToolsID] = useState<string | null>(null);
   const [deploy, setDeploy] = useState({ active: false, pct: 0, sec: 0 });
   const [skillZipBusy, setSkillZipBusy] = useState(false);
+  const [nameError, setNameError] = useState('');
 
   const skillZipInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -192,17 +194,35 @@ export function AgentEditorPage({
 
   const isFormDirty = Boolean(initialSnapshotRef.current) && JSON.stringify(f) !== initialSnapshotRef.current;
 
+  const confirmLeaveIfDirty = useCallback(async () => {
+    if (!isFormDirty || deploy.active) return true;
+    return confirm({
+      title: t('放弃未保存的配置', 'Discard Unsaved Changes'),
+      description: t('离开后当前填写的 Agent 配置将不会保存。', 'Your unsaved Agent configuration will be discarded.'),
+      confirmText: t('放弃并返回', 'Discard & Leave'),
+      cancelText: t('继续编辑', 'Keep Editing'),
+      danger: true,
+    });
+  }, [confirm, deploy.active, isFormDirty, t]);
+
+  useEffect(() => {
+    registerDirtyGuard?.(isFormDirty && !deploy.active ? confirmLeaveIfDirty : null);
+    return () => { registerDirtyGuard?.(null); };
+  }, [confirmLeaveIfDirty, deploy.active, isFormDirty, registerDirtyGuard]);
+
+  useEffect(() => {
+    if (!isFormDirty || deploy.active) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [deploy.active, isFormDirty]);
+
   const handleLeave = async () => {
-    if (isFormDirty && !deploy.active) {
-      const ok = await confirm({
-        title: t('放弃未保存的配置', 'Discard Unsaved Changes'),
-        description: t('离开后当前填写的 Agent 配置将不会保存。', 'Your unsaved Agent configuration will be discarded.'),
-        confirmText: t('放弃并返回', 'Discard & Leave'),
-        cancelText: t('继续编辑', 'Keep Editing'),
-        danger: true,
-      });
-      if (!ok) return;
-    }
+    const ok = await confirmLeaveIfDirty();
+    if (!ok) return;
     cancelSubmit();
     onBack();
   };
@@ -352,10 +372,12 @@ export function AgentEditorPage({
 
   const handleSubmit = async () => {
     if (!f.name.trim()) {
+      setNameError(t('请输入 Agent 名称', 'Please enter an Agent name'));
       nameInputRef.current?.focus();
       onNotify(t('请输入 Agent 名称', 'Please enter an Agent name'), 'err');
       return;
     }
+    setNameError('');
     const cleanAllowed = f.collabAllowedAgents.filter((a) => a.trim() && a.trim() !== f.name.trim());
     if (f.enableCollab && f.collabScope === 'selected' && !cleanAllowed.length) {
       setOpenCollab(true);
@@ -485,11 +507,11 @@ export function AgentEditorPage({
     envTotalCnt > 0 ? t('环境变量 {n}', '{n} env', { n: envTotalCnt }) : '',
   ].filter(Boolean).join(' · ');
 
-  const starterItems: ReadonlyArray<{ id: StarterID; label: string }> = [
-    { id: 'blank', label: t('空白', 'Blank') },
-    { id: 'assistant', label: t('通用助手', 'Assistant') },
-    { id: 'engineer', label: t('研发专家', 'Engineer') },
-    { id: 'analyst', label: t('只读分析', 'Analyst') },
+  const starterItems: ReadonlyArray<{ id: StarterID; label: string; desc: string; icon: typeof Sparkles }> = [
+    { id: 'blank', label: t('空白模板', 'Blank'), desc: t('从零配置提示词与工具策略', 'Start from a clean slate'), icon: Cpu },
+    { id: 'assistant', label: t('通用助手', 'Assistant'), desc: t('联网检索 + 高危终端审批', 'Web search + shell approval'), icon: Sparkles },
+    { id: 'engineer', label: t('研发专家', 'Engineer'), desc: t('1C/2Gi 算力 + 全量编码工具', '1C/2Gi + full coding tools'), icon: Code2 },
+    { id: 'analyst', label: t('只读分析', 'Analyst'), desc: t('只读检索 + 审计对比约束', 'Read-only search & audit'), icon: Search },
   ];
 
   const jumpToSection = useCallback((id: EditorSectionID) => {
@@ -535,7 +557,7 @@ export function AgentEditorPage({
           back={<Btn variant="ghost" size="xs" onClick={onBack}><ArrowLeft className="h-3.5 w-3.5" />{t('返回', 'Back')}</Btn>}
           title={pageTitle}
         />
-        <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500 dark:text-zinc-400">
+        <div className="flex flex-1 items-center justify-center p-8 text-sm text-zinc-500 dark:text-zinc-400">
           {loadingTasks ? (
             <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-zinc-900 dark:text-zinc-100" />{t('正在加载 Agent 配置...', 'Loading Agent configuration...')}</span>
           ) : (
@@ -550,7 +572,7 @@ export function AgentEditorPage({
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-[#fafafa] dark:bg-zinc-950">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         back={(
           <Btn variant="ghost" size="xs" onClick={() => void handleLeave()} aria-label={t('返回 Agent', 'Back to Agents')}>
@@ -577,47 +599,59 @@ export function AgentEditorPage({
         )}
       />
 
-      <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
-        <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_316px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="@container min-w-0 space-y-4">
+      <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
+        <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_328px] 2xl:grid-cols-[minmax(0,1fr)_352px]">
+          <div className="@container min-w-0 space-y-5">
+          {!isRecreate && !lockRunner && (
+            <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
+              {starterItems.map((item) => {
+                const active = starter === item.id;
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => applyStarter(item.id)}
+                    className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35 ${
+                      active
+                        ? 'border-indigo-400/80 bg-white ring-1 ring-indigo-500/15 dark:border-indigo-400/50 dark:bg-[#171B27]'
+                        : 'border-zinc-200/85 bg-white hover:border-zinc-300 dark:border-zinc-800/90 dark:bg-[#151822] dark:hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className={`grid h-7 w-7 place-items-center rounded-md border ${active ? 'border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300' : 'border-zinc-200/80 bg-[#F7F8FB] text-zinc-500 dark:border-zinc-800 dark:bg-[#0D1017] dark:text-zinc-400'}`}>
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      {active && <span className="h-2 w-2 rounded-full bg-indigo-600 dark:bg-indigo-400" />}
+                    </div>
+                    <div className="text-[13px] font-semibold text-zinc-950 dark:text-zinc-50">{item.label}</div>
+                    <div className="text-[11.5px] leading-snug text-zinc-500 dark:text-zinc-400">{item.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Section 1: 基本信息 */}
-          <section id="agent-sec-basic" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200/80 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                <Cpu className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+          <section id="agent-sec-basic" className="scroll-mt-4 space-y-4 rounded-xl border border-zinc-200/85 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#151822]">
+            <div>
+              <h2 className="flex items-center gap-2 text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">
+                <Cpu className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <span>{t('基本信息', 'Basic Info')}</span>
-              </div>
-              {!isRecreate && !lockRunner && (
-                <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                  <span className="mr-1 text-zinc-400 dark:text-zinc-500">{t('预设', 'Preset')}</span>
-                  {starterItems.map((item) => {
-                    const active = starter === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => applyStarter(item.id)}
-                        className={`rounded-md px-2 py-0.5 transition ${
-                          active
-                            ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-950'
-                            : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                {t('定义实例名称、推理模型与绑定的隔离沙箱工作环境。', 'Configure the instance name, model endpoint, reasoning level, and sandbox environment.')}
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 @md:grid-cols-2 @3xl:grid-cols-12">
-              <Field label={t('实例名称', 'Instance Name')} className="@3xl:col-span-3">
+            <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-12">
+              <Field label={t('实例名称', 'Instance Name')} error={nameError} className="@3xl:col-span-3">
                 <input
                   ref={nameInputRef}
                   value={f.name}
                   disabled={isRecreate}
-                  onChange={(e) => patch({ name: e.target.value })}
+                  onChange={(e) => { patch({ name: e.target.value }); if (nameError) setNameError(''); }}
                   placeholder="agent-1"
                   className={`${CLS.input} font-mono`}
                 />
@@ -647,7 +681,11 @@ export function AgentEditorPage({
                 </Field>
               )}
 
-              <Field label={t('思考强度', 'Reasoning')} className="@3xl:col-span-2">
+              <Field
+                label={t('思考强度', 'Reasoning')}
+                help={t('控制推理模型在回复前分配的内部思考预算，留空则沿用模型默认配置。', 'Controls internal thinking effort for reasoning models. Leave on Inherit to use the model default.')}
+                className="@3xl:col-span-2"
+              >
                 <Select
                   value={f.reasoningEffort}
                   searchable={false}
@@ -664,7 +702,11 @@ export function AgentEditorPage({
                 />
               </Field>
 
-              <Field label={t('工作环境', 'Environment')} className="@3xl:col-span-3">
+              <Field
+                label={t('工作环境', 'Environment')}
+                help={t('挂载预装代码库与依赖的沙箱环境；算力规格与环境一致时可直接复用热快照秒级启动。', 'Attach a prebuilt sandbox environment. Matching compute quotas enable instant warm snapshot reuse.')}
+                className="@3xl:col-span-3"
+              >
                 <Select
                   value={f.workspace}
                   onChange={handleSelectWorkspace}
@@ -685,17 +727,17 @@ export function AgentEditorPage({
               </Field>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <Checkbox
                 checked={effectiveWebSearch}
                 disabled={!modelSupportsWebSearch}
                 onChange={(webSearch) => patch({ webSearch })}
                 label={(
-                  <span className="inline-flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-200">
+                  <span className="inline-flex items-center gap-1.5 text-[12.5px] text-zinc-700 dark:text-zinc-200">
                     <Globe className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                     <span>{t('联网搜索', 'Web Search')}</span>
                     {!modelSupportsWebSearch && (
-                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{t('· 当前模型未开启', '· Unsupported by model')}</span>
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('· 当前模型未开启', '· Unsupported by model')}</span>
                     )}
                   </span>
                 )}
@@ -704,7 +746,7 @@ export function AgentEditorPage({
                 <Badge tone="emerald">{t('快照复用', 'Fast Snapshot')}</Badge>
               )}
               {wsQuotaKnown && (!wsQuotaMatches || runnerImgMismatch) && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300">
                   <span>
                     {runnerImgMismatch
                       ? t('运行时镜像与工作区不同，首次将重建快照', 'Image differs; will rebuild snapshot')
@@ -736,19 +778,24 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 2: 系统提示词 */}
-          <section id="agent-sec-prompt" className="scroll-mt-4 space-y-2.5 rounded-lg border border-zinc-200/80 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-prompt" className="scroll-mt-4 space-y-3 rounded-xl border border-zinc-200/85 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#151822]">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                <FileText className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-                <span>{t('系统提示词', 'System Prompt')}</span>
+              <div>
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">
+                  <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>{t('系统提示词', 'System Prompt')}</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  {t('定义智能体的角色、行为约束与输出格式。', 'Define role identity, operating constraints, and response conventions.')}
+                </p>
               </div>
-              <div className="flex items-center gap-2.5 text-[11px]">
+              <div className="flex items-center gap-2.5 text-xs">
                 {f.systemPrompt.trim() && (
-                  <button type="button" onClick={() => patch({ systemPrompt: '' })} className="text-zinc-500 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">
+                  <button type="button" onClick={() => patch({ systemPrompt: '' })} className="text-zinc-500 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">
                     {t('清空', 'Clear')}
                   </button>
                 )}
-                <span className="font-mono text-zinc-400 dark:text-zinc-500">
+                <span className="font-mono text-zinc-500 dark:text-zinc-400">
                   {f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选，可拖拽拉高', 'Optional, resizable')}
                 </span>
               </div>
@@ -758,20 +805,20 @@ export function AgentEditorPage({
               value={f.systemPrompt}
               onChange={(e) => patch({ systemPrompt: e.target.value })}
               placeholder={t('定义该 Agent 的角色定位、回答规范与任务约束...', 'Define this Agent’s role, response guidelines, and constraints...')}
-              className={`${CLS.textarea} min-h-[144px] resize-y leading-relaxed`}
+              className={`${CLS.textarea} min-h-[148px] resize-y leading-relaxed`}
             />
           </section>
 
           {/* Section 3: 技能 · Skill */}
-          <section id="agent-sec-skills" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200/80 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-skills" className="scroll-mt-4 space-y-3.5 rounded-xl border border-zinc-200/85 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#151822]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <BookOpen className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('技能 · Skill', 'Skills')}</span>
+                <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">{t('技能 · Skill', 'Skills')}</h2>
                 {supportsSkills && <Badge tone="slate" mono>{skillsCnt}/{lib.skills.length}</Badge>}
               </div>
               {supportsSkills && (
-                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
                   <input
                     ref={skillZipInputRef}
                     type="file"
@@ -801,7 +848,7 @@ export function AgentEditorPage({
                     </button>
                   )}
                   {lib.skills.length > 0 && f.selectedLibSkillIDs.length > 0 && (
-                    <button type="button" onClick={() => patch({ selectedLibSkillIDs: [] })} className="text-slate-400 hover:underline">
+                    <button type="button" onClick={() => patch({ selectedLibSkillIDs: [] })} className="text-zinc-500 hover:underline dark:text-zinc-400">
                       {t('清空', 'Clear')}
                     </button>
                   )}
@@ -813,13 +860,13 @@ export function AgentEditorPage({
             {!supportsSkills ? (
               <p className="text-xs text-amber-700 dark:text-amber-300">{t('自定义 CLI 运行时不由平台注入技能。', 'Custom CLI runtime does not receive injected skills.')}</p>
             ) : libLoading && !lib.skills.length ? (
-              <div className="flex items-center gap-2 py-3 text-xs text-slate-400 dark:text-zinc-500">
+              <div className="flex items-center gap-2 py-3 text-xs text-zinc-500 dark:text-zinc-400">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>{t('正在加载技能库...', 'Loading skills...')}</span>
               </div>
             ) : !lib.skills.length ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-200/90 bg-slate-50/60 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/40">
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-zinc-200 bg-[#F7F8FB] px-4 py-3.5 dark:border-zinc-800 dark:bg-[#0D1017]">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   {t('技能库暂无可用条目，可上传 Skill .zip 包、内联编写或前往技能库维护。', 'No skills in library yet. Upload a .zip pack, attach inline, or open Skills.')}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -842,14 +889,14 @@ export function AgentEditorPage({
                       className="w-full sm:w-72"
                     />
                     {qSkill && (
-                      <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         {t('匹配 {n} / {total}', '{n} / {total} matched', { n: filteredSkills.length, total: lib.skills.length })}
                       </span>
                     )}
                   </div>
                 )}
                 {!filteredSkills.length ? (
-                  <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400 dark:border-zinc-800 dark:text-zinc-500">
+                  <p className="rounded-lg border border-dashed border-zinc-200 px-3 py-4 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                     {t('未找到匹配的 Skill', 'No matching skills')}
                   </p>
                 ) : (
@@ -860,7 +907,7 @@ export function AgentEditorPage({
                         checked={f.selectedLibSkillIDs.includes(sk.id)}
                         title={sk.name}
                         code={sk.slug && sk.slug !== sk.name ? sk.slug : undefined}
-                        meta={sk.bundle_url ? <Badge tone="blue">ZIP</Badge> : undefined}
+                        meta={sk.bundle_url ? <Badge tone="indigo">ZIP</Badge> : undefined}
                         desc={sk.description}
                         onClick={() => patch((p) => ({ selectedLibSkillIDs: toggleItem(p.selectedLibSkillIDs, sk.id) }))}
                       />
@@ -871,11 +918,11 @@ export function AgentEditorPage({
             )}
 
             {supportsSkills && (f.showInlineSkill || f.extraSkills.length > 0) && (
-              <div className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
+              <div className="space-y-2 rounded-lg border border-zinc-200/80 bg-[#F7F8FB] p-3 dark:border-zinc-800 dark:bg-[#0D1017]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">{t('内联 Skill', 'Inline Skill')}</span>
+                  <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">{t('内联 Skill', 'Inline Skill')}</span>
                   {f.showInlineSkill && (
-                    <button type="button" onClick={() => patch({ showInlineSkill: false })} className="text-[11px] text-slate-400 hover:underline dark:text-zinc-500">
+                    <button type="button" onClick={() => patch({ showInlineSkill: false })} className="text-[11px] text-zinc-500 hover:underline dark:text-zinc-400">
                       {t('收起', 'Hide')}
                     </button>
                   )}
@@ -910,15 +957,15 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 4: 连接器 */}
-          <section id="agent-sec-mcps" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200/80 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-mcps" className="scroll-mt-4 space-y-3.5 rounded-xl border border-zinc-200/85 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#151822]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Plug className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('连接器', 'Connectors')}</span>
+                <Plug className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">{t('连接器', 'Connectors')}</h2>
                 {supportsMCP && <Badge tone="slate" mono>{mcpSelectedCnt}/{lib.mcps.length}</Badge>}
               </div>
               {supportsMCP && (
-                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
                   <button
                     type="button"
                     onClick={() => patch((p) => ({ showCustomMCPJSON: !p.showCustomMCPJSON }))}
@@ -950,13 +997,13 @@ export function AgentEditorPage({
             {!supportsMCP ? (
               <p className="text-xs text-amber-700 dark:text-amber-300">{t('当前运行时暂不支持控制面连接器。', 'Runtime does not support control-plane connectors.')}</p>
             ) : libLoading && !lib.mcps.length ? (
-              <div className="flex items-center gap-2 py-3 text-xs text-slate-400 dark:text-zinc-500">
+              <div className="flex items-center gap-2 py-3 text-xs text-zinc-500 dark:text-zinc-400">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>{t('正在加载连接器...', 'Loading connectors...')}</span>
               </div>
             ) : !lib.mcps.length ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-200/90 bg-slate-50/60 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/40">
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-zinc-200 bg-[#F7F8FB] px-4 py-3.5 dark:border-zinc-800 dark:bg-[#0D1017]">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   {t('暂无启用的连接器，可前往管理页接入或直接粘贴 MCP JSON 配置。', 'No enabled connectors yet. Add one in Connectors or paste MCP JSON.')}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -976,7 +1023,7 @@ export function AgentEditorPage({
                       key={m.id}
                       className={`overflow-hidden rounded-lg border transition ${
                         on
-                          ? 'border-zinc-900 bg-zinc-50/80 ring-1 ring-zinc-900 dark:border-zinc-200 dark:bg-zinc-800/60 dark:ring-zinc-200'
+                          ? 'border-zinc-400 bg-zinc-50/90 dark:border-zinc-500 dark:bg-zinc-800/70'
                           : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700'
                       }`}
                     >
@@ -1004,7 +1051,7 @@ export function AgentEditorPage({
                           </div>
                           <p className="line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">{m.description || m.slug}</p>
                         </div>
-                        <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${on ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950' : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>
+                        <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-sm border ${on ? 'border-zinc-600 bg-zinc-600 text-white dark:border-zinc-300 dark:bg-zinc-300 dark:text-zinc-900' : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>
                           {on && <Check className="h-2.5 w-2.5" />}
                         </span>
                       </button>
@@ -1061,10 +1108,10 @@ export function AgentEditorPage({
             )}
 
             {supportsMCP && f.showCustomMCPJSON && (
-              <div className="space-y-1.5 rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
+              <div className="space-y-1.5 rounded-lg border border-zinc-200/80 bg-[#F7F8FB] p-3 dark:border-zinc-800 dark:bg-[#0D1017]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">{t('自定义 MCP JSON', 'Custom MCP JSON')}</span>
-                  <button type="button" onClick={() => patch({ showCustomMCPJSON: false })} className="text-[11px] text-slate-400 hover:underline dark:text-zinc-500">
+                  <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">{t('自定义 MCP JSON', 'Custom MCP JSON')}</span>
+                  <button type="button" onClick={() => patch({ showCustomMCPJSON: false })} className="text-[11px] text-zinc-500 hover:underline dark:text-zinc-400">
                     {t('收起', 'Hide')}
                   </button>
                 </div>
@@ -1074,23 +1121,23 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 5: 工具 */}
-          <section id="agent-sec-tools" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-tools" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/85 bg-white dark:border-zinc-800/90 dark:bg-[#151822]">
             <button
               type="button"
               onClick={() => setOpenTools((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[#F7F8FB] dark:hover:bg-white/[0.025]"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {openTools ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
-                <Wrench className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-                <span>{t('工具', 'Tools')}</span>
-                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('内置工具开关与执行审批策略', 'Built-in tools and execution policy')}</span>
+              <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
+                {openTools ? <ChevronDown className="h-4 w-4 text-zinc-500" /> : <ChevronRight className="h-4 w-4 text-zinc-500" />}
+                <Wrench className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                <span>{t('工具策略', 'Tools & Approvals')}</span>
+                <span className="hidden text-xs font-normal text-zinc-500 sm:inline dark:text-zinc-400">{t('内置工具开关与执行审批策略', 'Built-in tools and execution policy')}</span>
               </span>
               <Badge tone={toolTone}>{toolSummaryText}</Badge>
             </button>
 
             {openTools && (
-              <div className="space-y-3 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-3.5 border-t border-zinc-100 px-5 pt-4 pb-5 dark:border-zinc-800/80">
                 {!supportsTools && !supportsApproval ? (
                   <p className="text-xs text-amber-700 dark:text-amber-300">
                     {t('当前运行时自行管理工具，写入 /workspace/outputs 的文件会自动同步。', 'Runtime manages its own tools; files in /workspace/outputs sync automatically.')}
@@ -1171,22 +1218,22 @@ export function AgentEditorPage({
                         });
                         const actions: ReadonlyArray<readonly [ToolPermissionAction | 'off', string, string]> = supportsApproval
                           ? [
-                            ['allow', t('放行', 'Allow'), 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
+                            ['allow', t('放行', 'Allow'), 'bg-white text-zinc-900 ring-1 ring-zinc-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
                             ['ask', t('审批', 'Ask'), 'bg-amber-50 text-amber-700 ring-1 ring-amber-300/80 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/40'],
                             ['deny', t('拒绝', 'Deny'), 'bg-red-50 text-red-700 ring-1 ring-red-300/80 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/40'],
-                            ...(canDisable ? [['off', t('关', 'Off'), 'bg-slate-200/90 text-slate-600 dark:bg-zinc-700 dark:text-zinc-200'] as const] : []),
+                            ...(canDisable ? [['off', t('关', 'Off'), 'bg-zinc-200/90 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200'] as const] : []),
                           ]
                           : [
-                            ['allow', t('开', 'On'), 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
-                            ['off', t('关', 'Off'), 'bg-slate-200/90 text-slate-600 dark:bg-zinc-700 dark:text-zinc-200'],
+                            ['allow', t('开', 'On'), 'bg-white text-zinc-900 ring-1 ring-zinc-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-700'],
+                            ['off', t('关', 'Off'), 'bg-zinc-200/90 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200'],
                           ];
                         return (
-                          <div key={row.id} data-perm-tool={row.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+                          <div key={row.id} data-perm-tool={row.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-[#12151E]">
                             <div className={`min-w-0 ${isOff ? 'opacity-50' : ''}`}>
-                              <span className="text-xs font-medium text-slate-800 dark:text-zinc-100">{row.label}</span>
-                              <code className="ml-1.5 font-mono text-[10.5px] text-slate-400">{row.id}</code>
+                              <span className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{row.label}</span>
+                              <code className="ml-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{row.id}</code>
                             </div>
-                            <div className="inline-flex shrink-0 items-center rounded-md border border-slate-200/90 bg-slate-100/80 p-0.5 text-[10.5px] dark:border-zinc-700 dark:bg-zinc-950">
+                            <div className="inline-flex shrink-0 items-center rounded-md border border-zinc-200/90 bg-zinc-100/80 p-0.5 text-[11px] dark:border-zinc-700 dark:bg-[#0D1017]">
                               {actions.map(([act, btnLabel, activeCls]) => (
                                 <button
                                   key={act}
@@ -1194,7 +1241,7 @@ export function AgentEditorPage({
                                   data-perm-action={act}
                                   aria-pressed={cur === act}
                                   onClick={() => setState(act)}
-                                  className={`w-9 rounded py-0.5 text-center font-medium transition ${cur === act ? activeCls : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                                  className={`w-9 rounded py-0.5 text-center font-medium transition ${cur === act ? activeCls : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
                                 >
                                   {btnLabel}
                                 </button>
@@ -1246,35 +1293,35 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 6: 团队协作 */}
-          <section id="agent-sec-collab" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-collab" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/85 bg-white dark:border-zinc-800/90 dark:bg-[#151822]">
             <button
               type="button"
               onClick={() => setOpenCollab((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[#F7F8FB] dark:hover:bg-white/[0.025]"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {openCollab ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
-                <Network className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+              <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
+                {openCollab ? <ChevronDown className="h-4 w-4 text-zinc-500" /> : <ChevronRight className="h-4 w-4 text-zinc-500" />}
+                <Network className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('团队协作', 'Agent Team')}</span>
-                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('跨 Agent 委派与共享消息板权限', 'Cross-agent delegation and team board access')}</span>
+                <span className="hidden text-xs font-normal text-zinc-500 sm:inline dark:text-zinc-400">{t('跨 Agent 委派与共享消息板权限', 'Cross-agent delegation and team board access')}</span>
               </span>
-              {f.enableCollab ? <Badge tone="slate">{collabSummaryText}</Badge> : <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{collabSummaryText}</span>}
+              {f.enableCollab ? <Badge tone="indigo">{collabSummaryText}</Badge> : <span className="text-xs text-zinc-500 dark:text-zinc-400">{collabSummaryText}</span>}
             </button>
 
             {openCollab && (
-              <div className="space-y-3 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-3.5 border-t border-zinc-100 px-5 pt-4 pb-5 dark:border-zinc-800/80">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Checkbox
                     checked={f.enableCollab}
                     onChange={(enableCollab) => patch({ enableCollab })}
-                    label={<span className="text-xs font-medium text-slate-800 dark:text-zinc-100">{t('允许发现并委派调用其他 Agent，读写团队共享消息板', 'Allow discovering and delegating to other Agents and shared team boards')}</span>}
+                    label={<span className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{t('允许发现并委派调用其他 Agent，读写团队共享消息板', 'Allow discovering and delegating to other Agents and shared team boards')}</span>}
                   />
                   {f.enableCollab && (
                     <Tabs value={f.collabScope} onChange={(collabScope) => patch({ collabScope })} items={[{ id: 'all', label: t('允许全部', 'Allow All') }, { id: 'selected', label: t('指定 Agent', 'Selected') }]} />
                   )}
                 </div>
                 {f.enableCollab && f.collabScope === 'selected' && (
-                  <div className="space-y-2.5 border-t border-slate-200/80 pt-2.5 dark:border-zinc-800">
+                  <div className="space-y-2.5 border-t border-zinc-200/80 pt-2.5 dark:border-zinc-800">
                     {candTasks.length > 0 && (
                       <div className="grid max-h-44 grid-cols-1 gap-2 overflow-y-auto @lg:grid-cols-2 @3xl:grid-cols-3">
                         {candTasks.map((task) => {
@@ -1295,7 +1342,7 @@ export function AgentEditorPage({
                     )}
                     {candTpls.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400">{t('可派生运行时', 'Runtimes')}</span>
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('可派生运行时', 'Runtimes')}</span>
                         {candTpls.map((tpl) => (
                           <ToggleChip
                             key={tpl.id}
@@ -1327,23 +1374,23 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 7: 高级配置 */}
-          <section id="agent-sec-advanced" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-advanced" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/85 bg-white dark:border-zinc-800/90 dark:bg-[#151822]">
             <button
               type="button"
               onClick={() => setOpenAdvanced((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[#F7F8FB] dark:hover:bg-white/[0.025]"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {openAdvanced ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
-                <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+              <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
+                {openAdvanced ? <ChevronDown className="h-4 w-4 text-zinc-500" /> : <ChevronRight className="h-4 w-4 text-zinc-500" />}
+                <SlidersHorizontal className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('高级配置', 'Advanced Settings')}</span>
-                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('算力规格、运行时、出网网关与环境变量', 'Compute tier, runtime, gateway, and env vars')}</span>
+                <span className="hidden text-xs font-normal text-zinc-500 sm:inline dark:text-zinc-400">{t('算力规格、运行时、出网网关与环境变量', 'Compute tier, runtime, gateway, and env vars')}</span>
               </span>
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{advSummaryParts}</span>
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{advSummaryParts}</span>
             </button>
 
             {openAdvanced && (
-              <div className="space-y-3.5 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-4 border-t border-zinc-100 px-5 pt-4 pb-5 dark:border-zinc-800/80">
                 {/* 算力配置 */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -1358,12 +1405,12 @@ export function AgentEditorPage({
                         onClick={() => patch(tier.id === 'custom' ? { resourceTier: 'custom' } : { resourceTier: tier.id, cpuLimit: tier.cpu, memoryLimit: tier.memory })}
                         className={`flex flex-col items-center rounded-md border px-2 py-1.5 text-center transition ${
                           f.resourceTier === tier.id
-                            ? 'border-zinc-900 bg-zinc-50 text-zinc-950 ring-1 ring-zinc-900 dark:border-zinc-200 dark:bg-zinc-800 dark:text-zinc-50 dark:ring-zinc-200'
-                            : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700'
+                            ? 'border-zinc-400 bg-zinc-100/80 text-zinc-900 dark:border-zinc-500 dark:bg-zinc-800 dark:text-zinc-100'
+                            : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700'
                         }`}
                       >
                         <span className="text-xs font-semibold">{tier.label}</span>
-                        <span className="font-mono text-[10px] opacity-75">{tier.hint}</span>
+                        <span className="font-mono text-[11px] opacity-75">{tier.hint}</span>
                       </button>
                     ))}
                   </div>
@@ -1376,10 +1423,10 @@ export function AgentEditorPage({
                 </div>
 
                 {/* 运行时引擎、出网网关、挂载路径 */}
-                <div className="space-y-2.5 border-t border-slate-200/80 pt-3 dark:border-zinc-800">
+                <div className="space-y-2.5 border-t border-zinc-200/80 pt-3 dark:border-zinc-800">
                   {(!lockRunner || isRecreate) && allRuntimes.length > 1 && (
                     <div className="space-y-1.5">
-                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">{t('运行时引擎', 'Runtime')}</span>
+                      <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">{t('运行时引擎', 'Runtime')}</span>
                       <div className="flex flex-wrap gap-1.5">
                         {allRuntimes.map((tpl) => (
                           <ToggleChip
@@ -1404,7 +1451,11 @@ export function AgentEditorPage({
                   )}
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <Field label={t('出网网关', 'Egress Gateway')} className="sm:col-span-6">
+                    <Field
+                      label={t('出网网关', 'Egress Gateway')}
+                      help={t('控制沙箱可访问的外网域名并由网关侧自动注入模型与 Git 凭证，沙箱内不接触明文密钥。', 'Enforces domain allowlists and injects upstream API/Git secrets on the gateway side without exposing keys inside the sandbox.')}
+                      className="sm:col-span-6"
+                    >
                       <GatewaySelect value={f.gateway} onChange={(gateway) => patch({ gateway })} gateways={gateways} fallback={defaultGateway} />
                     </Field>
                     <Field label={t('工作区挂载路径', 'Workspace Mount Path')} className="sm:col-span-6">
@@ -1414,9 +1465,9 @@ export function AgentEditorPage({
                 </div>
 
                 {/* 环境变量 */}
-                <div className="space-y-2 border-t border-slate-200/80 pt-3 dark:border-zinc-800">
+                <div className="space-y-2 border-t border-zinc-200/80 pt-3 dark:border-zinc-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">{t('环境变量', 'Env Vars')}</span>
+                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">{t('环境变量', 'Env Vars')}</span>
                     {onNavigate && <LibLink label={t('管理环境变量库', 'Manage Env Profiles')} onClick={() => onNavigate('env-profiles')} />}
                   </div>
                   {(autoEnvs.length > 0 || pickEnvs.length > 0) && (

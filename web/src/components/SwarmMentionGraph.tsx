@@ -182,7 +182,7 @@ export function SwarmMentionGraph({
     <div className="relative flex h-full min-h-[380px] flex-col">
       <div className="absolute top-2 right-2 z-10 flex items-center gap-2">
         {replayIdx !== null && (
-          <span className="rounded-md border border-slate-200 bg-white/90 px-2 py-1 font-mono text-[11px] tabular-nums text-slate-500 backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-400">
+          <span className="rounded-md border border-zinc-200 bg-white/90 px-2 py-1 font-mono text-[11px] tabular-nums text-zinc-500 backdrop-blur-xs dark:border-zinc-700 dark:bg-[#151822]/90 dark:text-zinc-400">
             #{replayPost?.seq ?? 0} / {posts.length}
           </span>
         )}
@@ -225,7 +225,7 @@ export function SwarmMentionGraph({
             return (
               <g
                 key={`${e.from}->${e.to}`}
-                className={isYou ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-zinc-100'}
+                className={isYou ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-900 dark:text-zinc-100'}
                 opacity={opacity}
               >
                 <path
@@ -267,21 +267,21 @@ export function SwarmMentionGraph({
                     stroke="currentColor"
                     strokeWidth="1.5"
                     opacity="0.25"
-                    className={isBlocked ? 'animate-ping text-blue-600' : 'animate-pulse text-slate-900 dark:text-zinc-100'}
+                    className={isBlocked ? 'animate-ping text-indigo-600' : 'animate-pulse text-zinc-900 dark:text-zinc-100'}
                   />
                 )}
                 <circle
                   r={n.r}
                   className={
                     isYou
-                      ? 'fill-blue-600 stroke-blue-600 dark:fill-blue-500 dark:stroke-blue-400'
+                      ? 'fill-indigo-600 stroke-indigo-600 dark:fill-indigo-500 dark:stroke-indigo-400'
                       : isBlocked
-                        ? 'fill-white stroke-blue-600 dark:fill-zinc-900 dark:stroke-blue-400'
+                        ? 'fill-white stroke-indigo-600 dark:fill-[#151822] dark:stroke-indigo-400'
                         : isCoord
-                          ? 'fill-slate-900 stroke-slate-900 dark:fill-zinc-100 dark:stroke-zinc-100'
+                          ? 'fill-zinc-900 stroke-zinc-900 dark:fill-zinc-100 dark:stroke-zinc-100'
                           : n.done
-                            ? 'fill-slate-100 stroke-slate-400 dark:fill-zinc-800 dark:stroke-zinc-500'
-                            : 'fill-white stroke-slate-400 dark:fill-zinc-900 dark:stroke-zinc-500'
+                            ? 'fill-zinc-100 stroke-zinc-400 dark:fill-zinc-800 dark:stroke-zinc-500'
+                            : 'fill-white stroke-zinc-400 dark:fill-[#151822] dark:stroke-zinc-500'
                   }
                   strokeWidth={isSel ? 2.5 : 1.6}
                 />
@@ -292,8 +292,8 @@ export function SwarmMentionGraph({
                     isCoord || isYou
                       ? 'fill-white dark:fill-zinc-900'
                       : isBlocked
-                        ? 'fill-blue-600 dark:fill-blue-400'
-                        : 'fill-slate-800 dark:fill-zinc-200'
+                        ? 'fill-indigo-600 dark:fill-indigo-400'
+                        : 'fill-zinc-800 dark:fill-zinc-200'
                   }`}
                 >
                   {n.initial}
@@ -301,13 +301,13 @@ export function SwarmMentionGraph({
                 <text
                   y={n.r + 16}
                   textAnchor="middle"
-                  className="fill-slate-700 font-mono text-[11px] font-medium dark:fill-zinc-300"
+                  className="fill-zinc-700 font-mono text-[11px] font-medium dark:fill-zinc-300"
                 >
                   {n.label}
                 </text>
                 {n.done && !isCoord && !isYou && (
                   <g transform={`translate(${n.r * 0.72},${-n.r * 0.72})`}>
-                    <circle r="6" className="fill-slate-900 dark:fill-zinc-100" />
+                    <circle r="6" className="fill-zinc-900 dark:fill-zinc-100" />
                     <path d="M -2.4 0.2 L -0.6 2.0 L 2.6 -1.6" fill="none" strokeWidth="1.5" strokeLinecap="round" className="stroke-white dark:stroke-zinc-900" />
                   </g>
                 )}
@@ -318,11 +318,11 @@ export function SwarmMentionGraph({
       </div>
 
       {replayPost ? (
-        <div className="mx-auto max-w-xl truncate px-4 pb-1 text-center font-mono text-xs text-slate-500 dark:text-zinc-400">
+        <div className="mx-auto max-w-xl truncate px-4 pb-1 text-center font-mono text-xs text-zinc-500 dark:text-zinc-400">
           #{replayPost.seq} @{replayPost.agent}: {replayPost.text.replace(/\s+/g, ' ')}
         </div>
       ) : nodes.length <= 1 ? (
-        <div className="pb-2 text-center text-xs text-slate-400">
+        <div className="pb-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
           {t('成员间的 @ 提及关系将在此实时呈现', 'Mentions between members appear here')}
         </div>
       ) : null}

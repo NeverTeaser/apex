@@ -121,23 +121,23 @@ export function SessionAgentTab({
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-6 dark:bg-zinc-950/50">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-[#F7F8FB] p-6 dark:bg-[#0D1017]">
       <div className="w-full space-y-5">
         <section className={`${CLS.card} p-5`}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
                 <Bot className="h-4 w-4" />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  <h2 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     {activeTask?.metadata.name || session.task_name}
                   </h2>
                   <button
                     type="button"
                     onClick={() => onCopy(session.task_name)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] text-zinc-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                   >
                     <span>{session.task_name}</span>
                     <Copy className="h-3 w-3" />
@@ -151,7 +151,7 @@ export function SessionAgentTab({
                   )}
                 </div>
                 {taskDescription && (
-                  <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{taskDescription}</p>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{taskDescription}</p>
                 )}
               </div>
             </div>
@@ -181,29 +181,29 @@ export function SessionAgentTab({
           </div>
 
           {activeTask ? (
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-slate-100 pt-4 text-xs sm:grid-cols-3 dark:border-zinc-800">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-zinc-100 pt-4 text-xs sm:grid-cols-3 dark:border-zinc-800">
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('运行时', 'Runtime')}</dt>
-                <dd className="mt-0.5 font-medium text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('运行时', 'Runtime')}</dt>
+                <dd className="mt-0.5 font-medium text-zinc-800 dark:text-zinc-100">
                   {runnerDisplayName(getTaskRunner(activeTask), lang)}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('归属人', 'Owner')}</dt>
-                <dd className="mt-0.5 font-medium text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('归属人', 'Owner')}</dt>
+                <dd className="mt-0.5 font-medium text-zinc-800 dark:text-zinc-100">
                   {activeTask.owner_username || '-'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('创建时间', 'Created At')}</dt>
-                <dd className="mt-0.5 font-mono text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('创建时间', 'Created At')}</dt>
+                <dd className="mt-0.5 font-mono text-zinc-800 dark:text-zinc-100">
                   {activeTask.metadata.createTime ? formatTime(activeTask.metadata.createTime, lang) : '-'}
                 </dd>
               </div>
             </dl>
           ) : (
             <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300">
-              {t('该智能体已删除，当前会话仅保留历史记录与调用链路。', 'This agent has been deleted. Historical messages and traces remain available.')}
+              {t('该智能体已删除，当前会话仅保留历史记录与调用轨迹。', 'This agent has been deleted. Historical messages and trajectories remain available.')}
             </div>
           )}
         </section>
@@ -213,21 +213,21 @@ export function SessionAgentTab({
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <section className={`${CLS.card} p-5`}>
             <div className="mb-4 flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-zinc-100">
-                <Sparkles className="h-4 w-4 text-violet-500" />
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <Sparkles className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
                 {t('模型与推理', 'Model & Inference')}
               </h3>
               {session.model_config_id ? (
-                <Badge tone="blue">{t('会话覆盖', 'Session Override')}</Badge>
+                <Badge tone="indigo">{t('会话覆盖', 'Session Override')}</Badge>
               ) : (
                 <Badge>{t('实例默认', 'Instance Default')}</Badge>
               )}
             </div>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('生效模型', 'Active Model')}</dt>
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('生效模型', 'Active Model')}</dt>
                 <dd className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-slate-800 dark:text-zinc-100">
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-100">
                     {resolvedModel ? resolvedModel.name : (taskAIModel || '-')}
                   </span>
                   {(resolvedModel?.model_id || taskAIModel) && (
@@ -236,26 +236,26 @@ export function SessionAgentTab({
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('接口协议', 'API Protocol')}</dt>
-                <dd className="mt-0.5 font-mono text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('接口协议', 'API Protocol')}</dt>
+                <dd className="mt-0.5 font-mono text-zinc-800 dark:text-zinc-100">
                   {resolvedModel?.api_protocol || taskProtocol || '-'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('思考强度', 'Reasoning Effort')}</dt>
-                <dd className="mt-0.5 text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('思考强度', 'Reasoning Effort')}</dt>
+                <dd className="mt-0.5 text-zinc-800 dark:text-zinc-100">
                   {effortLabel(session.reasoning_effort || taskEffort || resolvedModel?.reasoning_effort, t)}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('步数上限', 'Max Steps')}</dt>
-                <dd className="mt-0.5 font-mono text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('步数上限', 'Max Steps')}</dt>
+                <dd className="mt-0.5 font-mono text-zinc-800 dark:text-zinc-100">
                   {session.max_steps ? String(session.max_steps) : t('不限', 'Unlimited')}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{t('联网搜索', 'Web Search')}</dt>
-                <dd className="mt-0.5 text-slate-800 dark:text-zinc-100">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('联网搜索', 'Web Search')}</dt>
+                <dd className="mt-0.5 text-zinc-800 dark:text-zinc-100">
                   {envVal('AI_WEB_SEARCH') === 'true' || resolvedModel?.web_search ? t('已启用', 'Enabled') : t('未启用', 'Disabled')}
                 </dd>
               </div>
@@ -264,13 +264,13 @@ export function SessionAgentTab({
 
           <section className={`${CLS.card} p-5`}>
             <div className="mb-4 flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-zinc-100">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 {t('工具策略与协作', 'Tools & Collaboration')}
               </h3>
               <div className="flex items-center gap-1.5">
                 {collabEnabled && sessionCollabDisabled && <Badge tone="amber">{t('会话关闭', 'Disabled in Session')}</Badge>}
-                {effectiveCollabEnabled && sessionCollabTargets.length > 0 && <Badge tone="blue">{t('会话限定', 'Session Restricted')}</Badge>}
+                {effectiveCollabEnabled && sessionCollabTargets.length > 0 && <Badge tone="indigo">{t('会话限定', 'Session Restricted')}</Badge>}
                 <Badge tone={effectiveCollabEnabled ? 'violet' : 'slate'}>
                   {effectiveCollabEnabled ? t('团队协作', 'Team Collab') : t('独立运行', 'Standalone')}
                 </Badge>
@@ -278,12 +278,12 @@ export function SessionAgentTab({
             </div>
             <div className="space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 dark:text-zinc-400">{t('工具策略', 'Tool Policy')}</span>
-                <span className="font-medium text-slate-800 dark:text-zinc-100">{toolPolicyLabel()}</span>
+                <span className="text-zinc-500 dark:text-zinc-400">{t('工具策略', 'Tool Policy')}</span>
+                <span className="font-medium text-zinc-800 dark:text-zinc-100">{toolPolicyLabel()}</span>
               </div>
               {enabledTools.length > 0 && (
                 <div>
-                  <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('已启用工具', 'Enabled Tools')}</div>
+                  <div className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">{t('已启用工具', 'Enabled Tools')}</div>
                   <div className="flex flex-wrap gap-1.5">
                     {enabledTools.map((tool) => <Badge key={tool} mono>{tool}</Badge>)}
                   </div>
@@ -291,7 +291,7 @@ export function SessionAgentTab({
               )}
               {approvalTools.length > 0 && (
                 <div>
-                  <div className="mb-1 text-[11px] text-slate-500 dark:text-zinc-400">{t('需人工审批工具', 'Approval Required')}</div>
+                  <div className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">{t('需人工审批工具', 'Approval Required')}</div>
                   <div className="flex flex-wrap gap-1.5">
                     {approvalTools.map((tool) => <Badge key={tool} tone="amber" mono>{tool}</Badge>)}
                   </div>
@@ -299,7 +299,7 @@ export function SessionAgentTab({
               )}
               {effectiveCollabEnabled && (
                 <div>
-                  <div className="mb-1 flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <div className="mb-1 flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                     <Users className="h-3 w-3" /> {t('允许委派的智能体', 'Allowed Collaborators')}
                   </div>
                   {effectiveCollabTargets.length > 0 ? (
@@ -309,15 +309,15 @@ export function SessionAgentTab({
                   ) : sessionCollabTargets.length > 0 ? (
                     <span className="text-amber-600 dark:text-amber-400">{t('与 Agent 白名单无交集，无可调用目标', 'No overlap with Agent allowlist')}</span>
                   ) : (
-                    <span className="text-slate-600 dark:text-zinc-300">{t('当前租户全部 Agent', 'All agents in tenant')}</span>
+                    <span className="text-zinc-600 dark:text-zinc-300">{t('当前租户全部 Agent', 'All agents in tenant')}</span>
                   )}
                 </div>
               )}
               {(agentSkillIDs.length > 0 || agentMCPBindings.length > 0) && (
-                <div className="space-y-2 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
+                <div className="space-y-2 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
                   {agentSkillIDs.length > 0 && (
                     <div>
-                      <div className="mb-1 flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                      <div className="mb-1 flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                         <Wrench className="h-3 w-3" /> {t('Agent 技能', 'Agent Skills')}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -329,7 +329,7 @@ export function SessionAgentTab({
                   )}
                   {agentMCPBindings.length > 0 && (
                     <div>
-                      <div className="mb-1 flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                      <div className="mb-1 flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                         <Plug className="h-3 w-3" /> {t('实例连接器', 'Instance Connectors')}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -346,35 +346,35 @@ export function SessionAgentTab({
         </div>
 
         <section className={`${CLS.card} p-5`}>
-          <h3 className="mb-3 text-sm font-semibold text-slate-800 dark:text-zinc-100">
+          <h3 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             {t('系统提示词', 'System Prompt')}
           </h3>
           <div className="space-y-3">
             <div>
-              <div className="mb-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('实例系统提示词', 'Instance System Prompt')}</div>
+              <div className="mb-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">{t('实例系统提示词', 'Instance System Prompt')}</div>
               {taskSystemPrompt ? (
-                <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300">
+                <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-[#0D1017] dark:text-zinc-300">
                   {taskSystemPrompt}
                 </pre>
               ) : (
-                <div className="rounded-xl border border-dashed border-slate-200 px-3.5 py-3 text-xs text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
+                <div className="rounded-xl border border-dashed border-zinc-200 px-3.5 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                   {t('未自定义系统提示词，使用平台默认提示词', 'No custom system prompt configured; using platform default')}
                 </div>
               )}
             </div>
             {session.system_prompt && (
               <div>
-                <div className="mb-1 flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                <div className="mb-1 flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <span>
                     {session.system_prompt_mode === 'append'
                       ? t('当前会话追加提示词', 'Session Appended Prompt')
                       : t('当前会话覆盖提示词', 'Session Override Prompt')}
                   </span>
-                  <Badge tone={session.system_prompt_mode === 'append' ? 'emerald' : 'blue'}>
+                  <Badge tone={session.system_prompt_mode === 'append' ? 'emerald' : 'indigo'}>
                     {session.system_prompt_mode === 'append' ? t('追加', 'Append') : t('覆盖', 'Override')}
                   </Badge>
                 </div>
-                <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-zinc-200">
+                <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 text-xs leading-relaxed text-zinc-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-zinc-200">
                   {session.system_prompt}
                 </pre>
               </div>

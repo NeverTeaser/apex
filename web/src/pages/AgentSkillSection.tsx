@@ -116,16 +116,16 @@ export function AgentSkillSection({
         <div className={`${CLS.card} flex flex-wrap items-center justify-between gap-4 p-5`}>
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
                 <FolderArchive className="h-4 w-4" />
               </div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('Coding Agent 接入 Skill 包', 'Coding Agent Integration Skill')}
               </h2>
               <Badge mono size="md">{skillSlug}.zip</Badge>
               <Badge tone="emerald">{t('实时 OpenAPI 驱动', 'Live OpenAPI Driven')}</Badge>
             </div>
-            <p className="text-xs leading-5 text-slate-500 dark:text-zinc-400">
+            <p className="text-xs leading-5 text-zinc-500 dark:text-zinc-400">
               {t(
                 '适用于 Antigravity、Claude Code、Codex、OpenCode 等支持 .agents/skills/ 规范的智能体。下载时自动注入当前服务地址，并在执行前实时拉取 OpenAPI 契约与最新参数档位。',
                 'Compatible with Antigravity, Claude Code, Codex, OpenCode, and other agents supporting .agents/skills/. Preconfigured with this server URL and live OpenAPI schema discovery.',
@@ -140,7 +140,7 @@ export function AgentSkillSection({
             <a
               href={skillZipURL}
               download={`${skillSlug}.zip`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#161923] dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <Download className="h-3.5 w-3.5" />
               {t('下载 Skill Zip', 'Download Skill Zip')}
@@ -155,18 +155,18 @@ export function AgentSkillSection({
         <div className={`${CLS.card} space-y-3 p-5`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <MessageSquareText className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+              <MessageSquareText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('直接发给 Agent 的提示词', 'Ready-to-Use Prompt for Your Agent')}
               </h3>
             </div>
-            <Btn size="xs" variant="primary" onClick={() => onCopy(agentPrompt)}>
+            <Btn size="xs" variant="secondary" onClick={() => onCopy(agentPrompt)}>
               <Copy className="h-3 w-3" />
               {t('一键复制', 'Copy Prompt')}
             </Btn>
           </div>
-          <div className="rounded-lg bg-slate-100/80 px-4 py-3 dark:bg-zinc-950/70">
-            <p className="max-w-[68ch] text-[13px] leading-6 text-slate-800 select-all dark:text-zinc-200">
+          <div className="rounded-lg border border-zinc-200/70 bg-[#F7F8FB] px-4 py-3 dark:border-zinc-800 dark:bg-[#0D1017]">
+            <p className="max-w-[68ch] text-[13px] leading-6 text-zinc-800 select-all dark:text-zinc-200">
               {agentPrompt}
             </p>
           </div>
@@ -175,7 +175,7 @@ export function AgentSkillSection({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('终端手动安装', 'CLI Install')}
               </h3>
               <Tabs
@@ -193,40 +193,40 @@ export function AgentSkillSection({
               lang="bash"
               onCopy={onCopy}
             />
-            <div className={`${CLS.card} space-y-2 p-4 text-xs leading-5 text-slate-600 dark:text-zinc-400`}>
-              <div className="font-semibold text-slate-900 dark:text-zinc-100">
+            <div className={`${CLS.card} space-y-2 p-4 text-xs leading-5 text-zinc-600 dark:text-zinc-400`}>
+              <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('公开动态发现端点', 'Public Live Discovery Endpoints')}
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="truncate font-mono text-xs text-slate-800 dark:text-zinc-200">{skillZipURL}</code>
+                <code className="truncate font-mono text-xs text-zinc-800 dark:text-zinc-200">{skillZipURL}</code>
                 <Btn size="xs" aria-label={t('复制 Skill Zip 地址', 'Copy Skill Zip URL')} onClick={() => onCopy(skillZipURL)}><Copy className="h-3 w-3" /></Btn>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="truncate font-mono text-xs text-slate-800 dark:text-zinc-200">{skillMDURL}</code>
+                <code className="truncate font-mono text-xs text-zinc-800 dark:text-zinc-200">{skillMDURL}</code>
                 <Btn size="xs" aria-label={t('复制 SKILL.md 地址', 'Copy SKILL.md URL')} onClick={() => onCopy(skillMDURL)}><Copy className="h-3 w-3" /></Btn>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="truncate font-mono text-xs text-slate-800 dark:text-zinc-200">{openAPIURL}</code>
+                <code className="truncate font-mono text-xs text-zinc-800 dark:text-zinc-200">{openAPIURL}</code>
                 <Btn size="xs" aria-label={t('复制 OpenAPI 地址', 'Copy OpenAPI URL')} onClick={() => onCopy(openAPIURL)}><Copy className="h-3 w-3" /></Btn>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="truncate font-mono text-xs text-slate-800 dark:text-zinc-200">{catalogURL}</code>
+                <code className="truncate font-mono text-xs text-zinc-800 dark:text-zinc-200">{catalogURL}</code>
                 <Btn size="xs" aria-label={t('复制 Catalog 地址', 'Copy Catalog URL')} onClick={() => onCopy(catalogURL)}><Copy className="h-3 w-3" /></Btn>
               </div>
             </div>
           </div>
 
           <div className={`${CLS.card} flex flex-col overflow-hidden`}>
-            <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold text-slate-800 dark:border-zinc-800 dark:text-zinc-100">
+            <div className="border-b border-zinc-200/80 px-4 py-3 text-xs font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
               {t('压缩包文件清单', 'Bundled Files')}
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {bundledFiles.map(({ path, icon: Icon, desc }) => (
                 <div key={path} className="flex items-start gap-3 px-4 py-3">
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                   <div className="min-w-0 space-y-0.5">
-                    <div className="truncate font-mono text-xs font-medium text-slate-900 dark:text-zinc-100">{path}</div>
-                    <p className="text-xs leading-5 text-slate-500 dark:text-zinc-400">{desc}</p>
+                    <div className="truncate font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">{path}</div>
+                    <p className="text-xs leading-5 text-zinc-500 dark:text-zinc-400">{desc}</p>
                   </div>
                 </div>
               ))}
@@ -234,9 +234,9 @@ export function AgentSkillSection({
           </div>
         </div>
 
-        <div className={`${CLS.card} overflow-hidden rounded-2xl`}>
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 dark:border-zinc-800">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-100">
+        <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-[#151822]">
+          <div className="flex items-center justify-between gap-2 border-b border-zinc-200/80 px-5 py-3 dark:border-zinc-800">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               <span>{t('SKILL.md 实时预览', 'Live SKILL.md Preview')}</span>
               <Badge mono size="md">{skillSlug}/SKILL.md</Badge>
             </div>
@@ -255,9 +255,14 @@ export function AgentSkillSection({
             {loading ? (
               <Spinner />
             ) : loadFailed ? (
-              <p role="alert" className="py-6 text-center text-xs text-red-500">
-                {t('Skill 预览加载失败，请点击刷新重试或直接下载 Zip 包。', 'Failed to load skill preview. Refresh or download the zip package directly.')}
-              </p>
+              <div role="alert" className="flex flex-col items-center gap-3 py-6 text-center">
+                <p className="text-xs text-red-600 dark:text-red-400">
+                  {t('Skill 预览加载失败，请点击重试或直接下载 Zip 包。', 'Failed to load skill preview. Retry or download the zip package directly.')}
+                </p>
+                <Btn size="xs" onClick={loadSkillPreview}>
+                  <RefreshCw className="h-3 w-3" /> {t('重试', 'Retry')}
+                </Btn>
+              </div>
             ) : (
               <MarkdownView content={skillMD} onCopy={onCopy} />
             )}

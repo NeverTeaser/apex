@@ -2,64 +2,91 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/fonts/onest-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/fonts/onest-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-sans: "Onest", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  /* Restrained desaturated steel-slate ramp for secondary links and telemetry accents */
-  --color-blue-50: #f4f5f7;
-  --color-blue-100: #e7eaef;
-  --color-blue-200: #d1d7e0;
-  --color-blue-300: #aeb8c7;
-  --color-blue-400: #7b8ba3;
-  --color-blue-500: #526682;
-  --color-blue-600: #334663;
-  --color-blue-700: #25354d;
-  --color-blue-800: #1b273a;
-  --color-blue-900: #141d2c;
-  --color-blue-950: #0c121c;
-  /* Crisp Linear/Vercel micro-radius scale */
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --radius-2xl: 12px;
+
+  /* Precision cool-obsidian dark zinc floor (replaces muddy brown-gray) */
+  --color-zinc-700: #323747;
+  --color-zinc-800: #222632;
+  --color-zinc-900: #151821;
+  --color-zinc-950: #0C0E14;
+
+  /* Modern crisp radius scale */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
 }
 
 :root {
-  --surface-canvas: #ffffff;
-  --surface-panel: #ffffff;
   color-scheme: light;
-  --surface-subtle: #fafafa;
-  --border-subtle: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --text-primary: #09090b;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
-  --accent-primary: #18181b;
-  --accent-hover: #27272a;
-  --accent-highlight: #52525b;
-  --radius-control: 6px;
-  --radius-surface: 8px;
-  --radius-overlay: 10px;
+  --surface-shell: #F2F3F7;
+  --surface-canvas: #F7F8FB;
+  --surface-panel: #FFFFFF;
+  --surface-subtle: #F9FAFC;
+  --surface-hover: #EDEEF3;
+  --border-subtle: #E5E7EE;
+  --border-strong: #D0D4E0;
+  --text-primary: #111318;
+  --text-secondary: #484E5C;
+  --text-muted: #606675;
+  --accent: #4F46E5;
+  --accent-hover: #4338CA;
+  --accent-soft: rgba(79, 70, 229, 0.08);
+  --accent-border: rgba(79, 70, 229, 0.24);
+  --accent-ink: #3730A3;
+  --cta-bg: #111318;
+  --cta-hover: #252836;
+  --cta-fg: #FFFFFF;
+  --radius-control: 7px;
+  --radius-surface: 10px;
+  --radius-overlay: 12px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-fast: 140ms;
-  --duration-overlay: 180ms;
+  --duration-overlay: 190ms;
 }
 
 .dark {
   color-scheme: dark;
-  --surface-canvas: #09090b;
-  --surface-panel: #111113;
-  --surface-subtle: #141417;
-  --border-subtle: #27272a;
-  --border-strong: #3f3f46;
-  --text-primary: #fafafa;
-  --text-secondary: #d4d4d8;
-  --text-muted: #a1a1aa;
-  --accent-primary: #fafafa;
-  --accent-hover: #e4e4e7;
-  --accent-highlight: #a1a1aa;
+  --surface-shell: #090B10;
+  --surface-canvas: #0D1017;
+  --surface-panel: #12151E;
+  --surface-subtle: #171B26;
+  --surface-hover: #1E2230;
+  --border-subtle: #222634;
+  --border-strong: #32384A;
+  --text-primary: #F3F4F8;
+  --text-secondary: #C5CAD6;
+  --text-muted: #939BAC;
+  --accent: #6366F1;
+  --accent-hover: #818CF8;
+  --accent-soft: rgba(99, 102, 241, 0.14);
+  --accent-border: rgba(129, 140, 248, 0.30);
+  --accent-ink: #A5B4FC;
+  --cta-bg: #F3F4F8;
+  --cta-hover: #FFFFFF;
+  --cta-fg: #090B10;
 }
 
 @layer base {
@@ -70,24 +97,30 @@
   }
 
   body {
-    @apply bg-[#fafafa] text-zinc-950 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    background-color: var(--surface-shell);
+    color: var(--text-primary);
     font-family: var(--font-sans);
+    font-size: 13.5px;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    caret-color: var(--accent);
   }
 
   ::selection {
-    background-color: rgba(24, 24, 27, 0.14);
+    background-color: rgba(79, 70, 229, 0.16);
     color: inherit;
   }
 
   .dark ::selection {
-    background-color: rgba(244, 244, 245, 0.18);
+    background-color: rgba(129, 140, 248, 0.28);
     color: inherit;
   }
 
   svg.lucide {
-    stroke-width: 1.6;
+    stroke-width: 1.75;
   }
 
   h1, h2, h3 {
@@ -108,7 +141,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding-inline-end: 1.85rem !important;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23606675' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.55rem center;
     background-size: 0.875rem 0.875rem;
@@ -116,7 +149,7 @@
   }
 
   .dark select {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23939BAC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   select:disabled {
@@ -124,14 +157,7 @@
   }
 }
 
-.apex-dot-surface {
-  background-color: #fafafa;
-}
-
-.dark .apex-dot-surface {
-  background-color: rgba(24, 24, 27, 0.45);
-}
-
+/* Custom hairline scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -140,11 +166,17 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.4);
+  background: rgba(96, 102, 117, 0.28);
   border-radius: 9999px;
 }
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(96, 102, 117, 0.48);
+}
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.45);
+  background: rgba(147, 155, 172, 0.26);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(147, 155, 172, 0.45);
 }
 
 /* Auto-hiding hairline scrollbar for Sidebar navigation */
@@ -166,18 +198,12 @@
 .sidebar-scroll:hover::-webkit-scrollbar-thumb,
 .sidebar-scroll:has(:focus-visible)::-webkit-scrollbar-thumb,
 .sidebar-scroll.is-scrolling::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
-}
-.sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.65);
+  background: rgba(96, 102, 117, 0.36);
 }
 .dark .sidebar-scroll:hover::-webkit-scrollbar-thumb,
 .dark .sidebar-scroll:has(:focus-visible)::-webkit-scrollbar-thumb,
 .dark .sidebar-scroll.is-scrolling::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.5);
-}
-.dark .sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.65);
+  background: rgba(147, 155, 172, 0.34);
 }
 @supports not selector(::-webkit-scrollbar) {
   .sidebar-scroll {
@@ -187,12 +213,7 @@
   .sidebar-scroll:hover,
   .sidebar-scroll:has(:focus-visible),
   .sidebar-scroll.is-scrolling {
-    scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
-  }
-  .dark .sidebar-scroll:hover,
-  .dark .sidebar-scroll:has(:focus-visible),
-  .dark .sidebar-scroll.is-scrolling {
-    scrollbar-color: rgba(113, 113, 122, 0.5) transparent;
+    scrollbar-color: rgba(96, 102, 117, 0.36) transparent;
   }
 }
 
@@ -237,10 +258,21 @@
   }
 }
 
+@keyframes apex-drawer-left-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @keyframes apex-popover-in {
   from {
     opacity: 0;
-    transform: translateY(-3px) scale(0.985);
+    transform: translateY(-4px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -259,6 +291,12 @@
   }
 }
 
+@keyframes login-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+
 .apex-backdrop-in {
   animation: apex-backdrop-in var(--duration-fast) var(--ease-out-expo) both;
 }
@@ -271,6 +309,10 @@
   animation: apex-drawer-in var(--duration-overlay) var(--ease-out-expo) both;
 }
 
+.apex-drawer-left-in {
+  animation: apex-drawer-left-in var(--duration-overlay) var(--ease-out-expo) both;
+}
+
 .apex-popover-in {
   animation: apex-popover-in var(--duration-fast) var(--ease-out-expo) both;
 }
@@ -279,55 +321,11 @@
   animation: apex-toast-in var(--duration-overlay) var(--ease-out-expo) both;
 }
 
-@keyframes login-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes login-shake {
-  0%, 100% {
-    transform: translateX(0);
-  }
-  20%, 60% {
-    transform: translateX(-4px);
-  }
-  40%, 80% {
-    transform: translateX(4px);
-  }
-}
-
-@keyframes login-dot-twinkle {
-  0%, 100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.75);
-  }
-  45%, 55% {
-    opacity: 0.95;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-}
-
-.login-fade-up {
-  animation: login-fade-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.login-dot-twinkle {
-  animation: login-dot-twinkle var(--dur, 4.2s) ease-in-out var(--delay, 0s) 1 both;
-}
-
 .login-shake {
   animation: login-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-fade-up,
-  .login-dot-twinkle,
   .login-shake,
   .collab-edge-animated,
   .animate-pulse {
@@ -336,6 +334,7 @@
 
   .apex-modal-in,
   .apex-drawer-in,
+  .apex-drawer-left-in,
   .apex-popover-in,
   .apex-toast-in {
     animation: apex-backdrop-in 100ms linear both !important;

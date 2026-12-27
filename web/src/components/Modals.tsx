@@ -8,7 +8,7 @@ import { MarkdownView } from './MarkdownView';
 import { AdvancedSection, Btn, CLS, CodeBox, Field, Modal, SectionCard, Spinner, Tabs, ToggleChip, toggleItem } from './ui';
 
 const LibLink = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400">
+  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 font-medium text-indigo-600 hover:underline dark:text-indigo-400">
     {label}<ArrowUpRight className="h-3 w-3" />
   </button>
 );
@@ -16,8 +16,8 @@ const LibLink = ({ label, onClick }: { label: string; onClick: () => void }) => 
 const EndpointStrip = ({ label, url, tone = 'slate', btnLabel, onCopy }: { label: string; url: string; tone?: 'slate' | 'blue'; btnLabel?: string; onCopy: (t: string) => void }) => {
   const { t } = useI18n();
   return (
-    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 font-mono text-xs ${tone === 'blue' ? 'border-blue-200/80 bg-blue-50/70 dark:border-blue-500/30 dark:bg-blue-500/10' : 'border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950'}`}>
-      <div className="truncate"><span className={`mr-2 font-bold ${tone === 'blue' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`}>{label}</span><span>{url}</span></div>
+    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 font-mono text-xs ${tone === 'blue' ? 'border-indigo-200/80 bg-indigo-50/70 dark:border-indigo-500/30 dark:bg-indigo-500/10' : 'border-zinc-200 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#0D1017]'}`}>
+      <div className="truncate"><span className={`mr-2 font-bold ${tone === 'blue' ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'}`}>{label}</span><span>{url}</span></div>
       <Btn size="xs" variant={tone === 'blue' ? 'soft' : 'secondary'} onClick={() => onCopy(url)}>{btnLabel ?? t('复制地址', 'Copy URL')}</Btn>
     </div>
   );
@@ -145,18 +145,18 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
           <div className="space-y-3">
             {f.mode === 'omp-pi' && <Field label={t('底层引擎', 'Base Engine')}><Tabs value={f.baseRunner} onChange={(baseRunner) => patch({ baseRunner })} items={[{ id: 'builtin-react', label: t('默认运行时', 'Default Runtime') }, { id: 'omp', label: 'OMP' }, { id: 'pi', label: 'Pi' }]} /></Field>}
             {(f.mode === 'acp' || f.baseRunner === 'builtin-react' || f.baseRunner === 'omp') && (
-              <SectionCard title={t('绑定连接器 · 已选 {n}', 'Bind Connectors · {n} selected', { n: f.selectedMCPIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理连接器', 'Manage Connectors')} onClick={() => onNavigate('mcps')} />}<button type="button" onClick={() => patch((p) => ({ showCustomMCP: !p.showCustomMCP }))} className="text-slate-500 hover:underline">{f.showCustomMCP ? t('收起自定义 JSON', 'Hide Custom JSON') : t('自定义 JSON', 'Custom JSON')}</button></div>}>
-                {!lib.mcps.length ? <p className="text-xs text-slate-500">{t('暂无已启用的连接器，可前往连接器接入后再勾选。', 'No enabled connectors. Add them in Connectors first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.mcps.map((m) => <ToggleChip key={m.id} accent="violet" active={f.selectedMCPIDs.includes(m.id)} label={m.name} onClick={() => patch((p) => ({ selectedMCPIDs: toggleItem(p.selectedMCPIDs, m.id) }))} />)}</div>}
+              <SectionCard title={t('绑定连接器 · 已选 {n}', 'Bind Connectors · {n} selected', { n: f.selectedMCPIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理连接器', 'Manage Connectors')} onClick={() => onNavigate('mcps')} />}<button type="button" onClick={() => patch((p) => ({ showCustomMCP: !p.showCustomMCP }))} className="text-zinc-500 hover:underline dark:text-zinc-400">{f.showCustomMCP ? t('收起自定义 JSON', 'Hide Custom JSON') : t('自定义 JSON', 'Custom JSON')}</button></div>}>
+                {!lib.mcps.length ? <p className="text-xs text-zinc-500 dark:text-zinc-400">{t('暂无已启用的连接器，可前往连接器接入后再勾选。', 'No enabled connectors. Add them in Connectors first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.mcps.map((m) => <ToggleChip key={m.id} accent="violet" active={f.selectedMCPIDs.includes(m.id)} label={m.name} onClick={() => patch((p) => ({ selectedMCPIDs: toggleItem(p.selectedMCPIDs, m.id) }))} />)}</div>}
                 {f.showCustomMCP && <textarea rows={4} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono`} />}
               </SectionCard>
             )}
-            <SectionCard title={t('绑定技能库 Skill · 已选 {n}', 'Bind Library Skills · {n} selected', { n: f.selectedSkillIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理技能库', 'Manage Skills')} onClick={() => onNavigate('skills')} />}<button type="button" onClick={() => patch((p) => ({ showCustomSkills: !p.showCustomSkills }))} className="text-slate-500 hover:underline">{f.showCustomSkills ? t('收起内联 Skill', 'Hide Inline Skills') : t('内联 Skill', 'Inline Skills')}</button></div>}>
-              {!lib.skills.length ? <p className="text-xs text-slate-500">{t('暂无技能库 Skill，可前往技能库新建后再勾选。', 'No skills in library. Create them in the Skill Library first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.skills.map((sk) => <ToggleChip key={sk.id} active={f.selectedSkillIDs.includes(sk.id)} label={sk.name} onClick={() => patch((p) => ({ selectedSkillIDs: toggleItem(p.selectedSkillIDs, sk.id) }))} />)}</div>}
+            <SectionCard title={t('绑定技能库 Skill · 已选 {n}', 'Bind Library Skills · {n} selected', { n: f.selectedSkillIDs.length })} extra={<div className="flex items-center gap-2 text-[11px]">{onNavigate && <LibLink label={t('管理技能库', 'Manage Skills')} onClick={() => onNavigate('skills')} />}<button type="button" onClick={() => patch((p) => ({ showCustomSkills: !p.showCustomSkills }))} className="text-zinc-500 hover:underline dark:text-zinc-400">{f.showCustomSkills ? t('收起内联 Skill', 'Hide Inline Skills') : t('内联 Skill', 'Inline Skills')}</button></div>}>
+              {!lib.skills.length ? <p className="text-xs text-zinc-500 dark:text-zinc-400">{t('暂无技能库 Skill，可前往技能库新建后再勾选。', 'No skills in library. Create them in the Skill Library first.')}</p> : <div className="flex flex-wrap gap-1.5">{lib.skills.map((sk) => <ToggleChip key={sk.id} active={f.selectedSkillIDs.includes(sk.id)} label={sk.name} onClick={() => patch((p) => ({ selectedSkillIDs: toggleItem(p.selectedSkillIDs, sk.id) }))} />)}</div>}
               {f.showCustomSkills && (
                 <div className="space-y-2 pt-1">
                   <div className="flex justify-end"><Btn size="xs" onClick={() => patch((p) => ({ skills: [...p.skills, { name: '', content: '' }] }))}>{t('+ 添加 Skill', '+ Add Skill')}</Btn></div>
                   {f.skills.map((sk, idx) => (
-                    <div key={idx} className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
+                    <div key={idx} className="space-y-1.5 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#151822]">
                       <div className="flex items-center gap-2">
                         <input value={sk.name} onChange={(e) => patch((p) => ({ skills: p.skills.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)) }))} placeholder={t('Skill 名称', 'Skill name')} className={`${CLS.input} font-mono`} />
                         {f.skills.length > 1 && <button type="button" onClick={() => patch((p) => ({ skills: p.skills.filter((_, i) => i !== idx) }))} className="text-xs text-red-500 hover:underline">{t('移除', 'Remove')}</button>}
@@ -170,7 +170,7 @@ export function RegisterTemplateModal({ open, onClose, onOpenSpec, onNavigate, o
           </div>
         )}
         {f.mode === 'script' && (
-          <textarea rows={10} value={f.fileContent} onChange={(e) => patch({ fileContent: e.target.value })} className={`${CLS.textarea} bg-slate-50 font-mono`} />
+          <textarea rows={10} value={f.fileContent} onChange={(e) => patch({ fileContent: e.target.value })} className={`${CLS.textarea} bg-[#F7F8FB] font-mono`} />
         )}
         <AdvancedSection open={f.showAdv} onToggle={() => patch((p) => ({ showAdv: !p.showAdv }))} label={t('高级设置', 'Advanced')}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -201,7 +201,7 @@ export function SpecModal({ open, onClose, onOpenRegister, onCopy }: { open: boo
   const displayMd = loadErr ? t('加载失败: {err}', 'Failed to load: {err}', { err: loadErr }) : md;
   return (
     <Modal open={open} title={t('开发规范', 'Runtime Dev Spec')} wide onClose={onClose} footer={<><Btn onClick={() => { onClose(); onOpenRegister(); }}>{t('注册运行时', 'Register Runtime')}</Btn><Btn variant="primary" onClick={onClose}>{t('关闭', 'Close')}</Btn></>}>
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">{loading ? <Spinner /> : <MarkdownView content={displayMd} onCopy={onCopy} />}</div>
+      <div className="rounded-xl border border-zinc-200 bg-[#F7F8FB] p-4 dark:border-zinc-800 dark:bg-[#0D1017]">{loading ? <Spinner /> : <MarkdownView content={displayMd} onCopy={onCopy} />}</div>
     </Modal>
   );
 }
@@ -249,18 +249,18 @@ export function ArtifactPreviewModal({ target, onClose, onCopy }: { target: { ke
   return (
     <Modal open={Boolean(target)} title={target?.filename || t('产物预览', 'Artifact Preview')} wide onClose={onClose}
       headerExtra={isMd ? <Tabs value={mode} onChange={setMode} items={[{ id: 'render', label: t('渲染视图', 'Rendered') }, { id: 'raw', label: t('源码', 'Raw') }]} /> : undefined}
-      footer={target && (<>{!isImage && !isPDF && <Btn onClick={() => onCopy(displayContent)}><Copy className="h-3.5 w-3.5" /> {t('复制内容', 'Copy Content')}</Btn>}<a href={artifactDownloadURL(target.downloadPath)} download className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700"><Download className="h-3.5 w-3.5" /> {t('下载文件', 'Download')}</a></>)}>
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
+      footer={target && (<>{!isImage && !isPDF && <Btn onClick={() => onCopy(displayContent)}><Copy className="h-3.5 w-3.5" /> {t('复制内容', 'Copy Content')}</Btn>}<a href={artifactDownloadURL(target.downloadPath)} download className="inline-flex items-center gap-1.5 rounded-md bg-[#111318] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-[#F3F4F8] dark:text-[#0B0D12] dark:hover:bg-white"><Download className="h-3.5 w-3.5" /> {t('下载文件', 'Download')}</a></>)}>
+      <div className="rounded-xl border border-zinc-200 bg-[#F7F8FB] p-4 dark:border-zinc-800 dark:bg-[#0D1017]">
         {loading ? <Spinner /> : loadErr ? (
           <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-red-600 dark:text-red-400">{displayContent}</pre>
         ) : isImage && blobURL ? (
           <div className="flex justify-center"><img src={blobURL} alt={target?.filename || ''} className="max-h-[70vh] max-w-full rounded-lg object-contain" /></div>
         ) : isPDF && blobURL ? (
-          <iframe src={blobURL} title={target?.filename || 'PDF'} className="h-[72vh] w-full rounded-lg border border-slate-200 bg-white dark:border-zinc-800" />
+          <iframe src={blobURL} title={target?.filename || 'PDF'} className="h-[72vh] w-full rounded-lg border border-zinc-200 bg-white dark:border-zinc-800" />
         ) : mode === 'render' && isMd ? (
           <MarkdownView content={displayContent} onCopy={onCopy} />
         ) : (
-          <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100">{displayContent}</pre>
+          <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-zinc-900 dark:text-zinc-100">{displayContent}</pre>
         )}
       </div>
     </Modal>

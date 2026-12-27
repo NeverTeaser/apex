@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { InlineApprovalBar } from './components/ApprovalBanner';
-import { CommandPalette } from './components/CommandPalette';
+import { CommandPalette, recordRecentAgent } from './components/CommandPalette';
 import {
   ArtifactPreviewModal, IntegrateModal,
   RegisterTemplateModal, SpecModal, TeamIntegrateModal,
@@ -9,7 +9,7 @@ import {
 import { useConfirm } from './components/ConfirmDialog';
 import { PlatformCopilotDrawer, type CopilotLaunchOptions } from './components/PlatformCopilotDrawer';
 import { Sidebar } from './components/Sidebar';
-import { Btn, Modal } from './components/ui';
+import { Btn, MobileSidebarContext, Modal } from './components/ui';
 import { APP_HOME, getActiveTenant, hubAPI, setActiveTenant } from './lib/api';
 import { localizeTemplate, useI18n } from './lib/i18n';
 import { buildAppURLSearch, normalizeNavView, normalizeSessionTab, readAppURLState, sidebarItemFor, writeAppURLState, type NavView, type SidebarItem } from './lib/urlState';
@@ -130,7 +130,9 @@ export function App() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotLaunch, setCopilotLaunch] = useState<CopilotLaunchOptions | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const dirtyGuardRef = useRef<(() => Promise<boolean>) | null>(null);
   const [guestDocsOpen, setGuestDocsOpen] = useState(() => {
     const raw = new URLSearchParams(window.location.search).get('view');
     return raw === 'apidocs' || raw === 'sdk';
@@ -358,11 +360,19 @@ export function App() {
 
   const handleSelectTenant = useCallback((slug: string) => {
     if (!slug || slug === activeTenant) return;
-    setActiveTenant(slug);
-    resetTenantState();
-    setView((prev) => (prev === 'agent-detail' || prev === 'agent-create' ? 'hub' : prev));
-    setActiveTenantState(slug);
-    notify(t('已切换至租户空间：{slug}', 'Switched to tenant: {slug}', { slug }), 'ok');
+    const proceed = () => {
+      setActiveTenant(slug);
+      resetTenantState();
+      setView((prev) => (prev === 'agent-detail' || prev === 'agent-create' ? 'hub' : prev));
+      setActiveTenantState(slug);
+      notify(t('已切换至租户空间：{slug}', 'Switched to tenant: {slug}', { slug }), 'ok');
+    };
+    const guard = dirtyGuardRef.current;
+    if (guard) {
+      void guard().then((ok) => { if (ok) proceed(); });
+      return;
+    }
+    proceed();
   }, [activeTenant, resetTenantState, notify, t]);
 
   useEffect(() => {
@@ -460,8 +470,10 @@ export function App() {
       const ok = await confirm({
         title: t('批量删除实例', 'Delete Selected Instances'),
         target: t('{n} 个实例', '{n} instances', { n: names.length }),
+        targets: names,
         description: t('所选实例将被销毁，已有产物保留。', 'Selected instances will be destroyed; existing artifacts are preserved.'),
         confirmText: t('确认删除', 'Confirm Delete'),
+        requireInput: 'delete',
       });
       if (!ok) return;
     }
@@ -513,8 +525,8 @@ export function App() {
   }, [confirm, notify, refreshAll, t]);
 
   const openSessions = (scope: SessionScope = {}) => { setSessionScope(scope); setView('sessions'); };
-  const openAgent = (name: string) => { setSelectedTask(name); setView('agent-detail'); };
-  const openDebug = (name: string, sessionID = 'default') => { setSelectedTask(name); setSessionScope({ task: name, sessionID: sessionID || 'default', tab: 'chat' }); setView('sessions'); };
+  const openAgent = (name: string) => { recordRecentAgent(name); setSelectedTask(name); setView('agent-detail'); };
+  const openDebug = (name: string, sessionID = 'default') => { recordRecentAgent(name); setSelectedTask(name); setSessionScope({ task: name, sessionID: sessionID || 'default', tab: 'chat' }); setView('sessions'); };
   const openCopilot = useCallback((opts?: Omit<CopilotLaunchOptions, 'nonce'>) => {
     setCopilotOpen(true);
     if (opts) setCopilotLaunch({ ...opts, nonce: Date.now() });
@@ -535,27 +547,35 @@ export function App() {
   const filterArtifacts = (name: string) => { setArtifactFilter(name); setStorageTab('artifacts'); setView('storage'); };
   const activeItem = sidebarItemFor(view, activeTab);
   const selectSidebarItem = useCallback((item: SidebarItem) => {
-    switch (item) {
-      case 'sessions':
-        setSessionScope({});
-        break;
-      case 'collab':
-        setSelectedTeamID('');
-        setCollabSessionID('');
-        break;
-      case 'workspaces':
-      case 'artifacts':
-        setStorageTab(item);
-        setArtifactFilter('');
-        return setView('storage');
-      case 'platform':
-        setPlatformTab('models');
-        return setView('platform');
-      case 'observability':
-        setObsTab('overview');
-        break;
+    const go = () => {
+      switch (item) {
+        case 'sessions':
+          setSessionScope({});
+          break;
+        case 'collab':
+          setSelectedTeamID('');
+          setCollabSessionID('');
+          break;
+        case 'workspaces':
+        case 'artifacts':
+          setStorageTab(item);
+          setArtifactFilter('');
+          return setView('storage');
+        case 'platform':
+          setPlatformTab('models');
+          return setView('platform');
+        case 'observability':
+          setObsTab('overview');
+          break;
+      }
+      setView(item);
+    };
+    const guard = dirtyGuardRef.current;
+    if (guard) {
+      void guard().then((ok) => { if (ok) go(); });
+      return;
     }
-    setView(item);
+    go();
   }, []);
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
   const openCreate = (opts: Omit<AgentEditorState, 'returnView'> = {}) => {
@@ -606,13 +626,16 @@ export function App() {
         <div
           key={toast.id}
           role={toast.kind === 'err' ? 'alert' : 'status'}
-          className={`apex-toast-in flex items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)] ${
-            toast.kind === 'ok' ? 'border-zinc-800 bg-zinc-950 text-zinc-50 dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-950'
-              : toast.kind === 'err' ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/35 dark:bg-red-950 dark:text-red-200'
-                : 'border-zinc-200 bg-white text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100'
+          className={`apex-toast-in flex items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-[0_12px_32px_-8px_rgba(0,0,0,0.12)] ${
+            toast.kind === 'err'
+              ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/35 dark:bg-red-950/90 dark:text-red-200'
+              : 'border-zinc-200/90 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
           }`}
         >
-          <span className="leading-relaxed">{toast.msg}</span>
+          <span className="flex items-start gap-2 leading-relaxed">
+            {toast.kind === 'ok' && <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />}
+            <span>{toast.msg}</span>
+          </span>
           <button
             type="button"
             aria-label={t('关闭通知', 'Dismiss notification')}
@@ -627,13 +650,13 @@ export function App() {
   );
 
   if (!authReady) {
-    return <div className="grid h-screen w-screen place-items-center bg-[#fafafa] text-xs text-zinc-500 dark:bg-[#09090b] dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
+    return <div className="grid h-screen w-screen place-items-center bg-[#F2F3F7] text-[13px] text-zinc-500 dark:bg-[#090B10] dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
   }
   if (!currentUser) {
     if (guestDocsOpen && (view === 'apidocs' || view === 'sdk')) {
       const openSignIn = () => { setGuestDocsOpen(false); setView('hub'); };
       return (
-        <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
+        <div className="flex h-screen w-screen overflow-hidden bg-[#F7F8FB] text-zinc-900 dark:bg-[#0D1017] dark:text-zinc-100">
           <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {view === 'sdk' ? (
               <SDKPage tasks={[]} standalone brandName={effectiveBrand} onOpenSignIn={openSignIn} onCopy={copyText} />
@@ -666,7 +689,8 @@ export function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
+    <MobileSidebarContext.Provider value={!isStandalone ? () => setMobileNavOpen(true) : null}>
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F2F3F7] text-zinc-900 dark:bg-[#090B10] dark:text-zinc-100">
       {!isStandalone && (
         <Sidebar
           activeItem={activeItem} onSelectItem={selectSidebarItem}
@@ -677,11 +701,12 @@ export function App() {
           onOpenApprovals={() => setApprovalsOpen(true)}
           onOpenCommandPalette={() => setCmdOpen(true)}
           onOpenCopilot={() => openCopilot()} onLogout={handleLogout} brandName={effectiveBrand}
+          mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)}
         />
       )}
 
-      <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-zinc-200/60 bg-white dark:border-zinc-800/70 dark:bg-[#09090b]'}>
+      <div className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 overflow-hidden' : 'flex h-full min-h-0 min-w-0 flex-1 overflow-hidden lg:py-2 lg:pr-2'}>
+        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#12151E]' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white lg:rounded-xl lg:border lg:border-zinc-200/85 lg:shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:bg-[#12151E] dark:lg:border-white/[0.08]'}>
           {refreshError && !isStandalone && (
             <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-6 py-2 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/60 dark:text-red-200">
               <div className="flex min-w-0 items-center gap-2">
@@ -747,6 +772,7 @@ export function App() {
               defaultModel={sysInfo?.default_model || 'gpt-4o-mini'}
               defaultTaskCPU={sysInfo?.default_task_cpu || '500m'}
               defaultTaskMemory={sysInfo?.default_task_memory || '1Gi'}
+              registerDirtyGuard={(fn) => { dirtyGuardRef.current = fn; }}
               onBack={closeCreate}
               onNavigate={openLibraryTargetInNewTab}
               onCreated={(name) => {
@@ -821,6 +847,7 @@ export function App() {
               onRefresh={refreshAll}
               onOpenRegister={() => setRegisterOpen(true)}
               onDeployTemplate={openDeployTemplate}
+              onSwitchToEnvProfiles={() => setView('env-profiles')}
               onCopy={copyText}
               onNotify={notify}
             />
@@ -831,6 +858,7 @@ export function App() {
               templates={templates}
               isAdmin={isAdmin}
               canManage={isAdmin || tenantRole === 'admin' || tenantRole === 'developer'}
+              onSwitchToRuntimes={() => setView('runtimes')}
               onNotify={notify}
             />
           )}
@@ -881,7 +909,7 @@ export function App() {
             onNotify={notify}
           />
         ) : (
-          <p className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+          <p className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
             {t('当前暂无待审批操作', 'No pending approvals')}
           </p>
         )}
@@ -926,5 +954,6 @@ export function App() {
 
       {toastOverlay}
     </div>
+    </MobileSidebarContext.Provider>
   );
 }

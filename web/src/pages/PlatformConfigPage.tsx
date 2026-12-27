@@ -47,9 +47,9 @@ interface GWFormState {
 const DEV_HTTPS = ['pypi.org', 'files.pythonhosted.org', 'pypi.tuna.tsinghua.edu.cn', 'mirrors.aliyun.com', 'mirrors.cloud.aliyuncs.com', 'registry.npmjs.org', 'registry.npmmirror.com', 'cdn.npmmirror.com', 'npmmirror.com', 'github.com', 'api.github.com', '*.githubusercontent.com', 'deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com'];
 const DEV_HTTP = ['deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com', 'mirrors.aliyun.com', 'mirrors.cloud.aliyuncs.com', 'pypi.tuna.tsinghua.edu.cn', 'registry.npmmirror.com', 'cdn.npmmirror.com'];
 const MODEL_PRESETS = [
-  { label: 'Anthropic', cls: 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300', patch: { name: 'Claude Sonnet', protocol: 'anthropic-messages' as ModelProto, modelID: 'claude-sonnet-4-5', authMode: 'x-api-key' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
-  { label: 'OpenAI Responses', cls: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300', patch: { name: 'OpenAI Responses', protocol: 'openai-responses' as ModelProto, modelID: 'gpt-5', authMode: 'bearer' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
-  { label: 'OpenAI Chat', cls: 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200', patch: { name: 'OpenAI', protocol: 'openai-completions' as ModelProto, modelID: 'gpt-4o-mini', authMode: 'bearer' as const, ctxWin: '131072', maxTok: '16384', reasoning: true } },
+  { label: 'Anthropic', cls: 'border-violet-200/90 bg-violet-50/80 text-violet-700 hover:bg-violet-100/80 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300', patch: { name: 'Claude Sonnet', protocol: 'anthropic-messages' as ModelProto, modelID: 'claude-sonnet-4-5', authMode: 'x-api-key' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
+  { label: 'OpenAI Responses', cls: 'border-indigo-200/90 bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300', patch: { name: 'OpenAI Responses', protocol: 'openai-responses' as ModelProto, modelID: 'gpt-5', authMode: 'bearer' as const, ctxWin: '200000', maxTok: '16384', reasoning: true } },
+  { label: 'OpenAI Chat', cls: 'border-zinc-200/90 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200', patch: { name: 'OpenAI', protocol: 'openai-completions' as ModelProto, modelID: 'gpt-4o-mini', authMode: 'bearer' as const, ctxWin: '131072', maxTok: '16384', reasoning: true } },
 ] as const;
 
 function decodeIPAlias(host: string, aliasDomain: string): string | undefined {
@@ -226,7 +226,8 @@ export function PlatformConfigPage({
     onTabChange?.(next);
   };
   const [modelSearch, setModelSearch] = useState(''), [gwSearch, setGwSearch] = useState('');
-  const [modelModal, setModelModal] = useState(false), [gwModal, setGwModal] = useState(false), [gwModalTab, setGwModalTab] = useState<'config' | 'rules'>('config'), [mSaving, setMSaving] = useState(false);
+  const [modelModal, setModelModal] = useState(false), [modelDirty, setModelDirty] = useState(false);
+  const [gwModal, setGwModal] = useState(false), [gwDirty, setGwDirty] = useState(false), [gwModalTab, setGwModalTab] = useState<'config' | 'rules'>('config'), [mSaving, setMSaving] = useState(false);
   const [mEditingID, setMEditingID] = useState<string | null>(null), [mShowAdv, setMShowAdv] = useState(false);
   const [mTesting, setMTesting] = useState(false), [mTestRes, setMTestRes] = useState<ModelTestResult | null>(null);
   const [testingID, setTestingID] = useState<string | null>(null);
@@ -240,12 +241,34 @@ export function PlatformConfigPage({
   });
   const [mf, setMF] = useState(initModel), [gf, setGF] = useState<GWFormState>(initGW);
   const patchM = (p: Partial<typeof mf>) => {
+    setModelDirty(true);
     if ('id' in p || 'protocol' in p || 'baseURL' in p || 'modelID' in p || 'authMode' in p || 'apiKey' in p || 'reasoningEffort' in p) {
       setMTestRes(null);
     }
     setMF((prev) => ({ ...prev, ...p }));
   };
-  const patchG = (p: Partial<GWFormState>) => setGF((prev) => ({ ...prev, ...p }));
+  const patchG = (p: Partial<GWFormState>) => { setGwDirty(true); setGF((prev) => ({ ...prev, ...p })); };
+
+  const closeModelModal = async () => {
+    if (mSaving) return;
+    if (modelDirty && !(await confirm({
+      title: t('放弃未保存的修改？', 'Discard unsaved changes?'),
+      description: t('关闭弹窗后，当前模型配置修改不会保存。', 'Your current model configuration edits will not be saved.'),
+      confirmText: t('放弃并关闭', 'Discard'),
+    }))) return;
+    setModelDirty(false);
+    setModelModal(false);
+  };
+
+  const closeGWModal = async () => {
+    if (gwDirty && !(await confirm({
+      title: t('放弃未保存的修改？', 'Discard unsaved changes?'),
+      description: t('关闭弹窗后，当前出网网关配置修改不会保存。', 'Your current gateway edits will not be saved.'),
+      confirmText: t('放弃并关闭', 'Discard'),
+    }))) return;
+    setGwDirty(false);
+    setGwModal(false);
+  };
 
   useEffect(() => { localStorage.setItem('apex_platform_tab', tab); }, [tab]);
 
@@ -340,8 +363,8 @@ export function PlatformConfigPage({
     }
   };
 
-  const confirmDel = async (title: string, target: string, description: string, fn: () => Promise<unknown>, okMsg: string, confirmText?: string) => {
-    if (!(await confirm({ title, target, description, confirmText }))) return;
+  const confirmDel = async (title: string, target: string, description: string, fn: () => Promise<unknown>, okMsg: string, confirmText?: string, requireInput?: string) => {
+    if (!(await confirm({ title, target, description, confirmText, requireInput }))) return;
     try { await fn(); onNotify(okMsg, 'ok'); onRefresh(); } catch (err) { onNotify(t('操作失败: {err}', 'Operation failed: {err}', { err: (err as Error).message }), 'err'); }
   };
 
@@ -351,6 +374,7 @@ export function PlatformConfigPage({
     const openModel = (m: ModelConfig) => {
       setMEditingID(m.id);
       setMShowAdv(false);
+      setModelDirty(false);
       setMTestRes(rowTestResults[m.id] ?? null);
       setMF({
         id: m.id, name: m.name, protocol: (m.api_protocol as ModelProto) || 'openai-completions',
@@ -375,13 +399,13 @@ export function PlatformConfigPage({
           return (
             <div className="flex min-w-0 items-center gap-1.5">
               {canEdit ? (
-                <button type="button" title={m.name} onClick={() => openModel(m)} className="min-w-0 truncate text-left font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+                <button type="button" title={m.name} onClick={() => openModel(m)} className="min-w-0 truncate text-left font-medium text-zinc-900 hover:text-indigo-600 dark:text-zinc-100 dark:hover:text-indigo-400">
                   {m.name}
                 </button>
               ) : (
-                <span title={m.name} className="min-w-0 truncate font-medium text-slate-900 dark:text-zinc-100">{m.name}</span>
+                <span title={m.name} className="min-w-0 truncate font-medium text-zinc-900 dark:text-zinc-100">{m.name}</span>
               )}
-              {m.is_default && <Badge tone="blue">{t('默认', 'Default')}</Badge>}
+              {m.is_default && <Badge tone="indigo">{t('默认', 'Default')}</Badge>}
               {testRes && (
                 testRes.ok ? (
                   <Badge tone="emerald" mono title={testRes.reply || undefined}>
@@ -400,13 +424,13 @@ export function PlatformConfigPage({
       {
         id: 'model_id', header: t('模型 ID', 'Model ID'), meta: { className: 'w-[24%]' }, accessorFn: (r) => r.model_id,
         cell: ({ row: { original: m } }) => (
-          <span title={m.model_id || undefined} className="block w-full truncate font-mono text-xs text-slate-600 dark:text-zinc-300">{m.model_id || '—'}</span>
+          <span title={m.model_id || undefined} className="block w-full truncate font-mono text-xs text-zinc-600 dark:text-zinc-300">{m.model_id || '—'}</span>
         ),
       },
       {
         id: 'protocol', header: t('协议', 'Protocol'), meta: { className: 'w-[144px]', align: 'center' }, accessorFn: (r) => r.api_protocol,
         cell: ({ row: { original: m } }) => (
-          <span title={m.api_protocol} className="block w-full truncate text-xs text-slate-600 dark:text-zinc-300">
+          <span title={m.api_protocol} className="block w-full truncate text-xs text-zinc-600 dark:text-zinc-300">
             {protoLabel(m.api_protocol)}
           </span>
         ),
@@ -414,13 +438,13 @@ export function PlatformConfigPage({
       {
         id: 'gateway', header: t('网关', 'Gateway'), meta: { className: 'w-[144px] 2xl:w-[184px]', align: 'center' }, accessorFn: (r) => r.gateway_name,
         cell: ({ row: { original: m } }) => (
-          <span title={m.gateway_name || undefined} className="block w-full truncate font-mono text-xs text-slate-600 dark:text-zinc-300">{m.gateway_name || '—'}</span>
+          <span title={m.gateway_name || undefined} className="block w-full truncate font-mono text-xs text-zinc-600 dark:text-zinc-300">{m.gateway_name || '—'}</span>
         ),
       },
       {
         id: 'scope', header: t('范围', 'Scope'), meta: { className: 'w-[86px]', align: 'center' }, accessorFn: (r) => (r.is_shared ? 'shared' : r.tenant_id || r.owner_username || 'space'),
         cell: ({ row: { original: m } }) => (
-          <span className="whitespace-nowrap text-xs text-slate-500 dark:text-zinc-400">
+          <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">
             {m.is_shared
               ? t('平台共享', 'Shared')
               : m.tenant_id
@@ -439,16 +463,16 @@ export function PlatformConfigPage({
           return (
             <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
               <Btn size="xs" variant="ghost" disabled={testingID !== null} onClick={() => void handleTestSavedModel(m)}>
-                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />}
+                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />}
                 {isTesting ? t('测试中', 'Testing') : t('测试', 'Test')}
               </Btn>
               {canEdit ? (
                 <>
-                  <Btn variant="ghost" size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('编辑', 'Edit')}</Btn>
-                  <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" aria-label={t('删除模型 {name}', 'Delete model {name}', { name: m.name })} title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                  <Btn variant="ghost" size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('编辑', 'Edit')}</Btn>
+                  <Btn variant="ghost" size="icon" className="text-zinc-500 hover:bg-red-500/10 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400" aria-label={t('删除模型 {name}', 'Delete model {name}', { name: m.name })} title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
                 </>
               ) : (
-                <span className="text-xs text-slate-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>
               )}
             </div>
           );
@@ -488,6 +512,7 @@ export function PlatformConfigPage({
     };
     const openGW = (g: AXGateway) => {
       setGF(parseGWForm(g, extraDefaults, defAIHost, defSecret, platformEp.host, platformEp.url));
+      setGwDirty(false);
       setGwModalTab('config');
       setGwModal(true);
     };
@@ -495,17 +520,17 @@ export function PlatformConfigPage({
       {
         id: 'name', header: t('网关名称', 'Gateway'), accessorFn: (r) => r.metadata.name,
         cell: ({ row: { original: g } }) => canManageGW ? (
-          <button type="button" title={g.metadata.name} onClick={() => openGW(g)} className="block w-full truncate text-left font-mono font-medium text-slate-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+          <button type="button" title={g.metadata.name} onClick={() => openGW(g)} className="block w-full truncate text-left font-mono font-medium text-zinc-900 hover:text-indigo-600 dark:text-zinc-100 dark:hover:text-indigo-400">
             {g.metadata.name}
           </button>
         ) : (
-          <span title={g.metadata.name} className="block w-full truncate font-mono font-medium text-slate-900 dark:text-zinc-100">{g.metadata.name}</span>
+          <span title={g.metadata.name} className="block w-full truncate font-mono font-medium text-zinc-900 dark:text-zinc-100">{g.metadata.name}</span>
         ),
       },
       {
         id: 'atespace', header: t('空间', 'Space'), meta: { className: 'w-[128px]', align: 'center' }, accessorFn: (r) => r.metadata.atespace || 'default',
         cell: ({ row: { original: g } }) => (
-          <span title={g.metadata.atespace || 'default'} className="block w-full truncate font-mono text-xs text-slate-500 dark:text-zinc-400">{g.metadata.atespace || 'default'}</span>
+          <span title={g.metadata.atespace || 'default'} className="block w-full truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">{g.metadata.atespace || 'default'}</span>
         ),
       },
       {
@@ -513,10 +538,10 @@ export function PlatformConfigPage({
         cell: ({ row: { original: g } }) => {
           const { total, hasPlatform } = countRules(g);
           return (
-            <div className="flex items-center gap-2 whitespace-nowrap text-xs">
-              <span className="font-mono text-slate-700 dark:text-zinc-200">{t('{n} 条', '{n} rules', { n: total })}</span>
+            <div className="flex items-center justify-center gap-2 whitespace-nowrap text-xs">
+              <span className="font-mono text-zinc-700 dark:text-zinc-200">{t('{n} 条', '{n} rules', { n: total })}</span>
               {!hasPlatform && (
-                <span className="text-[11px] text-amber-600 dark:text-amber-400" title={t('缺少控制面地址，保存或创建实例时会自动补全', 'Missing control-plane egress; auto-added on save')}>
+                <span className="text-[11px] text-amber-700 dark:text-amber-400" title={t('缺少控制面地址，保存或创建实例时会自动补全', 'Missing control-plane egress; auto-added on save')}>
                   · {t('待补全控制面', 'Pending control plane')}
                 </span>
               )}
@@ -528,8 +553,8 @@ export function PlatformConfigPage({
         id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[128px]' }, enableSorting: false,
         cell: ({ row: { original: g } }) => (
           <div className="flex flex-nowrap items-center gap-1">
-            <Btn variant="ghost" size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('编辑', 'Edit')}</Btn>
-            <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" aria-label={t('删除网关 {name}', 'Delete gateway {name}', { name: g.metadata.name })} title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建 Agent 将无法出网。', 'New agents relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            <Btn variant="ghost" size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('编辑', 'Edit')}</Btn>
+            <Btn variant="ghost" size="icon" className="text-zinc-500 hover:bg-red-500/10 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400" aria-label={t('删除网关 {name}', 'Delete gateway {name}', { name: g.metadata.name })} title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的 Agent 将无法出网。', 'Agents relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }), undefined, g.metadata.name)}><Trash2 className="h-3.5 w-3.5" /></Btn>
           </div>
         ),
       } as ColumnDef<AXGateway, unknown>] : []),
@@ -599,7 +624,7 @@ export function PlatformConfigPage({
   }, [gf, extraDefaults, aliasDomain, defGW, defSecret]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         title={t('模型与网关', 'Models & Gateways')}
         icon={<Cpu className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
@@ -616,20 +641,22 @@ export function PlatformConfigPage({
         )}
       />
 
-      <div className="flex-1 overflow-y-auto px-8 py-6">
-        <div className="w-full">
+      <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
+        <div className="mx-auto w-full max-w-[1440px]">
 
         {tab === 'models' && (
           <div>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={modelSearch} onChange={setModelSearch} placeholder={t('搜索模型', 'Search models')} className="w-full max-w-xs" />
-              <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
+              {models.length > 0 && (
+                <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setModelDirty(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
+              )}
             </div>
             <DataTable
               data={models}
               columns={modelCols}
               globalFilter={modelSearch}
-              tableClassName="table-fixed min-w-[860px]"
+              tableClassName="table-fixed min-w-[820px]"
               emptyNode={(
                 <EmptyState
                   compact
@@ -637,12 +664,12 @@ export function PlatformConfigPage({
                   title={modelSearch ? t('未找到匹配的模型配置', 'No matching model configs') : t('暂无模型配置', 'No model configs yet')}
                   desc={t('配置 OpenAI 或 Anthropic 兼容模型端点与计价参数，供智能体统一调用。', 'Configure OpenAI or Anthropic compatible endpoints and token pricing for agents.')}
                   action={!modelSearch ? (
-                    <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
+                    <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setModelDirty(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
                   ) : undefined}
                 />
               )}
             />
-            <Modal open={modelModal} wide title={mEditingID ? t('编辑模型 · {name}', 'Edit Model · {name}', { name: mf.name || mEditingID }) : t('新增模型', 'Add Model')} onClose={() => setModelModal(false)} footer={<><Btn onClick={() => setModelModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="soft" disabled={mTesting || mSaving} onClick={() => void handleTestDraftModel()}>{mTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}{mTesting ? t('测试中...', 'Testing...') : t('测试连接', 'Test Connection')}</Btn><Btn variant="primary" disabled={mSaving || mTesting} onClick={() => void handleSaveModel()}>{mSaving ? t('保存中...', 'Saving...') : t('保存模型', 'Save Model')}</Btn></>}>
+            <Modal open={modelModal} wide title={mEditingID ? t('编辑模型 · {name}', 'Edit Model · {name}', { name: mf.name || mEditingID }) : t('新增模型', 'Add Model')} onClose={() => void closeModelModal()} footer={<><Btn onClick={() => void closeModelModal()}>{t('取消', 'Cancel')}</Btn><Btn variant="soft" disabled={mTesting || mSaving} onClick={() => void handleTestDraftModel()}>{mTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}{mTesting ? t('测试中...', 'Testing...') : t('测试连接', 'Test Connection')}</Btn><Btn variant="primary" disabled={mSaving || mTesting} onClick={() => void handleSaveModel()}>{mSaving ? t('保存中...', 'Saving...') : t('保存模型', 'Save Model')}</Btn></>}>
               <div className="space-y-4">
                 {!mEditingID && (
                   <div className="flex flex-wrap justify-end gap-2">{MODEL_PRESETS.map((p) => <button key={p.label} type="button" onClick={() => patchM({ ...p.patch, baseURL: defBaseURL })} className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${p.cls}`}>{p.label}</button>)}</div>
@@ -711,7 +738,7 @@ export function PlatformConfigPage({
                     <Checkbox checked={mf.reasoning} onChange={(reasoning) => patchM({ reasoning })} label="Reasoning" className="pb-1.5" />
                     <Checkbox checked={mf.webSearch} onChange={(webSearch) => patchM({ webSearch })} label={t('支持联网搜索', 'Supports Web Search')} className="pb-1.5" />
                   </div>
-                  <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-zinc-200/85 bg-[#F7F8FB] p-2.5 sm:grid-cols-3 dark:border-zinc-800 dark:bg-[#12151E]">
                     <Field label={t('输入单价 · 每 1M Tokens', 'Input Price / 1M Tokens')}><input type="number" min="0" step="0.01" value={mf.inputPrice} onChange={(e) => patchM({ inputPrice: e.target.value })} placeholder={t('例如 2.0', 'e.g. 2.0')} className={`${CLS.input} font-mono`} /></Field>
                     <Field label={t('输出单价 · 每 1M Tokens', 'Output Price / 1M Tokens')}><input type="number" min="0" step="0.01" value={mf.outputPrice} onChange={(e) => patchM({ outputPrice: e.target.value })} placeholder={t('例如 8.0', 'e.g. 8.0')} className={`${CLS.input} font-mono`} /></Field>
                     <Field label={t('计价币种', 'Currency')}>
@@ -791,8 +818,8 @@ export function PlatformConfigPage({
                   ]}
                 />
               }
-              onClose={() => setGwModal(false)}
-              footer={<><Btn onClick={() => setGwModal(false)}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" onClick={() => void handleSaveGW()}>{t('保存配置', 'Save Config')}</Btn></>}
+              onClose={() => void closeGWModal()}
+              footer={<><Btn onClick={() => void closeGWModal()}>{t('取消', 'Cancel')}</Btn><Btn variant="primary" onClick={() => void handleSaveGW()}>{t('保存配置', 'Save Config')}</Btn></>}
             >
               {gwModalTab === 'config' ? (
                 <div className="space-y-5">
@@ -806,8 +833,8 @@ export function PlatformConfigPage({
                         <Field label={t('更新 API Key', 'Update API Key')}><input type="password" value={gf.key} onChange={(e) => patchG({ key: e.target.value })} placeholder={t('留空沿用当前密钥', 'Leave blank to keep current key')} className={CLS.input} /></Field>
                       </div>
                     </div>
-                    <div className="space-y-3 border-t border-slate-100 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6 dark:border-zinc-800">
-                      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><GitBranch className="h-4 w-4 text-blue-600" /> {t('Git 凭证', 'Git Credentials')}</h3>
+                    <div className="space-y-3 border-t border-zinc-100 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6 dark:border-zinc-800">
+                      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100"><GitBranch className="h-4 w-4 text-zinc-500 dark:text-zinc-400" /> {t('Git 凭证', 'Git Credentials')}</h3>
                       <div className="grid grid-cols-2 gap-3">
                         <Field label={t('Git 域名', 'Git Host')}><input value={gf.gitHost} onChange={(e) => patchG({ gitHost: e.target.value })} placeholder="gitlab.company.com" className={`${CLS.input} font-mono`} /></Field>
                         <Field label={t('认证方式', 'Auth Mode')}>
@@ -829,7 +856,7 @@ export function PlatformConfigPage({
                     </div>
                   </div>
 
-                  <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-zinc-800">
+                  <div className="space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
                     <Field
                       label={t('自定义额外放行地址', 'Custom Extra Allowed Hosts')}
                       hint={t('每行或逗号分隔，支持域名、http://域名、host:port、IPv4 或 alias=IPv4', 'One per line or comma-separated: domain, http://domain, host:port, IPv4, or alias=IPv4')}
@@ -843,7 +870,7 @@ export function PlatformConfigPage({
                         label={
                           <span className="inline-flex flex-wrap items-center gap-1.5">
                             <span>{t('放行平台控制面', 'Allow Control Plane')}</span>
-                            <span className="font-mono text-[11px] text-slate-600 dark:text-zinc-400">{gf.platformRuleURL}</span>
+                            <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">{gf.platformRuleURL}</span>
                             {gf.editing && !gf.hadPlatformRule && gf.allowPlatform && <Badge tone="amber">{t('保存时自动补全', 'Auto-add on save')}</Badge>}
                           </span>
                         }
@@ -859,23 +886,23 @@ export function PlatformConfigPage({
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                      <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                       <span>{t('全部生效放行规则', 'All Effective Egress Rules')}</span>
-                      <Badge tone="blue" mono>{effectiveGWRules.totalCount}</Badge>
+                      <Badge tone="indigo" mono>{effectiveGWRules.totalCount}</Badge>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-400">
-                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-500" />{t('自定义', 'Custom')}</span>
-                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-500" />{t('平台默认', 'Platform')}</span>
-                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-400" />{t('开发默认', 'Dev Default')}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
+                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-500" />{t('自定义', 'Custom')}</span>
+                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-violet-500" />{t('平台默认', 'Platform')}</span>
+                      <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-zinc-400" />{t('开发默认', 'Dev Default')}</span>
                     </div>
                   </div>
 
                   {effectiveGWRules.authRules.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
                         {t('凭证注入规则 · {count}', 'Auth Rules · {count}', { count: effectiveGWRules.authRules.length })}
-                        {gf.preservedAuth.length > 0 && <span className="ml-1.5 text-[11px] text-slate-500 dark:text-zinc-400">{t('· 模型 / 连接器规则保存时自动保留', '· Model / Connector rules auto-preserved on save')}</span>}
+                        {gf.preservedAuth.length > 0 && <span className="ml-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">{t('· 模型 / 连接器规则保存时自动保留', '· Model / Connector rules auto-preserved on save')}</span>}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {effectiveGWRules.authRules.map((a, i) => (
@@ -890,7 +917,7 @@ export function PlatformConfigPage({
                   )}
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">{t('平台控制面通信', 'Control Plane Bridge')}</div>
+                    <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">{t('平台控制面通信', 'Control Plane Bridge')}</div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {gf.allowPlatform ? (
                         <Badge tone="indigo" mono><Server className="h-3 w-3" /> {gf.platformRuleURL}</Badge>
@@ -902,7 +929,7 @@ export function PlatformConfigPage({
 
                   {effectiveGWRules.customEps.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
                         {t('自定义端口与 IP 映射 · {count}', 'Custom Ports & IP Aliases · {count}', { count: effectiveGWRules.customEps.length })}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -911,7 +938,7 @@ export function PlatformConfigPage({
                             key={`ep-${i}`}
                             type="button"
                             onClick={() => { navigator.clipboard?.writeText(ep.url).catch(() => {}); onNotify(t('已复制环境访问地址 {url}', 'Copied environment URL {url}', { url: ep.url }), 'ok'); }}
-                            className="inline-flex min-h-6 items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300"
+                            className="inline-flex min-h-6 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[11px] text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
                           >
                             {ep.url}{ep.ip && <span className="text-[11px]">· {ep.ip}</span>}
                           </button>
@@ -921,7 +948,7 @@ export function PlatformConfigPage({
                   )}
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                    <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
                       {t('HTTPS 放行域名 · {count}', 'Allowed HTTPS Hosts · {count}', { count: effectiveGWRules.httpsHosts.length })}
                     </div>
                     {effectiveGWRules.httpsHosts.length > 0 ? (
@@ -931,10 +958,10 @@ export function PlatformConfigPage({
                             key={`https-${item.host}`}
                             className={`rounded-md border px-2 py-0.5 font-mono text-[11px] ${
                               item.source === 'custom'
-                                ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300'
+                                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
                                 : item.source === 'platform'
-                                  ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
-                                  : 'border-slate-200 bg-white text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                                  ? 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300'
+                                  : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-[#161923] dark:text-zinc-300'
                             }`}
                           >
                             {item.host}
@@ -942,12 +969,12 @@ export function PlatformConfigPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('无额外 HTTPS 域名', 'No plain HTTPS hosts')}</div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('无额外 HTTPS 域名', 'No plain HTTPS hosts')}</div>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                    <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
                       {t('HTTP 放行域名 · {count}', 'Allowed HTTP Hosts · {count}', { count: effectiveGWRules.httpHosts.length })}
                     </div>
                     {effectiveGWRules.httpHosts.length > 0 ? (
@@ -957,10 +984,10 @@ export function PlatformConfigPage({
                             key={`http-${item.host}`}
                             className={`rounded-md border px-2 py-0.5 font-mono text-[11px] ${
                               item.source === 'custom'
-                                ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300'
+                                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
                                 : item.source === 'platform'
-                                  ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
-                                  : 'border-slate-200 bg-white text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                                  ? 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300'
+                                  : 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-[#161923] dark:text-zinc-300'
                             }`}
                           >
                             {item.host}
@@ -968,16 +995,16 @@ export function PlatformConfigPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('无额外 HTTP 域名', 'No plain HTTP hosts')}</div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{t('无额外 HTTP 域名', 'No plain HTTP hosts')}</div>
                     )}
                   </div>
 
                   {gf.editing && gf.rawEgress && gf.rawEgress.length > 0 && (
-                    <details className="border-t border-slate-200/80 pt-2 dark:border-zinc-800">
-                      <summary className="cursor-pointer select-none text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200">
+                    <details className="border-t border-zinc-200/80 pt-2 dark:border-zinc-800">
+                      <summary className="cursor-pointer select-none text-[11px] font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200">
                         {t('查看当前出网规则 JSON · {count} 条', 'View Raw Egress Rules JSON · {count}', { count: gf.rawEgress.length })}
                       </summary>
-                      <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                      <pre className="mt-2 max-h-56 overflow-auto rounded-lg border border-zinc-200 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-[#12151E] dark:text-zinc-300">
                         {JSON.stringify(gf.rawEgress, null, 2)}
                       </pre>
                     </details>

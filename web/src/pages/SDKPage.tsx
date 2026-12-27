@@ -78,10 +78,10 @@ export function SDKPage({
     <div className="mx-auto max-w-6xl space-y-5">
       <div className={`${CLS.card} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300"><Package className="h-4 w-4" /></div>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400"><Package className="h-4 w-4" /></div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold">{sdk.title}</h2>
-            <code className="font-mono text-xs text-slate-500 dark:text-zinc-400">{sdk.pkgPath}</code>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{sdk.title}</h2>
+            <code className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{sdk.pkgPath}</code>
           </div>
         </div>
         {embedded ? (
@@ -96,10 +96,10 @@ export function SDKPage({
       </div>
 
       <div className={`${CLS.card} overflow-hidden`}>
-        <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold dark:border-zinc-800">{t('SDK 方法与接口速查', 'SDK Methods & Endpoints')}</div>
+        <div className="border-b border-zinc-200/80 px-4 py-3 text-xs font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-100">{t('SDK 方法与接口速查', 'SDK Methods & Endpoints')}</div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950">
+            <thead className="border-b border-zinc-200/80 bg-[#F7F8FB] dark:border-zinc-800 dark:bg-[#12151E]">
               <tr>
                 <th className={CLS.th}>{t('能力', 'Capability')}</th>
                 <th className={CLS.th}>Go SDK</th>
@@ -108,14 +108,14 @@ export function SDKPage({
                 <th className={CLS.th}>{t('对应端点', 'Endpoint')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {sdkMatrix.map(([id, cap, goM, tsM, pyM, ep]) => (
                 <tr key={id} className={CLS.tr}>
-                  <td className="whitespace-nowrap px-3.5 py-2 text-slate-700 dark:text-zinc-200">{cap}</td>
-                  <td className="px-3.5 py-2 font-mono text-xs text-blue-700 dark:text-blue-300">{goM}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2 text-zinc-700 dark:text-zinc-200">{cap}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-indigo-700 dark:text-indigo-300">{goM}</td>
                   <td className="px-3.5 py-2 font-mono text-xs text-emerald-700 dark:text-emerald-300">{tsM}</td>
                   <td className="px-3.5 py-2 font-mono text-xs text-amber-700 dark:text-amber-300">{pyM}</td>
-                  <td className="px-3.5 py-2 font-mono text-xs text-slate-600 dark:text-zinc-400">{ep}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-zinc-600 dark:text-zinc-400">{ep}</td>
                 </tr>
               ))}
             </tbody>
@@ -130,21 +130,21 @@ export function SDKPage({
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <header className={CLS.header}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             {standalone && (
               <a
                 href={APP_HOME}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:bg-[#161923] dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> {brandName}
               </a>
             )}
             <h1 className="text-[17px] font-semibold tracking-tight">{t('SDK 集成', 'SDK Integration')}</h1>
             <Badge mono size="md">Base: {originBase}</Badge>
-            <a href={`${FULL_RPC_BASE}/docs`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"><ExternalLink className="h-3 w-3" /> {t('JSON-RPC 文档', 'JSON-RPC Docs')}</a>
+            <a href={`${FULL_RPC_BASE}/docs`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-indigo-200/80 bg-indigo-50/80 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"><ExternalLink className="h-3 w-3" /> {t('JSON-RPC 文档', 'JSON-RPC Docs')}</a>
           </div>
           <div className="flex items-center gap-2 text-xs">
             {tasks.length > 0 && (

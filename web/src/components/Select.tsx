@@ -13,6 +13,7 @@ export interface SelectOption<V extends string = string> {
 }
 
 export interface SelectProps<V extends string = string> {
+  id?: string;
   value: V;
   onChange: (value: V) => void;
   options: readonly SelectOption<V>[];
@@ -31,6 +32,8 @@ export interface SelectProps<V extends string = string> {
   className?: string;
   triggerClassName?: string;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
   mono?: boolean;
 }
 
@@ -44,6 +47,7 @@ function optionText(opt: SelectOption): string {
 }
 
 export function Select<V extends string = string>({
+  id,
   value,
   onChange,
   options,
@@ -62,6 +66,8 @@ export function Select<V extends string = string>({
   className = '',
   triggerClassName = '',
   ariaLabel,
+  ariaDescribedBy,
+  ariaInvalid = false,
   mono = false,
 }: SelectProps<V>) {
   const { t } = useI18n();
@@ -95,13 +101,13 @@ export function Select<V extends string = string>({
     const update = () => {
       const rect = rootRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const minW = menuMinWidth ?? Math.min(220, Math.max(rect.width, 140));
+      const minW = menuMinWidth ?? Math.min(240, Math.max(rect.width, 152));
       const width = Math.min(window.innerWidth - 16, Math.max(rect.width, minW));
       const rawLeft = align === 'right' ? rect.right - width : rect.left;
       const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
-      const searchHeight = showSearch ? 44 : 0;
+      const searchHeight = showSearch ? 46 : 0;
       const measuredH = menuRef.current?.offsetHeight;
-      const estMenuHeight = measuredH ?? Math.min(256 + searchHeight + 12, filtered.length * 34 + searchHeight + 16);
+      const estMenuHeight = measuredH ?? Math.min(264 + searchHeight + 12, filtered.length * 36 + searchHeight + 16);
       const spaceBelow = window.innerHeight - rect.bottom - 10;
       const spaceAbove = rect.top - 10;
       const placeAbove = placement === 'top'
@@ -110,7 +116,7 @@ export function Select<V extends string = string>({
           ? false
           : spaceBelow < Math.min(estMenuHeight, 200) && spaceAbove > spaceBelow;
       const avail = Math.max(120, placeAbove ? spaceAbove : spaceBelow);
-      const maxListHeight = Math.min(256, Math.max(96, avail - searchHeight - 12));
+      const maxListHeight = Math.min(264, Math.max(96, avail - searchHeight - 12));
       const finalMenuH = Math.min(estMenuHeight, maxListHeight + searchHeight + 12);
       const top = placeAbove
         ? Math.max(8, rect.top - finalMenuH - 6)
@@ -205,8 +211,8 @@ export function Select<V extends string = string>({
 
   const isPill = variant === 'pill';
   const sizeCls = size === 'xs'
-    ? 'rounded-md border-zinc-200 px-2 py-1 text-xs'
-    : 'rounded-lg border-zinc-200 px-2.5 py-1.5 text-xs';
+    ? 'h-7 rounded-md px-2.5 text-xs'
+    : 'min-h-[34px] rounded-md px-3 py-1.5 text-[13px]';
 
   const triggerText = renderTriggerLabel
     ? renderTriggerLabel(selectedOption)
@@ -214,52 +220,59 @@ export function Select<V extends string = string>({
       ? selectedOption.label
       : (placeholder ?? t('请选择...', 'Select...'));
 
+  const invalidCls = ariaInvalid
+    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/70'
+    : 'border-zinc-200/95 hover:border-zinc-300 focus:border-indigo-500/70 focus:ring-indigo-500/20 dark:border-zinc-800 dark:hover:border-zinc-700 dark:focus:border-indigo-400/70';
+
   return (
     <div ref={rootRef} className={`relative ${isPill ? 'inline-block' : ''} ${className}`}>
       <button
+        id={id}
         ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => { if (!disabled) { setOpen((o) => !o); setSearch(''); } }}
         onKeyDown={handleKeyDown}
         className={isPill
-          ? `inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11.5px] font-medium transition-colors focus:ring-2 focus:ring-zinc-900/15 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${open ? 'border-zinc-900 ring-2 ring-zinc-900/10 dark:border-zinc-400' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
-          : `flex w-full items-center justify-between gap-2 border bg-white text-left transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 disabled:opacity-70 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500 ${sizeCls} ${open ? 'border-zinc-900 ring-2 ring-zinc-900/10 dark:border-zinc-400' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
+          ? `inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-left text-xs font-medium transition-colors focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${open ? 'border-indigo-500/70 ring-2 ring-indigo-500/15 dark:border-indigo-400/70' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
+          : `flex w-full items-center justify-between gap-2 border bg-white text-left transition-colors focus:ring-2 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 disabled:opacity-70 dark:bg-[#161923] dark:text-zinc-100 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-400 ${sizeCls} ${invalidCls} ${open ? 'border-indigo-500/70 ring-2 ring-indigo-500/15 dark:border-indigo-400/70' : ''} ${mono ? 'font-mono' : ''} ${triggerClassName}`
         }
       >
         {leading}
         <span className={isPill
           ? 'min-w-0 truncate'
-          : `min-w-0 flex-1 truncate ${selectedOption ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 dark:text-zinc-500'}`
+          : `min-w-0 flex-1 truncate ${selectedOption ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'}`
         }>
           {triggerText}
         </span>
-        <ChevronsUpDown className={`${isPill ? 'h-3 w-3 opacity-65' : 'h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500'} shrink-0`} />
+        <ChevronsUpDown className={`${isPill ? 'h-3 w-3 opacity-70' : 'h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400'} shrink-0`} />
       </button>
 
       {open && menuPos && createPortal(
         <div
           ref={menuRef}
           style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, width: menuPos.width }}
-          className="apex-popover-in z-[70] overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] ring-1 ring-black/5 dark:border-zinc-800 dark:bg-zinc-900 dark:ring-black/40"
+          className="apex-popover-in z-[70] overflow-hidden rounded-lg border border-zinc-200/90 bg-white p-1.5 shadow-[0_14px_36px_-10px_rgba(15,23,42,0.16)] ring-1 ring-black/[0.04] dark:border-zinc-800 dark:bg-[#171B26] dark:ring-white/[0.05]"
         >
           {showSearch && (
-            <div className="mb-1 border-b border-zinc-100 px-1 pt-0.5 pb-1.5 dark:border-zinc-800">
+            <div className="mb-1.5 border-b border-zinc-100 px-1 pt-0.5 pb-1.5 dark:border-zinc-800">
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
                 <input
                   ref={inputRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder={searchPlaceholder ?? t('搜索选项...', 'Search options...')}
-                  className="w-full rounded-md border border-zinc-200 bg-zinc-50 py-1 pr-6 pl-7 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-500 dark:focus:bg-zinc-950"
+                  className="w-full rounded-md border border-zinc-200 bg-[#F7F8FB] py-1.5 pr-6 pl-8 text-xs text-zinc-900 placeholder:text-zinc-500 outline-none focus:border-indigo-500/70 focus:bg-white dark:border-zinc-700/80 dark:bg-[#0D1017] dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400/70"
                 />
                 {search && (
-                  <button type="button" onClick={() => setSearch('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200">
+                  <button type="button" aria-label={t('清空搜索', 'Clear search')} onClick={() => setSearch('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100">
                     <X className="h-3 w-3" />
                   </button>
                 )}
@@ -283,13 +296,13 @@ export function Select<V extends string = string>({
                   aria-selected={selected}
                   onMouseEnter={() => { if (!opt.disabled) setActiveIdx(idx); }}
                   onClick={() => commit(opt)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
                     opt.disabled
                       ? 'cursor-not-allowed text-zinc-400 opacity-50 dark:text-zinc-500'
                       : selected
-                        ? 'bg-zinc-100 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50'
+                        ? 'bg-indigo-50/85 font-medium text-indigo-950 dark:bg-indigo-500/15 dark:text-indigo-100'
                         : highlighted
-                          ? 'bg-zinc-100/80 text-zinc-900 dark:bg-zinc-800/70 dark:text-zinc-100'
+                          ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800/80 dark:text-zinc-50'
                           : 'text-zinc-700 hover:bg-zinc-100/80 dark:text-zinc-300 dark:hover:bg-zinc-800/70'
                   }`}
                 >
@@ -299,12 +312,12 @@ export function Select<V extends string = string>({
                       {opt.badge}
                     </div>
                     {opt.description && (
-                      <div className="mt-0.5 truncate text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
+                      <div className="mt-0.5 truncate text-[11.5px] font-normal text-zinc-500 dark:text-zinc-400">
                         {opt.description}
                       </div>
                     )}
                   </div>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-zinc-900 dark:text-zinc-100" />}
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
                 </button>
               );
             })}

@@ -6,18 +6,18 @@ import type { SwarmMemberView, SwarmSnapshot } from '../types/api';
 export function memberDotClass(m: SwarmMemberView): string {
   switch (String(m.state || '')) {
     case 'working':
-      return 'animate-pulse bg-slate-900 dark:bg-zinc-100';
+      return 'animate-pulse bg-emerald-500 dark:bg-emerald-400';
     case 'blocked':
       return 'animate-pulse bg-amber-500 ring-2 ring-amber-500/25 dark:bg-amber-400';
     case 'starting':
-      return 'animate-pulse bg-slate-400 dark:bg-zinc-500';
+      return 'animate-pulse bg-zinc-400 dark:bg-zinc-500';
     case 'waiting':
-      return m.done ? 'bg-slate-900 dark:bg-zinc-200' : 'bg-slate-400/70 dark:bg-zinc-500';
+      return m.done ? 'bg-zinc-500 dark:bg-zinc-300' : 'bg-zinc-400/70 dark:bg-zinc-500';
     case 'stopped':
     case 'killed':
-      return 'bg-slate-300 dark:bg-zinc-700';
+      return 'bg-zinc-300 dark:bg-zinc-700';
     default:
-      return 'bg-slate-400';
+      return 'bg-zinc-400';
   }
 }
 
@@ -67,7 +67,7 @@ export function SwarmStatusStrip({
       tabIndex={0}
       onClick={() => onOpenPanel(summary.asks > 0 ? 'board' : 'overview')}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenPanel(summary.asks > 0 ? 'board' : 'overview'); } }}
-      className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs backdrop-blur-xs transition hover:border-zinc-300 hover:bg-zinc-50/90 dark:border-zinc-800 dark:bg-zinc-900/95 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80"
+      className="group flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-zinc-200/90 bg-white px-3.5 py-2 text-xs transition hover:border-indigo-300/80 hover:bg-zinc-50/70 dark:border-zinc-800/90 dark:bg-[#151822] dark:hover:border-indigo-500/40 dark:hover:bg-[#191D2A]"
     >
       <div className="flex shrink-0 items-center gap-1">
         {summary.live.slice(0, 8).map((m) => (
@@ -78,16 +78,16 @@ export function SwarmStatusStrip({
           />
         ))}
         {summary.live.length > 8 && (
-          <span className="ml-0.5 font-mono text-[10.5px] tabular-nums text-slate-400">+{summary.live.length - 8}</span>
+          <span className="ml-0.5 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">+{summary.live.length - 8}</span>
         )}
       </div>
 
-      <span className="max-w-[240px] truncate font-semibold text-slate-900 dark:text-zinc-100" title={swarm.title}>
+      <span className="max-w-[240px] truncate font-semibold text-zinc-900 dark:text-zinc-100" title={swarm.title}>
         {swarm.title}
       </span>
 
       {statusParts.length > 0 && (
-        <span className="hidden shrink-0 text-slate-500 sm:inline dark:text-zinc-400">
+        <span className="hidden shrink-0 text-zinc-500 sm:inline dark:text-zinc-400">
           {statusParts.join(' · ')}
         </span>
       )}
@@ -110,7 +110,7 @@ export function SwarmStatusStrip({
       )}
 
       {summary.workers.length > 0 && !isDone && (
-        <div className="inline-flex shrink-0 items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+        <div className="inline-flex shrink-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
           <svg width="14" height="14" viewBox="0 0 14 14" className="-rotate-90">
             <circle cx="7" cy="7" r={r} fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.18" />
             {progress > 0 && (
@@ -124,7 +124,7 @@ export function SwarmStatusStrip({
                 strokeDasharray={circ}
                 strokeDashoffset={dashOffset}
                 strokeLinecap="round"
-                className="text-slate-900 transition-all duration-300 dark:text-zinc-100"
+                className="text-indigo-600 transition-all duration-300 dark:text-indigo-400"
               />
             )}
           </svg>
@@ -134,7 +134,7 @@ export function SwarmStatusStrip({
         </div>
       )}
 
-      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-600 dark:group-hover:text-zinc-300" />
+      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-zinc-800 dark:text-zinc-400 dark:group-hover:text-zinc-200" />
     </div>
   );
 }

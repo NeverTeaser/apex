@@ -4,7 +4,7 @@ import {
   Loader2, MemoryStick, Pause, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2, Zap,
 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
-import { Badge, Btn, CLS, PageHeader, Select } from '../components/ui';
+import { Badge, Btn, PageHeader, Select } from '../components/ui';
 import { hubAPI } from '../lib/api';
 import { formatBytes, formatTime, runnerDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -182,9 +182,9 @@ export function SystemResourcesPage({
       <button
         type="button"
         onClick={() => setAutoPoll((v) => !v)}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${autoPoll ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-slate-200 bg-white text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'}`}
+        className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${autoPoll ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'}`}
       >
-        <span className={`h-1.5 w-1.5 rounded-full ${autoPoll ? 'animate-pulse bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+        <span className={`h-1.5 w-1.5 rounded-full ${autoPoll ? 'animate-pulse bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'}`} />
         {autoPoll ? t('自动刷新 10s', 'Auto 10s') : t('已暂停', 'Paused')}
       </button>
       <Btn onClick={() => void load(true)} disabled={refreshing}>
@@ -194,7 +194,7 @@ export function SystemResourcesPage({
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         title={t('系统资源', 'System Resources')}
         icon={<Server className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
@@ -204,35 +204,22 @@ export function SystemResourcesPage({
         actions={pollControls}
       />
 
-      <div className="flex-1 space-y-5 overflow-y-auto px-7 py-5">
+      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5 sm:px-8">
         {loading && !data ? (
-          <div aria-hidden="true" className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div aria-hidden="true" className="space-y-6">
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
               {Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className={`${CLS.card} space-y-3 p-4`}>
-                  <div className="flex items-center justify-between">
-                    <div className="h-3.5 w-24 animate-pulse rounded bg-slate-200/80 dark:bg-zinc-800" />
-                    <div className="h-3.5 w-10 animate-pulse rounded bg-slate-200/70 dark:bg-zinc-800" />
-                  </div>
-                  <div className="h-7 w-2/3 animate-pulse rounded bg-slate-200/80 dark:bg-zinc-800" />
-                  <div className="h-1.5 w-full animate-pulse rounded-full bg-slate-100 dark:bg-zinc-800" />
-                  <div className="h-3 w-1/2 animate-pulse rounded bg-slate-100 dark:bg-zinc-800/70" />
+                <div key={i} className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#151822]">
+                  <div className="h-3.5 w-24 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800" />
+                  <div className="h-7 w-2/3 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800" />
+                  <div className="h-1.5 w-full animate-pulse rounded-full bg-zinc-100 dark:bg-zinc-800" />
                 </div>
               ))}
             </div>
-            <div className={`${CLS.card} space-y-3 p-4`}>
-              <div className="h-4 w-36 animate-pulse rounded bg-slate-200/80 dark:bg-zinc-800" />
+            <div className="space-y-3 rounded-xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/80 dark:bg-[#151822]">
+              <div className="h-4 w-36 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800" />
               {Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="h-9 w-full animate-pulse rounded bg-slate-100 dark:bg-zinc-800/70" />
-              ))}
-            </div>
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              {Array.from({ length: 2 }, (_, i) => (
-                <div key={i} className={`${CLS.card} space-y-3 p-4`}>
-                  <div className="h-4 w-32 animate-pulse rounded bg-slate-200/80 dark:bg-zinc-800" />
-                  <div className="h-10 w-full animate-pulse rounded bg-slate-100 dark:bg-zinc-800/70" />
-                  <div className="h-10 w-full animate-pulse rounded bg-slate-100 dark:bg-zinc-800/70" />
-                </div>
+                <div key={i} className="h-9 w-full animate-pulse rounded bg-zinc-100/80 dark:bg-zinc-800/70" />
               ))}
             </div>
           </div>
@@ -244,7 +231,7 @@ export function SystemResourcesPage({
                 {alerts.map((al, idx) => (
                   <div
                     key={`${al.code}-${idx}`}
-                    className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-medium ${al.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'}`}
+                    className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-medium ${al.level === 'critical' ? 'border-red-200 bg-red-50/80 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300' : 'border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'}`}
                   >
                     {al.level === 'critical' ? <ShieldAlert className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
                     <span>{al.message}</span>
@@ -260,24 +247,24 @@ export function SystemResourcesPage({
               </div>
             )}
 
-            {/* 4 Equal-Height Overview Cards */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {/* Elevated Metric Cards */}
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
               {/* CPU */}
-              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><Cpu className="h-3.5 w-3.5 text-slate-400" /> {t('CPU 资源', 'CPU')}</span>
+              <div className="flex flex-col justify-between rounded-xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 font-medium"><Cpu className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> {t('CPU 资源', 'CPU')}</span>
                   {pool && pool.capacity_cpu_millicores > 0 && (
-                    <span className={`font-mono text-xs font-medium ${pool.cpu_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.cpu_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-zinc-300'}`}>{pool.cpu_utilization_pct.toFixed(1)}%</span>
+                    <span className={`font-mono text-xs font-medium tabular-nums ${pool.cpu_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.cpu_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'}`}>{pool.cpu_utilization_pct.toFixed(1)}%</span>
                   )}
                 </div>
-                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{fmtCores(pool?.allocated_cpu_millicores ?? 0)}</span>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400">/ {pool?.capacity_cpu_millicores ? `${fmtCores(pool.capacity_cpu_millicores)} ${t('核', 'cores')}` : t('未知', 'unknown')}</span>
+                <div className="mt-2.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{fmtCores(pool?.allocated_cpu_millicores ?? 0)}</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">/ {pool?.capacity_cpu_millicores ? `${fmtCores(pool.capacity_cpu_millicores)} ${t('核', 'cores')}` : t('未知', 'unknown')}</span>
                 </div>
-                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                   <div className={`h-full rounded-full transition-all ${meterColor(pool?.cpu_utilization_pct ?? 0)}`} style={{ width: `${Math.min(100, pool?.cpu_utilization_pct ?? 0)}%` }} />
                 </div>
-                <div className="mt-2.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-2 truncate text-xs text-zinc-500 dark:text-zinc-400">
                   {pool?.capacity_cpu_millicores
                     ? t('可用 {avail} 核', '{avail} cores free', { avail: fmtCores(pool.available_cpu_millicores) })
                     : t('已分配 {cpu} 核', '{cpu} cores used', { cpu: fmtCores(pool?.allocated_cpu_millicores ?? 0) })}
@@ -285,21 +272,21 @@ export function SystemResourcesPage({
               </div>
 
               {/* Memory */}
-              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><MemoryStick className="h-3.5 w-3.5 text-slate-400" /> {t('内存资源', 'Memory')}</span>
+              <div className="flex flex-col justify-between rounded-xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 font-medium"><MemoryStick className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> {t('内存资源', 'Memory')}</span>
                   {pool && pool.capacity_memory_bytes > 0 && (
-                    <span className={`font-mono text-xs font-medium ${pool.memory_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.memory_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-zinc-300'}`}>{pool.memory_utilization_pct.toFixed(1)}%</span>
+                    <span className={`font-mono text-xs font-medium tabular-nums ${pool.memory_utilization_pct >= 85 ? 'text-red-600 dark:text-red-400' : pool.memory_utilization_pct >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'}`}>{pool.memory_utilization_pct.toFixed(1)}%</span>
                   )}
                 </div>
-                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{fmtGiB(pool?.allocated_memory_bytes ?? 0)}</span>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400">/ {pool?.capacity_memory_bytes ? fmtGiB(pool.capacity_memory_bytes) : t('未知', 'unknown')}</span>
+                <div className="mt-2.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{fmtGiB(pool?.allocated_memory_bytes ?? 0)}</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">/ {pool?.capacity_memory_bytes ? fmtGiB(pool.capacity_memory_bytes) : t('未知', 'unknown')}</span>
                 </div>
-                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                   <div className={`h-full rounded-full transition-all ${meterColor(pool?.memory_utilization_pct ?? 0)}`} style={{ width: `${Math.min(100, pool?.memory_utilization_pct ?? 0)}%` }} />
                 </div>
-                <div className="mt-2.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-2 truncate text-xs text-zinc-500 dark:text-zinc-400">
                   {pool?.capacity_memory_bytes
                     ? t('可用 {avail} · Worker {r}/{t}', '{avail} free · {r}/{t} workers', { avail: fmtGiB(pool.available_memory_bytes), r: pool.ready_worker_count, t: pool.worker_count })
                     : t('Worker {r}/{t} 就绪', '{r}/{t} workers ready', { r: pool?.ready_worker_count ?? 0, t: pool?.worker_count ?? 0 })}
@@ -307,39 +294,39 @@ export function SystemResourcesPage({
               </div>
 
               {/* Instances */}
-              <div className={`${CLS.card} flex flex-col justify-between p-4`}>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><Zap className="h-3.5 w-3.5 text-slate-400" /> {t('运行实例', 'Instances')}</span>
+              <div className="flex flex-col justify-between rounded-xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 font-medium"><Zap className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> {t('运行实例', 'Instances')}</span>
                   {(pool?.active_runs ?? 0) > 0 && <span className="font-mono text-xs font-medium text-amber-600 dark:text-amber-400">{t('{n} 执行中', '{n} running', { n: pool?.active_runs ?? 0 })}</span>}
                 </div>
-                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{pool?.running_tasks ?? 0}</span>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400">/ {pool?.total_tasks ?? 0} {t('实例', 'total')}</span>
+                <div className="mt-2.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{pool?.running_tasks ?? 0}</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">/ {pool?.total_tasks ?? 0} {t('实例', 'total')}</span>
                 </div>
-                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
-                  <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${Math.min(100, runningPct)}%` }} />
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                  <div className="h-full rounded-full bg-indigo-500 transition-all dark:bg-indigo-400" style={{ width: `${Math.min(100, runningPct)}%` }} />
                 </div>
-                <div className="mt-2.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-2 truncate text-xs text-zinc-500 dark:text-zinc-400">
                   {t('休眠 {s} · 在线 {o} · 执行中 {a}', 'Suspended {s} · Online {o} · Active {a}', { s: pool?.suspended_tasks ?? 0, o: pool?.online_bridges ?? 0, a: pool?.active_runs ?? 0 })}
                 </div>
               </div>
 
               {/* Platform Services */}
-              <div title={serviceSummaryTip} className={`${CLS.card} flex flex-col justify-between p-4`}>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-medium"><ShieldCheck className="h-3.5 w-3.5 text-slate-400" /> {t('平台服务', 'Services')}</span>
+              <div title={serviceSummaryTip} className="flex flex-col justify-between rounded-xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 font-medium"><ShieldCheck className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" /> {t('平台服务', 'Services')}</span>
                   <span className={`text-xs font-medium ${healthyServices === 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
                     {healthyServices === 4 ? t('正常', 'Healthy') : t('异常', 'Degraded')}
                   </span>
                 </div>
-                <div className="mt-3 flex items-baseline gap-1.5 font-mono">
-                  <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{healthyServices}</span>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400">/ 4 {t('组件就绪', 'ready')}</span>
+                <div className="mt-2.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{healthyServices}</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">/ 4 {t('组件就绪', 'ready')}</span>
                 </div>
-                <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                   <div className={`h-full rounded-full transition-all ${healthyServices === 4 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(healthyServices / 4) * 100}%` }} />
                 </div>
-                <div className="mt-2.5 flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="mt-2 flex items-center gap-2.5 text-xs text-zinc-500 dark:text-zinc-400">
                   <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${pgReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />PG</span>
                   <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${minioReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />MinIO</span>
                   <span className="inline-flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${haReady ? 'bg-emerald-500' : 'bg-amber-500'}`} />HA</span>
@@ -348,13 +335,13 @@ export function SystemResourcesPage({
               </div>
             </div>
 
-            {/* Running Instances Table */}
-            <div className={`${CLS.card} overflow-hidden`}>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
+            {/* Running Instances Card */}
+            <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-[#151822]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/70 px-5 py-3.5 dark:border-zinc-800/80">
                 <div className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-slate-400" />
-                  <h2 className="text-sm font-semibold">{t('运行中', 'Running')}</h2>
-                  <span className="font-mono text-xs text-slate-500 dark:text-zinc-400">{runningList.length}</span>
+                  <Activity className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+                  <h2 className="text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">{t('运行中', 'Running')}</h2>
+                  <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{runningList.length}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
@@ -379,61 +366,64 @@ export function SystemResourcesPage({
               </div>
 
               {!runningList.length ? (
-                <div className="py-12 text-center text-xs text-slate-500 dark:text-zinc-400">
+                <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
                   {t('当前无运行中实例', 'No running instances')}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400">
+                    <thead className="border-b border-zinc-200/70 bg-zinc-50/80 text-[11.5px] font-medium text-zinc-500 dark:border-zinc-800/80 dark:bg-zinc-900/50 dark:text-zinc-400">
                       <tr>
-                        <th className="whitespace-nowrap px-4 py-2.5">{t('实例', 'Instance')}</th>
+                        <th className="whitespace-nowrap px-5 py-2.5">{t('实例', 'Instance')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5 text-center">{t('空间', 'Space')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5 text-center">{t('运行时', 'Runtime')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5 text-center">{t('资源', 'Resources')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5 text-center">{t('状态', 'Status')}</th>
                         <th className="whitespace-nowrap px-3 py-2.5 text-center">{t('空闲', 'Idle')}</th>
-                        <th className="whitespace-nowrap px-4 py-2.5 text-center">{t('操作', 'Actions')}</th>
+                        <th className="whitespace-nowrap px-5 py-2.5 text-center">{t('操作', 'Actions')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
                       {runningList.map((sb) => {
                         const rowKey = `${sb.atespace}/${sb.task_name}`;
                         const isBusy = busyTaskKey === rowKey;
                         const canOpen = sb.atespace === activeTenant;
                         return (
-                          <tr key={rowKey} className="transition hover:bg-slate-50/70 dark:hover:bg-zinc-800/40">
-                            <td className="max-w-[240px] px-4 py-2.5">
+                          <tr key={rowKey} className="transition hover:bg-zinc-50/90 dark:hover:bg-zinc-800/35">
+                            <td className="max-w-[260px] px-5 py-3">
                               {canOpen ? (
-                                <button type="button" onClick={() => onOpenAgent(sb.task_name)} className="inline-flex max-w-full items-center gap-1 truncate font-mono font-medium text-slate-800 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400">
+                                <button type="button" onClick={() => onOpenAgent(sb.task_name)} className="inline-flex max-w-full items-center gap-1 truncate font-mono font-medium text-zinc-900 hover:text-indigo-600 hover:underline dark:text-zinc-100 dark:hover:text-indigo-400">
                                   <span className="truncate">{sb.task_name}</span>
-                                  <ArrowUpRight className="h-3 w-3 shrink-0 opacity-50" />
+                                  <ArrowUpRight className="h-3 w-3 shrink-0 opacity-60" />
                                 </button>
                               ) : (
-                                <span className="block truncate font-mono font-medium text-slate-800 dark:text-zinc-100">{sb.task_name}</span>
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="truncate font-mono font-medium text-zinc-700 dark:text-zinc-200">{sb.task_name}</span>
+                                  <Badge tone="amber">{t('其他空间', 'Other space')}</Badge>
+                                </div>
                               )}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-center font-mono text-slate-500">{sb.atespace || 'default'}</td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-center text-slate-600 dark:text-zinc-300">{runnerDisplayName(sb.runner, lang)}</td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-center font-mono text-slate-700 dark:text-zinc-200">{fmtCores(sb.cpu_millicores)}C / {fmtGiB(sb.memory_bytes)}</td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-center">
+                            <td className="whitespace-nowrap px-3 py-3 text-center font-mono text-zinc-500 dark:text-zinc-400">{sb.atespace || 'default'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-zinc-600 dark:text-zinc-300">{runnerDisplayName(sb.runner, lang)}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center font-mono tabular-nums text-zinc-700 dark:text-zinc-200">{fmtCores(sb.cpu_millicores)}C / {fmtGiB(sb.memory_bytes)}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center">
                               {sb.active_run ? (
                                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" />{t('执行中', 'Running')}</span>
                               ) : sb.bridge_online ? (
                                 <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{t('空闲', 'Idle')}</span>
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-zinc-400"><span className="h-1.5 w-1.5 rounded-full bg-slate-400" />{t('启动中', 'Starting')}</span>
+                                <span className="inline-flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400"><span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />{t('启动中', 'Starting')}</span>
                               )}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-center font-mono text-slate-500">
+                            <td className="whitespace-nowrap px-3 py-3 text-center font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                               {sb.active_run ? '—' : fmtIdle(sb.idle_seconds, isZh)}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-2.5 text-center">
-                              <div className="inline-flex items-center gap-1.5">
-                                <Btn size="xs" disabled={isBusy || sb.active_run || !canOpen} title={!canOpen ? t('请先切换至对应空间', 'Switch to that space first') : sb.active_run ? t('执行中不可休眠', 'Cannot suspend while running') : t('休眠实例', 'Suspend instance')} onClick={() => void handleSuspendOne(sb)}>
+                            <td className="whitespace-nowrap px-5 py-3 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                <Btn variant="ghost" size="xs" disabled={isBusy || sb.active_run || !canOpen} title={!canOpen ? t('请先切换至对应空间', 'Switch to that space first') : sb.active_run ? t('执行中不可休眠', 'Cannot suspend while running') : t('休眠实例', 'Suspend instance')} onClick={() => void handleSuspendOne(sb)}>
                                   <Pause className="h-3 w-3" /> {t('休眠', 'Suspend')}
                                 </Btn>
-                                <Btn variant="danger" size="icon" disabled={isBusy || !canOpen} aria-label={t('删除实例', 'Delete instance')} title={t('删除实例', 'Delete instance')} onClick={() => void handleDeleteOne(sb)}>
+                                <Btn variant="ghost" size="icon" className="hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400" disabled={isBusy || !canOpen} aria-label={t('删除实例', 'Delete instance')} title={t('删除实例', 'Delete instance')} onClick={() => void handleDeleteOne(sb)}>
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Btn>
                               </div>
@@ -447,35 +437,35 @@ export function SystemResourcesPage({
               )}
             </div>
 
-            {/* Worker Pods + Cluster Nodes */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Worker Pods + Cluster Nodes Cards */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {/* Worker Pods */}
-              <div className={`${CLS.card} overflow-hidden`}>
-                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
+              <div className="rounded-xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Server className="h-4 w-4 text-slate-400" />
-                    <h2 className="text-sm font-semibold">{t('Worker 节点', 'Worker Pods')}</h2>
-                    <span className="font-mono text-xs text-slate-500 dark:text-zinc-400">{workers.length}</span>
+                    <Server className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+                    <h2 className="text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">{t('Worker 节点', 'Worker Pods')}</h2>
+                    <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{workers.length}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{fmtCores(pool?.capacity_cpu_millicores ?? 0)}C · {fmtGiB(pool?.capacity_memory_bytes ?? 0)}</span>
+                  <span className="font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{fmtCores(pool?.capacity_cpu_millicores ?? 0)}C · {fmtGiB(pool?.capacity_memory_bytes ?? 0)}</span>
                 </div>
                 {!workers.length ? (
-                  <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">{t('未发现 Worker Pod', 'No worker pods found')}</div>
+                  <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">{t('未发现 Worker Pod', 'No worker pods found')}</div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                  <div className="divide-y divide-zinc-100 border-t border-zinc-200/70 dark:divide-zinc-800/60 dark:border-zinc-800/80">
                     {workers.map((w) => (
-                      <div key={`${w.namespace}/${w.name}`} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                      <div key={`${w.namespace}/${w.name}`} className="flex items-center justify-between gap-3 py-3 text-xs">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${w.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                            <span className="truncate font-mono font-medium text-slate-800 dark:text-zinc-100">{w.name}</span>
+                            <span className="truncate font-mono font-medium text-zinc-900 dark:text-zinc-100">{w.name}</span>
                             {!w.ready && <Badge tone="red">{w.phase || t('异常', 'NotReady')}</Badge>}
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+                          <div className="mt-0.5 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
                             {w.pool || 'ax-pool'} · {w.node_name || '—'} · {w.pod_ip || '—'}{w.restarts > 0 ? ` · ${t('重启 {n}', 'restarts {n}', { n: w.restarts })}` : ''}
                           </div>
                         </div>
-                        <div className="shrink-0 text-right font-mono text-xs text-slate-700 dark:text-zinc-200">
+                        <div className="shrink-0 text-right font-mono text-xs tabular-nums text-zinc-700 dark:text-zinc-200">
                           {fmtCores(w.cpu_limit_millicores)}C / {fmtGiB(w.memory_limit_bytes)}
                         </div>
                       </div>
@@ -485,33 +475,33 @@ export function SystemResourcesPage({
               </div>
 
               {/* Cluster Nodes */}
-              <div className={`${CLS.card} overflow-hidden`}>
-                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
+              <div className="rounded-xl border border-zinc-200/80 bg-white p-5 dark:border-zinc-800/80 dark:bg-[#151822]">
+                <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <HardDrive className="h-4 w-4 text-slate-400" />
-                    <h2 className="text-sm font-semibold">{t('集群节点', 'Cluster Nodes')}</h2>
-                    <span className="font-mono text-xs text-slate-500 dark:text-zinc-400">{nodes.length}</span>
+                    <HardDrive className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+                    <h2 className="text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">{t('集群节点', 'Cluster Nodes')}</h2>
+                    <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{nodes.length}</span>
                   </div>
                 </div>
                 {!nodes.length ? (
-                  <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">{t('暂无节点信息', 'No node info available')}</div>
+                  <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">{t('暂无节点信息', 'No node info available')}</div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                  <div className="divide-y divide-zinc-100 border-t border-zinc-200/70 dark:divide-zinc-800/60 dark:border-zinc-800/80">
                     {nodes.map((nd) => (
-                      <div key={nd.name} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                      <div key={nd.name} className="flex items-center justify-between gap-3 py-3 text-xs">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${nd.ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                            <span className="font-mono font-medium text-slate-800 dark:text-zinc-100">{nd.name}</span>
+                            <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">{nd.name}</span>
                             {!nd.ready && <Badge tone="red">NotReady</Badge>}
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+                          <div className="mt-0.5 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
                             {nd.kubelet_version || '—'}{nd.os_image ? ` · ${nd.os_image}` : ''}
                           </div>
                         </div>
-                        <div className="shrink-0 text-right font-mono text-xs text-slate-700 dark:text-zinc-200">
+                        <div className="shrink-0 text-right font-mono text-xs tabular-nums text-zinc-700 dark:text-zinc-200">
                           <div>{fmtCores(nd.cpu_allocatable_millicores)}C / {fmtGiB(nd.memory_allocatable_bytes)}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">{t('总 {c}C / {m}', 'Total {c}C / {m}', { c: fmtCores(nd.cpu_capacity_millicores), m: fmtGiB(nd.memory_capacity_bytes) })}</div>
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400">{t('总 {c}C / {m}', 'Total {c}C / {m}', { c: fmtCores(nd.cpu_capacity_millicores), m: fmtGiB(nd.memory_capacity_bytes) })}</div>
                         </div>
                       </div>
                     ))}

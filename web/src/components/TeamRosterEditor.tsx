@@ -148,11 +148,11 @@ export function TeamRosterEditor({
   };
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
+    <div className="space-y-2.5 rounded-xl border border-zinc-200/90 bg-[#F7F8FB] p-3 dark:border-zinc-800 dark:bg-[#0D1017]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Users className="h-3.5 w-3.5 text-slate-500" />
-          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">{t('预置专家名册', 'Preset Expert Roster')}</span>
+          <Users className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('预置专家名册', 'Preset Expert Roster')}</span>
           <Badge mono>{roster.length}</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -173,7 +173,7 @@ export function TeamRosterEditor({
       </div>
 
       {!roster.length ? (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 px-3 py-3 text-[11.5px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400">
+        <div className="rounded-lg border border-dashed border-zinc-200 bg-white px-3 py-3 text-[11.5px] text-zinc-500 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-400">
           {t('未配置固定专家时，协调者会在对话中按任务临时拆分角色；添加专家后，协作将优先按名册继承专属提示词、模型与能力。', 'Without a preset roster, the coordinator spawns ad-hoc workers per task. Add experts to bind reusable prompts, models, skills, and MCP servers.')}
         </div>
       ) : (
@@ -185,19 +185,19 @@ export function TeamRosterEditor({
             const skillCount = item.skill_ids?.length ?? 0;
             const mcpCount = boundMCPIDs.length;
             return (
-              <div key={idx} className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+              <div key={idx} className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#151822]">
                 <div className="flex items-center gap-2 px-3 py-2">
                   <button
                     type="button"
                     onClick={() => setExpandedIdx(isOpen ? null : idx)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
-                    {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
-                    <span className="shrink-0 font-mono text-xs font-semibold text-slate-900 dark:text-zinc-100">@{item.name || 'unnamed'}</span>
-                    {item.title && <span className="truncate text-xs text-slate-600 dark:text-zinc-300">{item.title}</span>}
+                    {isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-400" />}
+                    <span className="shrink-0 font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">@{item.name || 'unnamed'}</span>
+                    {item.title && <span className="truncate text-xs text-zinc-600 dark:text-zinc-300">{item.title}</span>}
                     <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
                       {item.runner && <Badge>{runnerDisplayName(item.runner, lang)}</Badge>}
-                      {skillCount > 0 && <Badge tone="blue">{skillCount} Skills</Badge>}
+                      {skillCount > 0 && <Badge tone="indigo">{skillCount} Skills</Badge>}
                       {mcpCount > 0 && <Badge tone="violet">{mcpCount} MCP</Badge>}
                       {item.auto_join && <Badge tone="emerald">{t('默认参与', 'Auto')}</Badge>}
                     </div>
@@ -206,14 +206,14 @@ export function TeamRosterEditor({
                     type="button"
                     onClick={() => removeItem(idx)}
                     aria-label={t('移除专家', 'Remove expert')}
-                    className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                    className="rounded p-1 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 {isOpen && (
-                  <div className="space-y-3 border-t border-slate-100 px-3 py-3 dark:border-zinc-800">
+                  <div className="space-y-3 border-t border-zinc-100 px-3 py-3 dark:border-zinc-800">
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <Field label={t('角色标识', 'Callsign')}>
                         <input
@@ -314,12 +314,12 @@ export function TeamRosterEditor({
                       </Field>
                     )}
 
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
                       <input
                         type="checkbox"
                         checked={Boolean(item.auto_join)}
                         onChange={(e) => updateItem(idx, { auto_join: e.target.checked })}
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+                        className="h-3.5 w-3.5 rounded border-zinc-300 accent-indigo-600 dark:border-zinc-600 dark:accent-indigo-400"
                       />
                       <span>{t('默认优先参与该团队协作', 'Prioritize joining team collaborations by default')}</span>
                     </label>

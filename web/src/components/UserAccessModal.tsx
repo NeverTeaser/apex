@@ -97,10 +97,10 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
       <form id="user-access" onSubmit={submit} autoComplete="off">
         <fieldset disabled={saving} className="min-w-0 space-y-4">
           {isAdmin && !target.user && (
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-zinc-800">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800/80">
               {(['new', 'existing'] as const).map((id) => (
                 <button key={id} type="button" aria-pressed={mode === id}
-                  className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-medium transition ${mode === id ? 'bg-white text-blue-700 shadow-xs dark:bg-zinc-900 dark:text-blue-400' : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                  className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-medium transition ${mode === id ? 'bg-white text-indigo-700 dark:bg-[#151822] dark:text-indigo-400' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
                   onClick={() => { setMode(id); setError(''); setShowPassword(false); }}>
                   {id === 'new' ? <UserPlus className="h-4 w-4" /> : <Users className="h-4 w-4" />}
                   {id === 'new' ? t('新建用户', 'New user') : t('已有用户', 'Existing user')}
@@ -124,7 +124,7 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
                     type={showPassword ? 'text' : 'password'} placeholder={t('至少 6 位', 'At least 6 characters')} className={`${CLS.input} pr-9`}
                     value={account.password} onChange={(e) => setAccount({ ...account, password: e.target.value })} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')}
-                    className="absolute inset-y-0 right-2 text-slate-500">{showPassword ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                    className="absolute inset-y-0 right-2 text-zinc-500 dark:text-zinc-400">{showPassword ? <EyeOff size={15} /> : <Eye size={15} />}</button>
                 </div>
               </Field>
               <Field label={t('平台角色', 'Platform role')}>
@@ -134,7 +134,7 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
               </Field>
             </div>
           ) : target.user ? (
-            <div className="flex items-center gap-2 text-sm font-semibold"><Users size={16} />{target.user.display_name || existing}<span className="text-xs font-normal text-slate-500">@{existing}</span></div>
+            <div className="flex items-center gap-2 text-sm font-semibold"><Users size={16} />{target.user.display_name || existing}<span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">@{existing}</span></div>
           ) : (
             <Field label={t('平台用户', 'Platform user')}>
               {isAdmin ? <Select searchable ariaLabel={t('平台用户', 'Platform user')} value={existing} onChange={setExisting} options={userOptions}
@@ -147,7 +147,7 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
               <ShieldCheck size={16} />{t('平台管理员拥有所有租户的管理权限。', 'Platform admins can manage every tenant.')}
             </div>
           ) : (
-            <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-zinc-800">
+            <div className="space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-800">
               <Field label={<span className="flex items-center gap-1.5"><Building2 size={14} />{t('绑定租户', 'Tenant')}</span>}>
                 <Select searchable ariaLabel={t('租户空间', 'Tenant')} value={tenant} options={tenantOptions}
                   placeholder={t('选择租户空间', 'Select a tenant')} onChange={(slug) => { setTenant(slug); setError(''); }} />
@@ -157,9 +157,9 @@ export function UserAccessModal({ target, tenants, users, isAdmin, onClose, onSa
                   <legend className={CLS.label}>{t('空间角色', 'Tenant role')}</legend>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {roles.map(({ id, label, detail }) => (
-                      <label key={id} className={`cursor-pointer rounded-lg border px-3 py-2.5 text-xs transition ${role === id ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-500/10' : 'border-slate-200 hover:border-slate-400 dark:border-zinc-700'}`}>
-                        <span className="flex items-center gap-2 font-semibold"><input type="radio" name="tenant-role" value={id} checked={role === id} onChange={() => setRole(id)} className="accent-blue-600" />{label}</span>
-                        <span className="mt-1.5 block text-[11px] leading-4 text-slate-500 dark:text-zinc-400">{detail}</span>
+                      <label key={id} className={`cursor-pointer rounded-lg border px-3 py-2.5 text-xs transition ${role === id ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-400 dark:bg-indigo-500/12' : 'border-zinc-200 hover:border-zinc-400 dark:border-zinc-700'}`}>
+                        <span className="flex items-center gap-2 font-semibold"><input type="radio" name="tenant-role" value={id} checked={role === id} onChange={() => setRole(id)} className="accent-indigo-600 dark:accent-indigo-400" />{label}</span>
+                        <span className="mt-1.5 block text-[11px] leading-4 text-zinc-500 dark:text-zinc-400">{detail}</span>
                       </label>
                     ))}
                   </div>

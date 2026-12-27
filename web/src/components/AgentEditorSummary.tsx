@@ -101,21 +101,21 @@ export function AgentEditorSummary({
   const showQuotaWarn = wsQuotaKnown && (!wsQuotaMatches || runnerImgMismatch);
 
   return (
-    <div className="flex max-h-[calc(100vh-104px)] flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <div className="flex max-h-[calc(100vh-116px)] flex-col overflow-hidden rounded-xl border border-zinc-200/85 bg-white dark:border-zinc-800/90 dark:bg-[#151822]">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200/80 bg-[#F7F8FB] px-5 py-3.5 dark:border-zinc-800 dark:bg-[#171B26]">
         <div className="flex items-center gap-2">
-          <Cpu className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('配置总览', 'Configuration Summary')}</span>
+          <Cpu className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span className="text-[13px] font-semibold text-zinc-950 dark:text-zinc-50">{t('部署配置清单', 'Deployment Spec')}</span>
         </div>
         <div className="flex items-center gap-1.5">
           {isFormDirty && !deploy.active && <Badge tone="amber">{t('未保存', 'Unsaved')}</Badge>}
-          <Badge tone="slate">{isRecreate ? t('更新', 'Edit') : t('新建', 'New')}</Badge>
+          <Badge tone="indigo">{isRecreate ? t('更新', 'Edit') : t('新建', 'New')}</Badge>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5">
       {/* Core Specs */}
-      <div className="space-y-2.5 border-b border-zinc-200 px-4 py-3.5 text-xs dark:border-zinc-800">
+      <div className="space-y-2.5 border-b border-zinc-100 py-4 text-xs dark:border-zinc-800/80">
         <button
           type="button"
           onClick={() => onJumpSection('basic')}
@@ -198,7 +198,7 @@ export function AgentEditorSummary({
       </div>
 
       {/* Capabilities & Policies */}
-      <div className="space-y-3 px-4 py-3.5 text-xs">
+      <div className="space-y-3 py-4 text-xs">
         <button
           type="button"
           onClick={() => onJumpSection('prompt')}
@@ -365,29 +365,29 @@ export function AgentEditorSummary({
       </div>
 
       {/* Action Footer */}
-      <div className="shrink-0 space-y-2.5 border-t border-zinc-200 bg-[#fafafa] px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/40">
+      <div className="shrink-0 space-y-2.5 border-t border-zinc-200/80 bg-[#F7F8FB] px-5 py-3.5 dark:border-zinc-800 dark:bg-[#10131B]">
         {deploy.active && (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+            <div className="flex items-center justify-between font-mono text-[11.5px] text-zinc-600 dark:text-zinc-300">
               <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-900 dark:text-zinc-100" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-400" />
                 {isRecreate ? t('更新应用中...', 'Applying changes...') : t('部署中...', 'Deploying...')}
               </span>
               <span>{deploy.sec}s · {deploy.pct}%</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-              <div className="h-full rounded-full bg-zinc-900 transition-all duration-300 dark:bg-zinc-100" style={{ width: `${deploy.pct}%` }} />
+              <div className="h-full rounded-full bg-indigo-600 transition-all duration-300 dark:bg-indigo-400" style={{ width: `${deploy.pct}%` }} />
             </div>
           </div>
         )}
-        <div className="flex flex-col gap-2">
-          <Btn variant="primary" className="w-full" disabled={deploy.active} onClick={onSubmit}>
+        <div className="flex items-center justify-end gap-2">
+          <Btn disabled={deploy.active} onClick={onLeave}>
+            {t('取消', 'Cancel')}
+          </Btn>
+          <Btn variant="primary" disabled={deploy.active} onClick={onSubmit}>
             {deploy.active
               ? (isRecreate ? t('更新中 · {pct}%', 'Updating · {pct}%', { pct: deploy.pct }) : t('创建中 · {pct}%', 'Creating · {pct}%', { pct: deploy.pct }))
               : isRecreate ? t('保存并应用', 'Save & Apply') : t('创建 Agent', 'Create Agent')}
-          </Btn>
-          <Btn className="w-full" disabled={deploy.active} onClick={onLeave}>
-            {t('取消', 'Cancel')}
           </Btn>
         </div>
       </div>

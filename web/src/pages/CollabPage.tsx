@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ColumnDef } from '@tanstack/react-table';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Code2, Download, ExternalLink, Eye,
   History, LayoutGrid, Loader2, MessageSquare, MessageSquarePlus, Network, Pencil,
@@ -12,7 +11,6 @@ import { SwarmWorkspace, type SwarmTab } from '../components/SwarmWorkspace';
 import { TeamRosterEditor, validateExpertCallsign } from '../components/TeamRosterEditor';
 import { TraceDrawer } from '../components/TraceDrawer';
 import { useConfirm } from '../components/ConfirmDialog';
-import { DataTable } from '../components/DataTable';
 import { MarkdownView } from '../components/MarkdownView';
 import { ActionMenu, AdvancedSection, Badge, Btn, CLS, EmptyState, Field, GatewaySelect, Modal, PageHeader, SearchInput, Select, Tabs, ToggleChip, toggleItem, type ActionMenuItem } from '../components/ui';
 import { artifactDownloadURL, hubAPI } from '../lib/api';
@@ -45,17 +43,17 @@ function BoardMessageBody({ content }: { content: string }) {
 
   return (
     <div className="min-w-0">
-      <div className={`relative text-xs leading-relaxed text-slate-700 dark:text-zinc-300 ${isLong && !expanded ? 'max-h-48 overflow-hidden' : ''}`}>
+      <div className={`relative text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 ${isLong && !expanded ? 'max-h-48 overflow-hidden' : ''}`}>
         <MarkdownView content={content} />
         {isLong && !expanded && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white/95 via-white/70 to-transparent dark:from-zinc-900/95 dark:via-zinc-900/70" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white/95 via-white/70 to-transparent dark:from-[#151822]/95 dark:via-[#151822]/70" />
         )}
       </div>
       {isLong && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
         >
           {expanded ? t('收起', 'Collapse') : t('展开全文', 'Show more')}
         </button>
@@ -174,7 +172,14 @@ export function CollabPage({
     return () => { document.removeEventListener('mousedown', onMouseDown); window.removeEventListener('keydown', onKeyDown); };
   }, [sessionMenuOpen]);
 
-  const filteredTeams = useMemo(() => leaderFilter === 'all' ? teams : teams.filter((tm) => tm.leader_runner === leaderFilter), [teams, leaderFilter]);
+  const filteredTeams = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return teams.filter((tm) => {
+      if (leaderFilter !== 'all' && tm.leader_runner !== leaderFilter) return false;
+      if (!q) return true;
+      return `${tm.id} ${tm.name} ${tm.description || ''} ${tm.leader_task} ${tm.workspace_name || ''} ${(tm.roster ?? []).map((r) => r.name).join(' ')}`.toLowerCase().includes(q);
+    });
+  }, [teams, leaderFilter, search]);
 
   const loadBoard = useCallback(async (id: string, sid?: string) => {
     if (!id) { setBoard([]); return; }
@@ -598,7 +603,13 @@ export function CollabPage({
   };
 
   const handleDeleteTeam = useCallback(async (tm: AgentTeam) => {
-    if (!(await confirm({ title: t('删除 Agent 团队', 'Delete Agent Team'), target: `${tm.name} · ${tm.id}`, confirmText: t('确认删除', 'Delete'), description: t('将销毁 Leader 及关联子 Agent，已有产物保留。', 'Destroys the Leader and linked sub-agents; existing artifacts are preserved.') }))) return;
+    if (!(await confirm({
+      title: t('删除 Agent 团队', 'Delete Agent Team'),
+      target: `${tm.name} · ${tm.id}`,
+      requireInput: tm.id,
+      confirmText: t('确认删除', 'Delete'),
+      description: t('将销毁 Leader 及关联子 Agent，已有产物保留。', 'Destroys the Leader and linked sub-agents; existing artifacts are preserved.'),
+    }))) return;
     try { await hubAPI.deleteTeam(tm.id); onNotify(t('已删除团队 {name}', 'Deleted team {name}', { name: tm.name }), 'ok'); if (selectedID === tm.id) setSelectedID(''); onRefresh(); }
     catch (err) { onNotify(t('删除失败: {err}', 'Delete failed: {err}', { err: (err as Error).message }), 'err'); }
   }, [confirm, onNotify, onRefresh, selectedID, setSelectedID, t]);
@@ -660,94 +671,42 @@ export function CollabPage({
 
   const isLeaderReady = (tm: AgentTeam) => Boolean(tm.leader_online || tm.leader_runner === 'builtin-react');
 
-  const teamColumns = useMemo<ColumnDef<AgentTeam, unknown>[]>(() => [
+  const runtimeTone = (runner?: string) => {
+    switch (runner) {
+      case 'omp': return 'violet' as const;
+      case 'pi': return 'indigo' as const;
+      case 'acp': return 'amber' as const;
+      default: return 'slate' as const;
+    }
+  };
+
+  const buildTeamMenuItems = useCallback((tm: AgentTeam): ActionMenuItem[] => [
     {
-      id: 'id', header: 'ID', meta: { className: 'w-[14%]' }, accessorFn: (r) => `${r.id} ${r.name} ${r.leader_task} ${r.workspace_name || ''}`,
-      cell: ({ row: { original: tm } }) => (
-        <button type="button" title={tm.id} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="block w-full min-w-0 truncate rounded text-left font-mono text-xs font-medium text-zinc-900 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-100 dark:focus-visible:ring-zinc-100/25">
-          {tm.id}
-        </button>
-      ),
+      id: 'edit',
+      label: t('编辑团队', 'Edit Team'),
+      icon: <Pencil className="h-3.5 w-3.5" />,
+      onSelect: () => openEditModal(tm),
     },
     {
-      id: 'name', header: t('Agent 团队', 'Agent Team'), accessorFn: (r) => r.name,
-      cell: ({ row: { original: tm } }) => (
-        <button type="button" title={tm.name} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="flex w-full min-w-0 items-center gap-2 text-left font-medium text-zinc-900 hover:underline underline-offset-2 dark:text-zinc-100">
-          <span className="truncate">{tm.name}</span>
-          {(tm.roster?.length ?? 0) > 0 && (
-            <Badge tone="slate">{t('{n} 位专家', '{n} experts', { n: tm.roster?.length ?? 0 })}</Badge>
-          )}
-        </button>
-      ),
+      id: 'api',
+      label: t('API 接入代码', 'API Integration'),
+      icon: <Code2 className="h-3.5 w-3.5" />,
+      onSelect: () => onOpenIntegrateTeam(tm),
     },
     {
-      id: 'status', header: t('状态', 'Status'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => (isLeaderReady(r) ? t('就绪', 'Ready') : t('休眠', 'Suspended')),
-      cell: ({ row: { original: tm } }) => {
-        const ready = isLeaderReady(tm);
-        return (
-          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
-            <span>{tm.leader_online ? t('在线', 'Online') : ready ? t('就绪', 'Ready') : t('休眠', 'Suspended')}</span>
-          </span>
-        );
-      },
+      id: 'chat',
+      label: t('在会话页打开 Leader', 'Open Leader in Sessions'),
+      icon: <ExternalLink className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />,
+      onSelect: () => onOpenDebug(tm.leader_task),
     },
     {
-      id: 'leader_runner', header: t('运行时', 'Runtime'), meta: { className: 'w-[11%]', align: 'center' }, accessorFn: (r) => r.leader_runner,
-      cell: ({ row: { original: tm } }) => <Badge tone="slate">{runnerDisplayName(tm.leader_runner, lang)}</Badge>,
+      id: 'delete',
+      label: t('删除团队', 'Delete Team'),
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      danger: true,
+      onSelect: () => { void handleDeleteTeam(tm); },
     },
-    {
-      id: 'workspace', header: t('工作环境', 'Environment'), meta: { className: 'w-[15%]' }, accessorFn: (r) => r.workspace_name || t('默认工作环境', 'Default Environment'),
-      cell: ({ row: { original: tm } }) => (
-        <span className="block w-full truncate text-xs text-zinc-600 dark:text-zinc-300" title={tm.workspace_name || t('默认工作环境', 'Default Environment')}>
-          {tm.workspace_name || t('默认工作环境', 'Default Environment')}
-        </span>
-      ),
-    },
-    {
-      id: 'stats', header: t('消息数', 'Messages'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => r.board_count ?? 0,
-      cell: ({ row: { original: tm } }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-zinc-600 dark:text-zinc-300">{tm.board_count ?? 0}</span>,
-    },
-    { id: 'created_at', header: t('创建时间', 'Created'), meta: { className: 'w-[12%]', align: 'center' }, accessorFn: (r) => r.created_at, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">{formatTime(row.original.created_at, lang)}</span> },
-    {
-      id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[164px]' }, enableSorting: false,
-      cell: ({ row: { original: tm } }) => {
-        const menuItems: ActionMenuItem[] = [
-          {
-            id: 'chat',
-            label: t('在会话页打开 Leader', 'Open Leader in Sessions'),
-            icon: <ExternalLink className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />,
-            onSelect: () => onOpenDebug(tm.leader_task),
-          },
-          {
-            id: 'api',
-            label: t('API 接入代码', 'API Integration'),
-            icon: <Code2 className="h-3.5 w-3.5" />,
-            onSelect: () => onOpenIntegrateTeam(tm),
-          },
-          {
-            id: 'edit',
-            label: t('编辑团队', 'Edit Team'),
-            icon: <Pencil className="h-3.5 w-3.5" />,
-            onSelect: () => openEditModal(tm),
-          },
-          {
-            id: 'delete',
-            label: t('删除团队', 'Delete Team'),
-            icon: <Trash2 className="h-3.5 w-3.5" />,
-            danger: true,
-            onSelect: () => { void handleDeleteTeam(tm); },
-          },
-        ];
-        return (
-          <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
-            <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}><MessageSquare className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('进入对话', 'Open')}</Btn>
-            <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name: tm.name })} />
-          </div>
-        );
-      },
-    },
-  ], [handleDeleteTeam, lang, onOpenDebug, onOpenIntegrateTeam, openEditModal, setActiveSessionID, setSelectedID, t]);
+  ], [handleDeleteTeam, onOpenDebug, onOpenIntegrateTeam, openEditModal, t]);
 
   const starterPrompts = useMemo(() => [
     t('拆分前端与后端并行实现一个需求，最后统一联调汇总', 'Split frontend and backend work in parallel and integrate at the end'),
@@ -774,10 +733,10 @@ export function CollabPage({
   }, [swarm, swarmSnap?.posts]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-[#F7F8FB] dark:bg-[#0D1017]">
       <PageHeader
         back={activeTeam ? (
-          <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(''); }}><ArrowLeft className="h-3.5 w-3.5" /> {t('列表', 'Teams')}</Btn>
+          <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(''); }}><ArrowLeft className="h-3.5 w-3.5" /> {t('团队', 'Teams')}</Btn>
         ) : undefined}
         icon={activeTeam ? (
           <span className={`block h-2 w-2 rounded-full ${isLeaderReady(activeTeam) ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
@@ -785,28 +744,140 @@ export function CollabPage({
           <Network className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
         )}
         title={activeTeam ? activeTeam.name : t('Agent 团队', 'Agent Teams')}
-        badge={activeTeam ? <Badge>{runnerDisplayName(activeTeam.leader_runner, lang)}</Badge> : <Badge mono>{teams.length}</Badge>}
-        actions={(
+        badge={activeTeam ? (
           <>
-            <Btn onClick={() => {
-              onRefresh();
-              if (activeTeam) {
+            <Badge tone={runtimeTone(activeTeam.leader_runner)}>{runnerDisplayName(activeTeam.leader_runner, lang)}</Badge>
+            {activeTeam.workspace_name && <Badge tone="slate" mono>{activeTeam.workspace_name}</Badge>}
+            {(activeTeam.roster?.length ?? 0) > 0 && (
+              <button type="button" onClick={() => openEditModal(activeTeam)}>
+                <Badge tone="indigo">
+                  <Users className="h-3 w-3" /> {t('{n} 位专家', '{n} experts', { n: activeTeam.roster?.length ?? 0 })}
+                </Badge>
+              </button>
+            )}
+          </>
+        ) : <Badge mono>{teams.length}</Badge>}
+        actions={activeTeam ? (
+          <>
+            <div ref={sessionMenuRef} className="relative">
+              <button
+                type="button"
+                data-collab-session-picker="true"
+                aria-haspopup="listbox"
+                aria-expanded={sessionMenuOpen}
+                onClick={() => setSessionMenuOpen((v) => !v)}
+                className="inline-flex h-8 max-w-[240px] items-center gap-2 rounded-md border border-zinc-200/95 bg-white px-2.5 text-[12.5px] font-medium text-zinc-800 transition hover:border-zinc-300 dark:border-zinc-700/85 dark:bg-[#171B26] dark:text-zinc-100 dark:hover:border-zinc-600"
+              >
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${effectiveRunning ? 'animate-pulse bg-emerald-500 dark:bg-emerald-400' : activeSessionMeta?.status === 'error' ? 'bg-red-500' : activeSessionMeta?.status === 'completed' || swarm?.done || board.length > 0 ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
+                <span className="truncate">
+                  {swarm?.title
+                    || (activeSessionMeta
+                      ? (activeSessionMeta.title || (activeSessionMeta.session_id === 'default' ? t('默认历史会话', 'Default History Session') : activeSessionMeta.session_id))
+                      : t('新对话', 'New Chat'))}
+                </span>
+                {teamSessions.length > 0 && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <History className="h-3 w-3" />{teamSessions.length}
+                  </span>
+                )}
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              </button>
+
+              {sessionMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label={t('协作会话列表', 'Collab sessions')}
+                  className="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-zinc-200/95 bg-white shadow-xl dark:border-zinc-700 dark:bg-[#161923]"
+                >
+                  <div className="border-b border-zinc-100 p-2 dark:border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={startNewSession}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg bg-zinc-100 px-2.5 py-2 text-left text-xs font-medium text-zinc-900 transition hover:bg-zinc-200/80 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                    >
+                      <span className="inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> {t('新建对话', 'New Chat')}</span>
+                    </button>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto p-1.5">
+                    {!teamSessions.length ? (
+                      <div className="px-3 py-6 text-center text-[12px] text-zinc-500 dark:text-zinc-400">{t('暂无历史对话', 'No past chats yet')}</div>
+                    ) : (
+                      teamSessions.map((sess) => {
+                        const isSelected = sess.session_id === activeSessionID;
+                        const dotCls = sess.status === 'running' ? 'animate-pulse bg-emerald-500 dark:bg-emerald-400' : sess.status === 'error' ? 'bg-red-500' : 'bg-emerald-500';
+                        const titleText = sess.title || (sess.session_id === 'default' ? t('默认历史会话', 'Default History Session') : sess.session_id);
+                        return (
+                          <button
+                            key={sess.session_id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => selectExistingSession(sess.session_id)}
+                            className={`mt-0.5 flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${isSelected ? 'bg-indigo-50/80 text-indigo-900 dark:bg-indigo-500/15 dark:text-indigo-200' : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/60'}`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
+                                <span className="truncate text-xs font-medium">{titleText}</span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                                <span>{formatTime(sess.last_activity_at, lang)}</span>
+                                {sess.round_count > 0 && <><span>·</span><span>{t('{n} 轮', '{n}r', { n: sess.round_count })}</span></>}
+                              </div>
+                            </div>
+                            {isSelected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {(activeSessionMeta || swarm || board.length > 0) && (
+              <Btn disabled={running} onClick={startNewSession}>
+                <Plus className="h-3.5 w-3.5" /> {t('新对话', 'New Chat')}
+              </Btn>
+            )}
+            {swarm && (
+              <Btn variant="accent" onClick={() => handleOpenPanel('overview')}>
+                <LayoutGrid className="h-3.5 w-3.5" /> {t('协作面板', 'Collab Panel')}
+              </Btn>
+            )}
+            <Btn
+              variant="ghost"
+              size="icon"
+              aria-label={t('刷新', 'Refresh')}
+              title={t('刷新', 'Refresh')}
+              onClick={() => {
+                onRefresh();
                 void loadSessions(activeTeam.id);
                 void loadSwarm(activeTeam.id, activeSessionID, true);
                 if (!swarm) void loadBoard(activeTeam.id, activeSessionID);
                 if (viewedTaskName && viewedSessionID) void loadMemberChat(viewedTaskName, viewedSessionID, false);
-              }
-            }}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
-            <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Btn>
+            <ActionMenu items={buildTeamMenuItems(activeTeam)} label={t('{name} 更多操作', 'More actions for {name}', { name: activeTeam.name })} />
+          </>
+        ) : (
+          <>
+            <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+            {teams.length > 0 && (
+              <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+            )}
           </>
         )}
       />
 
       {!activeTeam ? (
-        <div className="flex flex-1 flex-col overflow-y-auto px-8 py-6">
+        <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6 sm:px-7">
+          <div className="mx-auto w-full max-w-[1440px]">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作环境', 'Search name, ID, or environment')} className="w-64" />
+              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID、专家或工作环境', 'Search name, ID, expert, or environment')} className="w-72 max-w-full" />
               {(() => {
                 const present = new Set(teams.map((tm) => tm.leader_runner));
                 const items = [
@@ -817,143 +888,94 @@ export function CollabPage({
                 return items.length > 2 ? <Tabs value={leaderFilter} onChange={setLeaderFilter} items={items} /> : null;
               })()}
             </div>
-            <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
+            <span className="font-mono text-[12px] text-zinc-500 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
           </div>
-          <DataTable
-            data={filteredTeams}
-            columns={teamColumns}
-            globalFilter={search}
-            tableClassName="table-fixed min-w-[940px]"
-            emptyNode={(
-              <EmptyState
-                compact
-                icon={<Network className="h-5 w-5" />}
-                title={search || leaderFilter !== 'all' ? t('未找到匹配的 Agent 团队', 'No matching Agent teams') : t('暂无 Agent 团队', 'No Agent teams yet')}
-                desc={t('在对话中自动拆分任务并调度多个智能体并行协作。', 'Break down tasks in chat and coordinate multiple agents in parallel.')}
-                action={!search && leaderFilter === 'all' ? (
-                  <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
-                ) : undefined}
-              />
-            )}
-          />
+
+          {!filteredTeams.length ? (
+            <EmptyState
+              compact
+              icon={<Network className="h-5 w-5" />}
+              title={search || leaderFilter !== 'all' ? t('未找到匹配的 Agent 团队', 'No matching Agent teams') : t('暂无 Agent 团队', 'No Agent teams yet')}
+              desc={t('在对话中自动拆分任务并调度多个智能体并行协作。', 'Break down tasks in chat and coordinate multiple agents in parallel.')}
+              action={!search && leaderFilter === 'all' ? (
+                <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
+              ) : undefined}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {filteredTeams.map((tm) => {
+                const ready = isLeaderReady(tm);
+                const roster = tm.roster ?? [];
+                return (
+                  <div
+                    key={tm.id}
+                    className="group flex flex-col justify-between rounded-xl border border-zinc-200/85 bg-white p-4 transition-colors hover:border-indigo-300/80 dark:border-zinc-800/90 dark:bg-[#151822] dark:hover:border-indigo-500/40"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}
+                          className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
+                            <span className="truncate text-[14px] font-semibold text-zinc-950 group-hover:text-indigo-600 dark:text-zinc-50 dark:group-hover:text-indigo-400">
+                              {tm.name}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate pl-4 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {tm.id}
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Badge tone={runtimeTone(tm.leader_runner)}>{runnerDisplayName(tm.leader_runner, lang)}</Badge>
+                          <ActionMenu items={buildTeamMenuItems(tm)} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name: tm.name })} />
+                        </div>
+                      </div>
+
+                      {tm.description && (
+                        <p className="mt-2.5 line-clamp-2 text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+                          {tm.description}
+                        </p>
+                      )}
+
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        <Badge tone={ready ? 'emerald' : 'slate'}>
+                          {tm.leader_online ? t('在线', 'Online') : ready ? t('就绪', 'Ready') : t('休眠', 'Suspended')}
+                        </Badge>
+                        {tm.workspace_name && <Badge mono>{tm.workspace_name}</Badge>}
+                        {roster.slice(0, 3).map((exp) => (
+                          <Badge key={exp.name} tone="indigo" mono>@{exp.name}</Badge>
+                        ))}
+                        {roster.length > 3 && (
+                          <Badge tone="slate" mono>+{roster.length - 3}</Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
+                      <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                        <span>{t('{n} 条消息', '{n} msgs', { n: tm.board_count ?? 0 })}</span>
+                        <span>·</span>
+                        <span>{formatTime(tm.created_at, lang)}</span>
+                      </div>
+                      <Btn variant="soft" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}>
+                        <MessageSquare className="h-3 w-3" /> {t('进入对话', 'Open Chat')}
+                      </Btn>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          </div>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* Compact top utility bar */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/80 px-5 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950/80">
-            <div className="flex flex-wrap items-center gap-2">
-              <div ref={sessionMenuRef} className="relative">
-                <button
-                  type="button"
-                  data-collab-session-picker="true"
-                  aria-haspopup="listbox"
-                  aria-expanded={sessionMenuOpen}
-                  onClick={() => setSessionMenuOpen((v) => !v)}
-                  className="inline-flex h-7 max-w-[300px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-600"
-                >
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${effectiveRunning ? 'animate-pulse bg-slate-900 dark:bg-zinc-100' : activeSessionMeta?.status === 'error' ? 'bg-red-500' : activeSessionMeta?.status === 'completed' || swarm?.done || board.length > 0 ? 'bg-emerald-500' : 'bg-blue-500'}`} />
-                  <span className="truncate">
-                    {swarm?.title
-                      || (activeSessionMeta
-                        ? (activeSessionMeta.title || (activeSessionMeta.session_id === 'default' ? t('默认历史会话', 'Default History Session') : activeSessionMeta.session_id))
-                        : t('新对话', 'New Chat'))}
-                  </span>
-                  {teamSessions.length > 0 && (
-                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] text-slate-400">
-                      <History className="h-3 w-3" />{teamSessions.length}
-                    </span>
-                  )}
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                </button>
-
-                {sessionMenuOpen && (
-                  <div
-                    role="listbox"
-                    aria-label={t('协作会话列表', 'Collab sessions')}
-                    className="absolute left-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
-                  >
-                    <div className="border-b border-slate-100 p-2 dark:border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={startNewSession}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-slate-100 px-2.5 py-2 text-left text-xs font-medium text-slate-900 transition hover:bg-slate-200/80 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-                      >
-                        <span className="inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> {t('新建对话', 'New Chat')}</span>
-                      </button>
-                    </div>
-                    <div className="max-h-72 overflow-y-auto p-1.5">
-                      {!teamSessions.length ? (
-                        <div className="px-3 py-6 text-center text-[11.5px] text-slate-400">{t('暂无历史对话', 'No past chats yet')}</div>
-                      ) : (
-                        teamSessions.map((sess) => {
-                          const isSelected = sess.session_id === activeSessionID;
-                          const dotCls = sess.status === 'running' ? 'animate-pulse bg-slate-900 dark:bg-zinc-100' : sess.status === 'error' ? 'bg-red-500' : 'bg-emerald-500';
-                          const titleText = sess.title || (sess.session_id === 'default' ? t('默认历史会话', 'Default History Session') : sess.session_id);
-                          return (
-                            <button
-                              key={sess.session_id}
-                              type="button"
-                              role="option"
-                              aria-selected={isSelected}
-                              onClick={() => selectExistingSession(sess.session_id)}
-                              className={`mt-0.5 flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${isSelected ? 'bg-slate-100 text-slate-900 dark:bg-zinc-800 dark:text-zinc-100' : 'text-slate-700 hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800/60'}`}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
-                                  <span className="truncate font-medium">{titleText}</span>
-                                </div>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-slate-400">
-                                  <span>{formatTime(sess.last_activity_at, lang)}</span>
-                                  {sess.round_count > 0 && <><span>·</span><span>{t('{n} 轮', '{n}r', { n: sess.round_count })}</span></>}
-                                </div>
-                              </div>
-                              {isSelected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-900 dark:text-zinc-100" />}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {(activeSessionMeta || swarm || board.length > 0) && (
-                <Btn size="xs" disabled={running} onClick={startNewSession}>
-                  <Plus className="h-3.5 w-3.5" /> {t('新对话', 'New Chat')}
-                </Btn>
-              )}
-
-              {activeTeam.workspace_name && (
-                <Badge tone="slate">{activeTeam.workspace_name}</Badge>
-              )}
-              {(activeTeam.roster?.length ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openEditModal(activeTeam)}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                >
-                  <Users className="h-3 w-3" />
-                  {t('{n} 位预置专家', '{n} preset experts', { n: activeTeam.roster?.length ?? 0 })}
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {swarm && (
-                <Btn size="xs" onClick={() => handleOpenPanel('overview')}>
-                  <LayoutGrid className="h-3.5 w-3.5" /> {t('协作面板', 'Collab Panel')}
-                </Btn>
-              )}
-              <Btn size="xs" onClick={() => openEditModal(activeTeam)}><Pencil className="h-3.5 w-3.5" /> {t('编辑', 'Edit')}</Btn>
-              <Btn size="xs" onClick={() => onOpenIntegrateTeam(activeTeam)}><Code2 className="h-3.5 w-3.5" /> API</Btn>
-              <Btn variant="danger" size="icon" aria-label={t('删除团队及关联环境', 'Delete team and linked environments')} title={t('删除团队及关联环境', 'Delete team and linked environments')} onClick={() => void handleDeleteTeam(activeTeam)}><Trash2 className="h-3.5 w-3.5" /></Btn>
-            </div>
-          </div>
-
           {/* In-place Swarm member switcher bar */}
           {swarm && liveSwarmMembers.length > 0 && (
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/70 bg-slate-50/70 px-5 py-1.5 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/50">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white/95 px-5 py-2 text-xs sm:px-7 dark:border-zinc-800/90 dark:bg-[#12151E]">
               <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
                 {liveSwarmMembers.map((m) => {
                   const selected = viewedMember?.name === m.name;
@@ -964,15 +986,15 @@ export function CollabPage({
                       onClick={() => setViewedMemberName(m.name)}
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition ${
                         selected
-                          ? 'bg-slate-900 text-white shadow-2xs dark:bg-zinc-100 dark:text-zinc-900'
-                          : 'bg-white text-slate-600 ring-1 ring-slate-200/90 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700/80 dark:hover:text-zinc-100'
+                          ? 'border border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300'
+                          : 'border border-zinc-200/90 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100'
                       }`}
                     >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${selected && m.state === 'working' ? 'animate-pulse bg-white dark:bg-zinc-900' : memberDotClass(m)}`} />
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${memberDotClass(m)}`} />
                       <span className="font-mono">@{m.name}</span>
-                      {m.done && m.role !== 'coordinator' && <Check className="h-3 w-3 opacity-75" />}
+                      {m.done && m.role !== 'coordinator' && <Check className="h-3 w-3 opacity-80" />}
                       {m.unread > 0 && !selected && (
-                        <span className="rounded-full bg-slate-200 px-1 font-mono text-[10px] text-slate-700 dark:bg-zinc-700 dark:text-zinc-200">{m.unread}</span>
+                        <span className="rounded-full bg-indigo-100 px-1 font-mono text-[11px] text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">{m.unread}</span>
                       )}
                     </button>
                   );
@@ -980,7 +1002,7 @@ export function CollabPage({
               </div>
 
               {viewedMember && (
-                <div className="flex shrink-0 items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                <div className="flex shrink-0 items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                   <span className="hidden font-mono sm:inline">
                     {runnerDisplayName(viewedMember.runtime, lang)}
                     {viewedMember.model ? ` · ${viewedMember.model}` : ''}
@@ -989,7 +1011,7 @@ export function CollabPage({
                     type="button"
                     onClick={() => onOpenDebug(viewedMember.task_name, viewedMember.session_id)}
                     title={t('在会话页打开完整调试视图', 'Open full session view')}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                   >
                     <ExternalLink className="h-3 w-3" />
                   </button>
@@ -1015,13 +1037,13 @@ export function CollabPage({
                   onPreviewArtifact={onPreviewArtifact}
                 />
                 <div className={`${CLS.card} flex max-h-[540px] min-w-0 flex-col overflow-hidden`}>
-                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-zinc-800">
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200/80 px-4 py-2.5 dark:border-zinc-800">
                     <div className="flex items-center gap-2">
                       <h3 className="text-xs font-semibold">{t('历史消息板', 'Historical Board')}</h3>
                       {latestGoalIdx > 0 && (
-                        <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[10.5px] dark:border-zinc-800 dark:bg-zinc-950">
-                          <button type="button" onClick={() => setBoardScope('latest')} className={`rounded px-1.5 py-0.5 font-medium transition ${boardScope === 'latest' ? 'bg-white text-slate-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100' : 'text-slate-500'}`}>{t('本轮', 'Latest')}</button>
-                          <button type="button" onClick={() => setBoardScope('all')} className={`rounded px-1.5 py-0.5 font-medium transition ${boardScope === 'all' ? 'bg-white text-slate-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100' : 'text-slate-500'}`}>{t('全部', 'All')}</button>
+                        <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-100 p-0.5 text-[11px] dark:border-zinc-800 dark:bg-[#12151E]">
+                          <button type="button" onClick={() => setBoardScope('latest')} className={`rounded px-1.5 py-0.5 font-medium transition ${boardScope === 'latest' ? 'bg-white text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100' : 'text-zinc-500'}`}>{t('本轮', 'Latest')}</button>
+                          <button type="button" onClick={() => setBoardScope('all')} className={`rounded px-1.5 py-0.5 font-medium transition ${boardScope === 'all' ? 'bg-white text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100' : 'text-zinc-500'}`}>{t('全部', 'All')}</button>
                         </div>
                       )}
                     </div>
@@ -1042,23 +1064,23 @@ export function CollabPage({
                         <div key={m.id} className={`min-w-0 overflow-hidden rounded-xl border p-3 text-xs ${cls}`}>
                           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-medium">
-                              <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[10.5px] font-semibold dark:bg-zinc-900">{lbl}</span>
+                              <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[11px] font-semibold dark:bg-zinc-900">{lbl}</span>
                               <span className="break-all font-mono text-[11px]">{m.from}</span>
-                              {m.to && <><ArrowRight className="h-3 w-3 shrink-0 text-slate-400" /><span className="break-all font-mono text-[11px] text-blue-700 dark:text-blue-400">{m.to}</span></>}
+                              {m.to && <><ArrowRight className="h-3 w-3 shrink-0 text-zinc-400" /><span className="break-all font-mono text-[11px] text-indigo-700 dark:text-indigo-400">{m.to}</span></>}
                               {m.template && m.template !== m.to && m.template !== m.from && <Badge>{runnerDisplayName(m.template, lang)}</Badge>}
                             </div>
-                            <span className="shrink-0 font-mono text-[10.5px] text-slate-400">{m.duration_ms ? `${(m.duration_ms / 1000).toFixed(1)}s · ` : ''}{formatTime(m.timestamp, lang)}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{m.duration_ms ? `${(m.duration_ms / 1000).toFixed(1)}s · ` : ''}{formatTime(m.timestamp, lang)}</span>
                           </div>
                           <BoardMessageBody content={m.content} />
                           {m.artifacts?.length ? (
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               {m.artifacts.filter((art) => art.filename || art.key).map((art, aIdx) => (
-                                <div key={art.key || `${art.filename}-${aIdx}`} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-zinc-700 dark:bg-zinc-900">
+                                <div key={art.key || `${art.filename}-${aIdx}`} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] dark:border-zinc-700 dark:bg-[#161923]">
                                   <span className="truncate font-mono">{art.filename || art.key}</span>
                                   {art.download_path ? (
                                     <>
-                                      <button type="button" title={t('预览', 'Preview')} onClick={() => onPreviewArtifact({ key: art.key, filename: art.filename, downloadPath: art.download_path })} className="shrink-0 text-blue-600"><Eye className="h-3 w-3" /></button>
-                                      <a href={artifactDownloadURL(art.download_path)} download title={t('下载', 'Download')} className="shrink-0 text-slate-500"><Download className="h-3 w-3" /></a>
+                                      <button type="button" title={t('预览', 'Preview')} onClick={() => onPreviewArtifact({ key: art.key, filename: art.filename, downloadPath: art.download_path })} className="shrink-0 text-indigo-600 dark:text-indigo-400"><Eye className="h-3 w-3" /></button>
+                                      <a href={artifactDownloadURL(art.download_path)} download title={t('下载', 'Download')} className="shrink-0 text-zinc-500 dark:text-zinc-400"><Download className="h-3 w-3" /></a>
                                     </>
                                   ) : null}
                                 </div>
@@ -1069,7 +1091,7 @@ export function CollabPage({
                       );
                     })}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-slate-50 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <div className="flex shrink-0 items-center gap-2 border-t border-zinc-200/80 bg-[#F7F8FB] p-3 dark:border-zinc-800 dark:bg-[#12151E]">
                     <input
                       value={noteInput}
                       onChange={(e) => setNoteInput(e.target.value)}
@@ -1101,14 +1123,14 @@ export function CollabPage({
               >
                 {!swarm ? (
                   <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center text-center">
-                    <div className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
-                      <Network className="h-4.5 w-4.5" />
+                    <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl border border-indigo-200/80 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
+                      <Network className="h-5 w-5" />
                     </div>
-                    <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{activeTeam.name}</h2>
+                    <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-zinc-50">{activeTeam.name}</h2>
                     {activeTeam.description && (
-                      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-zinc-400">{activeTeam.description}</p>
+                      <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">{activeTeam.description}</p>
                     )}
-                    <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400 dark:text-zinc-500">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-zinc-500 dark:text-zinc-400">
                       <span>{runnerDisplayName(activeTeam.leader_runner, lang)}</span>
                       <span>·</span>
                       <span>{t('最多 {n} 个并行子 Agent', 'Up to {n} parallel workers', { n: activeTeam.max_subagents || 4 })}</span>
@@ -1127,23 +1149,23 @@ export function CollabPage({
                           type="button"
                           onClick={() => openEditModal(activeTeam)}
                           title={exp.description || exp.title || `@${exp.name}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-600"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white px-2.5 py-1 text-[11.5px] text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50/40 dark:border-zinc-700 dark:bg-[#151822] dark:text-zinc-200 dark:hover:border-indigo-500/40"
                         >
-                          <span className="font-mono font-semibold">@{exp.name}</span>
-                          {exp.title && <span className="text-slate-500 dark:text-zinc-400">{exp.title}</span>}
+                          <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">@{exp.name}</span>
+                          {exp.title && <span className="text-zinc-500 dark:text-zinc-400">{exp.title}</span>}
                         </button>
                       ))}
                       <button
                         type="button"
                         onClick={() => openEditModal(activeTeam)}
-                        className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11.5px] text-slate-500 transition hover:border-slate-400 hover:text-slate-800 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-2.5 py-1 text-[11.5px] text-zinc-600 transition hover:border-indigo-400 hover:text-indigo-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
                       >
                         <Users className="h-3 w-3" />
                         {(activeTeam.roster?.length ?? 0) > 0 ? t('管理专家名册', 'Edit Roster') : t('配置预置专家名册', 'Configure Expert Roster')}
                       </button>
                     </div>
 
-                    <div className="mt-7 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div className="mt-7 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3">
                       {starterPrompts.map((prompt) => (
                         <button
                           key={prompt}
@@ -1152,9 +1174,9 @@ export function CollabPage({
                             setGoal(prompt);
                             window.setTimeout(() => composerRef.current?.focus(), 0);
                           }}
-                          className="group flex flex-col items-start gap-1.5 rounded-lg border border-zinc-200 bg-white p-3 text-left text-xs leading-relaxed text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                          className="group flex flex-col items-start gap-2 rounded-xl border border-zinc-200/85 bg-white p-3.5 text-left text-xs leading-relaxed text-zinc-700 transition hover:border-indigo-300 hover:bg-indigo-50/30 hover:text-zinc-950 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-300 dark:hover:border-indigo-500/40 dark:hover:text-zinc-100"
                         >
-                          <Sparkles className="h-3.5 w-3.5 text-slate-400 transition group-hover:text-slate-700 dark:group-hover:text-zinc-200" />
+                          <Sparkles className="h-3.5 w-3.5 text-zinc-500 transition group-hover:text-indigo-600 dark:text-zinc-400 dark:group-hover:text-indigo-400" />
                           <span>{prompt}</span>
                         </button>
                       ))}
@@ -1163,7 +1185,7 @@ export function CollabPage({
                 ) : (
                   <div className="mx-auto max-w-3xl space-y-5 pb-4">
                     {chatLoading && !chatMessages.length && !activeChatRun && !pendingSeedPosts.length && (
-                      <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-400">
+                      <div className="flex items-center justify-center gap-2 py-12 text-xs text-zinc-500 dark:text-zinc-400">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         <span>{t('正在加载 @{name} 对话...', 'Loading @{name} conversation...', { name: viewedMember?.name || 'coordinator' })}</span>
                       </div>
@@ -1173,12 +1195,12 @@ export function CollabPage({
                     {pendingSeedPosts.map((p) => (
                       <div key={p.seq} className={p.agent === 'you' ? 'flex justify-end' : ''}>
                         {p.agent === 'you' ? (
-                          <div className="max-w-[80%] rounded-xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-zinc-50 dark:bg-zinc-100 dark:text-zinc-950">
+                          <div className="max-w-[80%] rounded-xl rounded-br-sm border border-indigo-200/75 bg-indigo-50/80 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-zinc-950 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-zinc-50">
                             {p.text.replace(/^@coordinator\s+/i, '')}
                           </div>
                         ) : (
-                          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
-                            <div className="mb-1 font-mono text-[11px] text-slate-400">#{p.seq} @{p.agent}</div>
+                          <div className="rounded-xl border border-zinc-200/85 bg-white px-4 py-3 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-[#151822] dark:text-zinc-200">
+                            <div className="mb-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">#{p.seq} @{p.agent}</div>
                             <MarkdownView content={p.text} />
                           </div>
                         )}
@@ -1226,9 +1248,9 @@ export function CollabPage({
                     )}
 
                     {!activeChatRun && viewedMember && (viewedMemberState === 'working' || viewedMemberState === 'starting') && (
-                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-slate-900 dark:bg-zinc-100" />
-                        <span className="font-mono font-medium text-slate-700 dark:text-zinc-200">@{viewedMember.name}</span>
+                      <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 dark:bg-emerald-400" />
+                        <span className="font-mono font-medium text-zinc-700 dark:text-zinc-200">@{viewedMember.name}</span>
                         <span>{viewedMember.activity || (viewedMemberState === 'starting' ? t('正在启动环境...', 'Starting runtime...') : t('思考中...', 'Working...'))}</span>
                       </div>
                     )}
@@ -1237,13 +1259,13 @@ export function CollabPage({
               </div>
 
               {/* Sticky bottom dock: Needs You banner + Floating SwarmStatusStrip + Unified Composer */}
-              <div className="shrink-0 bg-gradient-to-t from-white via-white to-white/90 px-5 pt-1 pb-4 dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-950/90">
+              <div className="shrink-0 border-t border-zinc-200/75 bg-white px-5 pt-3 pb-4 dark:border-zinc-800/90 dark:bg-[#12151E]">
                 <div className="mx-auto max-w-3xl space-y-2">
                   {/* Inline Needs You approvals / questions */}
                   {(blockedMembers.length > 0 || openAskPosts.length > 0) && (
                     <div className="space-y-1.5">
                       {blockedMembers.map((b) => (
-                        <div key={b.approval_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-xs dark:border-amber-500/30 dark:bg-amber-500/10">
+                        <div key={b.approval_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/75 px-3 py-2 text-xs dark:border-amber-500/35 dark:bg-amber-500/10">
                           <div className="flex min-w-0 items-center gap-2 text-amber-900 dark:text-amber-200">
                             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                             <span className="font-mono font-semibold">@{b.member_name}</span>
@@ -1256,11 +1278,11 @@ export function CollabPage({
                         </div>
                       ))}
                       {openAskPosts.slice(0, 2).map((ask) => (
-                        <div key={ask.seq} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+                        <div key={ask.seq} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3 py-2 text-xs dark:border-indigo-500/30 dark:bg-indigo-500/10">
                           <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-900 dark:text-zinc-100">
-                            <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-zinc-900 dark:bg-zinc-100" />
-                            <span className="shrink-0 font-mono font-semibold">@{ask.agent}</span>
-                            <span className="truncate text-zinc-600 dark:text-zinc-300">{ask.text}</span>
+                            <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-indigo-500 dark:bg-indigo-400" />
+                            <span className="shrink-0 font-mono font-semibold text-indigo-700 dark:text-indigo-300">@{ask.agent}</span>
+                            <span className="truncate text-zinc-700 dark:text-zinc-300">{ask.text}</span>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <Btn variant="primary" size="xs" onClick={() => handlePrefillMention(ask.agent)}>{t('回复', 'Reply')}</Btn>
@@ -1271,7 +1293,7 @@ export function CollabPage({
                     </div>
                   )}
 
-                  {/* Alma-style floating Swarm status strip directly above composer */}
+                  {/* Floating Swarm status strip directly above composer */}
                   {swarmSnap?.swarm && (
                     <SwarmStatusStrip
                       snapshot={swarmSnap}
@@ -1281,7 +1303,7 @@ export function CollabPage({
                   )}
 
                   {/* Unified Chat Composer */}
-                  <div className="rounded-xl border border-zinc-200 bg-white transition focus-within:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:focus-within:border-zinc-600">
+                  <div className="rounded-xl border border-zinc-200/95 bg-white transition focus-within:border-indigo-500/70 focus-within:ring-2 focus-within:ring-indigo-500/15 dark:border-zinc-800 dark:bg-[#161923] dark:focus-within:border-indigo-400/70">
                     <textarea
                       ref={composerRef}
                       rows={2}
@@ -1292,7 +1314,7 @@ export function CollabPage({
                           ? t('给 @{name} 发消息，Enter 发送，Shift+Enter 换行...', 'Message @{name} · Enter to send, Shift+Enter for newline...', { name: viewedMember.name })
                           : t('描述你想完成的任务，团队会自动拆分并协作执行...', 'Describe what you want done — the team will plan and run in parallel...')
                       }
-                      className="w-full resize-none bg-transparent px-4 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-slate-900 outline-none placeholder:text-slate-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      className="w-full resize-none bg-transparent px-4 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-zinc-900 outline-none placeholder:text-zinc-500 dark:text-zinc-100 dark:placeholder:text-zinc-400"
                       onCompositionStart={() => { imeComposingRef.current = true; }}
                       onCompositionEnd={() => { imeComposingRef.current = false; imeEndedAtRef.current = Date.now(); }}
                       onKeyDown={(e) => {
@@ -1313,7 +1335,7 @@ export function CollabPage({
                                 key={m.name}
                                 type="button"
                                 onClick={() => handlePrefillMention(m.name)}
-                                className="rounded-md px-1.5 py-0.5 font-mono text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                                className="rounded-md px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 transition hover:bg-zinc-100 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-indigo-300"
                               >
                                 @{m.name}
                               </button>
@@ -1321,13 +1343,13 @@ export function CollabPage({
                             <button
                               type="button"
                               onClick={() => handlePrefillMention('all')}
-                              className="rounded-md px-1.5 py-0.5 font-mono text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                              className="rounded-md px-1.5 py-0.5 font-mono text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-indigo-300"
                             >
                               @all
                             </button>
                           </>
                         ) : (
-                          <span className="px-1 text-[11px] text-slate-400 dark:text-zinc-500">
+                          <span className="px-1 text-[11.5px] text-zinc-500 dark:text-zinc-400">
                             {swarm && viewedMember
                               ? t('默认发给 @{name}', 'Routes to @{name}', { name: viewedMember.name })
                               : t('Enter 发送 · Shift+Enter 换行', 'Enter to send · Shift+Enter for newline')}
@@ -1335,15 +1357,16 @@ export function CollabPage({
                         )}
                       </div>
 
-                      <button
-                        type="button"
+                      <Btn
+                        variant="primary"
+                        size="xs"
                         disabled={running || !goal.trim()}
                         onClick={() => void handleSendChat()}
                         aria-label={t('发送', 'Send')}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-35 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
                       >
-                        {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      </button>
+                        {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                        {t('发送', 'Send')}
+                      </Btn>
                     </div>
                   </div>
                 </div>
@@ -1416,7 +1439,7 @@ export function CollabPage({
           />
           <AdvancedSection open={teamAdv} onToggle={() => setTeamAdv((v) => !v)} label={t('高级设置', 'Advanced')}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label={t('团队 ID', 'Team ID')}><input value={f.id} disabled={Boolean(editingTeam)} onChange={(e) => patch({ id: e.target.value })} className={`${CLS.input} font-mono ${editingTeam ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-zinc-900 dark:text-zinc-500' : ''}`} /></Field>
+              <Field label={t('团队 ID', 'Team ID')}><input value={f.id} disabled={Boolean(editingTeam)} onChange={(e) => patch({ id: e.target.value })} className={`${CLS.input} font-mono ${editingTeam ? 'cursor-not-allowed bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-500' : ''}`} /></Field>
               <Field label={t('出网网关', 'Egress Gateway')}><GatewaySelect value={f.gatewayName} onChange={(gatewayName) => patch({ gatewayName })} gateways={gateways} fallback={defaultGateway} /></Field>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
