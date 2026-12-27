@@ -57,11 +57,11 @@ function BreakdownTable({ heading, colName, rows }: { heading: string; colName: 
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); r.onClick(); }}
-                    className={`inline-flex items-center gap-1.5 rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${r.tone === 'indigo' ? 'text-indigo-600 dark:text-indigo-400' : 'text-blue-600 dark:text-blue-400'}`}
+                    className="inline-flex items-center gap-1.5 rounded text-left font-medium text-zinc-900 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-100 dark:focus-visible:ring-zinc-100/25"
                   >
                     <span>{r.title}</span>
-                    {r.sub && <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-zinc-400">{r.sub}</span>}
-                    <ExternalLink className="h-3 w-3 opacity-70" />
+                    {r.sub && <span className="font-mono text-[11px] font-normal text-zinc-500 dark:text-zinc-400">{r.sub}</span>}
+                    <ExternalLink className="h-3 w-3 text-zinc-400" />
                   </button>
                 </td>
                 <td className="px-3.5 py-2.5 text-center font-mono">{r.total_runs}</td>
@@ -217,7 +217,7 @@ export function ObservabilityPanel({
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard
             label={t('调用总次数', 'Total Runs')}
-            icon={<Activity className="h-4 w-4 text-blue-500" />}
+            icon={<Activity className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
             value={(stats?.total_runs ?? 0).toLocaleString()}
             sub={
               <span className="flex gap-2">
@@ -230,9 +230,9 @@ export function ObservabilityPanel({
               </span>
             }
           />
-          <StatCard label={t('调用耗时', 'Latency')} icon={<Clock className="h-4 w-4 text-violet-500" />} value={formatDuration(stats?.avg_duration_ms)} sub={<span className="font-mono">P50 {formatDuration(stats?.p50_duration_ms)} · P95 {formatDuration(stats?.p95_duration_ms)}{(stats?.avg_first_token_ms ?? 0) > 0 ? ` · TTFT ${formatDuration(stats?.avg_first_token_ms)}` : ''}</span>} />
-          <StatCard label={t('Token 消耗', 'Token Usage')} icon={<Cpu className="h-4 w-4 text-emerald-500" />} value={formatTokens(stats?.total_tokens)} sub={<span className="font-mono">{t('入 {inTok} · 出 {outTok}', 'In {inTok} · Out {outTok}', { inTok: formatTokens(stats?.input_tokens), outTok: formatTokens(stats?.output_tokens) })}</span>} />
-          <StatCard label={t('预估费用', 'Est. Cost')} icon={<Coins className="h-4 w-4 text-amber-500" />} value={<span className="text-amber-700 dark:text-amber-300">{costDisplay}</span>} sub={(stats?.estimated_cost ?? 0) > 0 ? t('按模型配置的 1M Token 单价实时核算', 'Calculated in real time from per-1M token model pricing') : t('可在「模型与网关」设置单价', 'Set token pricing in Models & Gateways')} />
+          <StatCard label={t('调用耗时', 'Latency')} icon={<Clock className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />} value={formatDuration(stats?.avg_duration_ms)} sub={<span className="font-mono">P50 {formatDuration(stats?.p50_duration_ms)} · P95 {formatDuration(stats?.p95_duration_ms)}{(stats?.avg_first_token_ms ?? 0) > 0 ? ` · TTFT ${formatDuration(stats?.avg_first_token_ms)}` : ''}</span>} />
+          <StatCard label={t('Token 消耗', 'Token Usage')} icon={<Cpu className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />} value={formatTokens(stats?.total_tokens)} sub={<span className="font-mono">{t('入 {inTok} · 出 {outTok}', 'In {inTok} · Out {outTok}', { inTok: formatTokens(stats?.input_tokens), outTok: formatTokens(stats?.output_tokens) })}</span>} />
+          <StatCard label={t('预估费用', 'Est. Cost')} icon={<Coins className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />} value={<span className="text-zinc-950 dark:text-zinc-50">{costDisplay}</span>} sub={(stats?.estimated_cost ?? 0) > 0 ? t('按模型配置的 1M Token 单价实时核算', 'Calculated in real time from per-1M token model pricing') : t('可在「模型与网关」设置单价', 'Set token pricing in Models & Gateways')} />
         </div>
       )}
 
@@ -380,10 +380,10 @@ export function ObservabilityPanel({
                             : 0;
                           const isSelected = idx === selectedBucketIdx;
                           const barTone = trendMetric === 'runs'
-                            ? 'bg-blue-600 dark:bg-blue-500'
+                            ? 'bg-zinc-900 dark:bg-zinc-100'
                             : trendMetric === 'duration'
-                              ? 'bg-violet-500 dark:bg-violet-400'
-                              : 'bg-amber-500 dark:bg-amber-400';
+                              ? 'bg-zinc-600 dark:bg-zinc-400'
+                              : 'bg-amber-600 dark:bg-amber-400';
                           return (
                             <button
                               key={b.bucket}
@@ -393,12 +393,12 @@ export function ObservabilityPanel({
                               onMouseEnter={() => setActiveBucketIdx(idx)}
                               onFocus={() => setActiveBucketIdx(idx)}
                               onClick={() => setActiveBucketIdx(idx)}
-                              className="group flex h-full min-w-[28px] flex-1 flex-col items-center justify-end gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+                              className="group flex h-full min-w-[28px] flex-1 flex-col items-center justify-end gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:focus-visible:ring-zinc-100/25"
                             >
                               <div className="flex h-[calc(100%-20px)] w-full items-end justify-center">
                                 {pct > 0 ? (
                                   <div
-                                    className={`flex w-full max-w-[24px] flex-col justify-end overflow-hidden rounded-t-sm transition-all duration-150 ${isSelected ? 'opacity-100 ring-2 ring-blue-500/30 dark:ring-blue-400/35' : 'opacity-75 group-hover:opacity-100'}`}
+                                    className={`flex w-full max-w-[24px] flex-col justify-end overflow-hidden rounded-t-sm transition-all duration-150 ${isSelected ? 'opacity-100 ring-2 ring-zinc-900/20 dark:ring-zinc-100/25' : 'opacity-75 group-hover:opacity-100'}`}
                                     style={{ height: `${pct}%` }}
                                   >
                                     {failPct > 0 && (
@@ -446,7 +446,7 @@ export function ObservabilityPanel({
                     return (
                       <div key={item.source} className="space-y-1">
                         <div className="flex items-center justify-between text-xs"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${sm.cls}`}>{sm.label}</span><span className="font-mono text-[11.5px] text-slate-600 dark:text-zinc-300">{t('{n} 次 · {pct}% · {dur}', '{n} runs · {pct}% · {dur}', { n: item.total_runs, pct, dur: formatDuration(item.avg_duration_ms) })}</span></div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(4, pct)}%` }} /></div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className="h-full rounded-full bg-zinc-900 dark:bg-zinc-100" style={{ width: `${Math.max(4, pct)}%` }} /></div>
                       </div>
                     );
                   })}
@@ -460,7 +460,7 @@ export function ObservabilityPanel({
           <div className={`${CLS.card} overflow-hidden`}>
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
               <h4 className="text-sm font-semibold">{t('最近调用记录', 'Recent Runs')}</h4>
-              <button type="button" onClick={() => setTab('traces')} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">{t('查看全部轨迹 →', 'View all trajectories →')}</button>
+              <button type="button" onClick={() => setTab('traces')} className="text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">{t('查看全部轨迹 →', 'View all trajectories →')}</button>
             </div>
             <RunsTable runs={runs.slice(0, 8)} loading={loadingRuns} showAgent={!isScoped} onSelectRun={setActiveTraceRunID} onOpenAgent={onOpenAgent} />
           </div>

@@ -124,7 +124,7 @@ function ArtifactListSection({
             {previewNames}
           </span>
         )}
-        <span className="ml-auto shrink-0 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+        <span className="ml-auto shrink-0 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
           {expanded ? t('收起', 'Collapse') : t('展开全部', 'Show all')}
         </span>
       </button>
@@ -271,7 +271,7 @@ export const MessageBubble = memo(function MessageBubble({
                     type="button"
                     onClick={handleOpen}
                     title={a.filename}
-                    className="group relative overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs transition hover:border-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:border-zinc-700 dark:bg-zinc-900"
+                    className="group relative overflow-hidden rounded-lg border border-zinc-200 bg-white transition hover:border-zinc-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
                   >
                     <AuthArtifactThumb artifactKey={a.key} alt={a.filename} className="h-28 w-auto max-w-[220px] min-w-[72px] object-cover" />
                     <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-2 py-0.5 text-left text-[10.5px] text-white opacity-0 transition group-hover:opacity-100">
@@ -286,9 +286,9 @@ export const MessageBubble = memo(function MessageBubble({
                   type="button"
                   onClick={handleOpen}
                   disabled={!canPreview}
-                  className="inline-flex max-w-[260px] items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-left text-xs text-slate-700 shadow-xs transition hover:border-blue-400 hover:text-blue-600 disabled:cursor-default dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-500/50 dark:hover:text-blue-400"
+                  className="inline-flex max-w-[260px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-left text-xs text-zinc-700 transition hover:border-zinc-400 hover:text-zinc-950 disabled:cursor-default dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:text-zinc-100"
                 >
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                     <FileText className="h-3.5 w-3.5" />
                   </span>
                   <span className="min-w-0">
@@ -301,7 +301,7 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
         {showText && (
-          <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-blue-600 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white shadow-xs">
+          <div className="max-w-[80%] rounded-xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-zinc-50 dark:bg-zinc-100 dark:text-zinc-950">
             {m.content}
           </div>
         )}
@@ -326,7 +326,7 @@ export const MessageBubble = memo(function MessageBubble({
           </button>
         )}
       </div>
-      <div className="ml-7 min-w-0 space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="ml-7 min-w-0 space-y-2.5 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <StepBlocksSection
           blocks={blocks}
           isStreamingLast={isStreamingLast}
@@ -342,7 +342,7 @@ export const MessageBubble = memo(function MessageBubble({
         )}
 
         {isStreamingLast && progressLabel && (
-          <Badge tone="blue" title={progressLabel} className="max-w-full gap-2 overflow-hidden px-3 py-1 text-xs tabular-nums">
+          <Badge tone="slate" title={progressLabel} className="max-w-full gap-2 overflow-hidden px-3 py-1 text-xs tabular-nums">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
             <span className="min-w-0 truncate">{progressLabel}</span>
             {uniqueArtifacts.length > 0 && (

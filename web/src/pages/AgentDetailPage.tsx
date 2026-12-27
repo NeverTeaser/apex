@@ -65,7 +65,7 @@ export function AgentDetailPage({
     {
       id: 'api',
       label: t('API / A2A 接入', 'API / A2A'),
-      icon: <Code2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />,
+      icon: <Code2 className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />,
       onSelect: () => onOpenIntegrate(taskName),
     },
     {
@@ -121,8 +121,8 @@ export function AgentDetailPage({
       <div className="flex-1 overflow-y-auto px-7 py-5">
         <div className="w-full space-y-5">
           {task && (
-            <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-[#f7f8fa]/80 dark:border-zinc-800 dark:bg-zinc-900">
-              <dl className="grid grid-cols-2 divide-y divide-slate-200 text-xs md:grid-cols-3 md:divide-y-0 md:divide-x xl:grid-cols-5 dark:divide-zinc-800">
+            <div className="overflow-hidden rounded-lg border border-zinc-200 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-900">
+              <dl className="grid grid-cols-2 divide-y divide-zinc-200 text-xs md:grid-cols-3 md:divide-y-0 md:divide-x xl:grid-cols-5 dark:divide-zinc-800">
                 <div className="min-w-0 px-4 py-3">
                   <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('生效模型', 'Model')}</dt>
                   <dd className="mt-1 truncate font-mono font-medium text-slate-900 dark:text-zinc-100" title={modelID || '-'}>{modelID || '—'}</dd>
@@ -152,17 +152,17 @@ export function AgentDetailPage({
                       <span className="text-slate-500 dark:text-zinc-400">{t('标准默认', 'Standard')}</span>
                     ) : (
                       <>
-                        {webSearchOn && <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-300"><Globe className="h-3 w-3" />{t('联网搜索', 'Web Search')}</span>}
+                        {webSearchOn && <span className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300"><Globe className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />{t('联网搜索', 'Web Search')}</span>}
                         {collabOn && (
                           <span
-                            className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300"
+                            className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300"
                             title={collabAllowed.length ? t('允许协作的 Agent: {agents}', 'Allowed collab agents: {agents}', { agents: collabAllowed.join(', ') }) : t('允许协作同租户下全部 Agent', 'Allowed to collaborate with all agents in tenant')}
                           >
-                            <Network className="h-3 w-3" />
+                            <Network className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />
                             {collabAllowed.length ? t('团队 · {count}', 'Team · {count}', { count: collabAllowed.length }) : t('团队', 'Team')}
                           </span>
                         )}
-                        {toolLabel && <span className="inline-flex items-center gap-1"><Wrench className="h-3 w-3 text-amber-600 dark:text-amber-400" />{toolLabel}</span>}
+                        {toolLabel && <span className="inline-flex items-center gap-1"><Wrench className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />{toolLabel}</span>}
                         {approvalTools.length > 0 && (
                           <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" title={approvalTools.join(', ')}>
                             <ShieldCheck className="h-3 w-3" />

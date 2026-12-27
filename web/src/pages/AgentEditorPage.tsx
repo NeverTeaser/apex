@@ -3,10 +3,11 @@ import {
   ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Cpu,
   FileText, Globe, Loader2, Network, Plug, SlidersHorizontal, Upload, Wrench, X,
 } from 'lucide-react';
+import { AgentEditorSummary, type EditorSectionID } from '../components/AgentEditorSummary';
 import { useConfirm } from '../components/ConfirmDialog';
 import {
   Badge, Btn, CheckCard, Checkbox, CLS, Field, GatewaySelect, PageHeader,
-  Select, Tabs, ToggleChip, toggleItem,
+  SearchInput, Select, Tabs, ToggleChip, toggleItem,
 } from '../components/ui';
 import {
   ALL_TOOLS, buildEffectiveToolPermissions, hydrateTaskBase, hydrateTaskCaps,
@@ -23,7 +24,7 @@ import type {
 type StarterID = 'blank' | 'assistant' | 'engineer' | 'analyst';
 
 const LibLink = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400">
+  <button type="button" onClick={onClick} className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">
     {label}<ArrowUpRight className="h-3 w-3" />
   </button>
 );
@@ -53,6 +54,7 @@ export function AgentEditorPage({
   const confirm = useConfirm();
   const [f, setF] = useState<AgentForm>(() => makeDefaultForm(defaultGateway, defaultModel, defaultTaskCPU, defaultTaskMemory));
   const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[]; envs: EnvProfile[] }>({ skills: [], mcps: [], envs: [] });
+  const [libLoading, setLibLoading] = useState(true);
   const [starter, setStarter] = useState<StarterID>('blank');
   const [openTools, setOpenTools] = useState(false);
   const [openCollab, setOpenCollab] = useState(false);
@@ -90,6 +92,7 @@ export function AgentEditorPage({
 
   useEffect(() => {
     let alive = true;
+    setLibLoading(true);
     Promise.all([
       hubAPI.listSkills().catch(() => ({ skills: [] })),
       hubAPI.listMCPServers().catch(() => ({ mcp_servers: [] })),
@@ -101,6 +104,8 @@ export function AgentEditorPage({
         mcps: (mcpRes.mcp_servers || []).filter((m) => m.enabled),
         envs: (envRes.env_profiles || []).filter((p) => p.enabled),
       });
+    }).finally(() => {
+      if (alive) setLibLoading(false);
     });
     return () => { alive = false; };
   }, []);
@@ -126,6 +131,8 @@ export function AgentEditorPage({
         gw: defaultGateway, model: defaultModel, cpu: defaultTaskCPU, mem: defaultTaskMemory,
       });
       setF(hydrated);
+      if (hydrated.toolPreset !== 'full' || Object.keys(hydrated.toolPermissions).length > 0 || hydrated.customPermRules.length > 0) setOpenTools(true);
+      if (hydrated.enableCollab) setOpenCollab(true);
       initialSnapshotRef.current = JSON.stringify(hydrated);
       return;
     }
@@ -485,6 +492,36 @@ export function AgentEditorPage({
     { id: 'analyst', label: t('只读分析', 'Analyst') },
   ];
 
+  const jumpToSection = useCallback((id: EditorSectionID) => {
+    if (id === 'tools') setOpenTools(true);
+    if (id === 'collab') setOpenCollab(true);
+    if (id === 'advanced') setOpenAdvanced(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`agent-sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
+  const alignWorkspaceQuota = useCallback(() => {
+    if (!selectedWSCPU || !selectedWSMem) return;
+    patch({ cpuLimit: selectedWSCPU, memoryLimit: selectedWSMem, resourceTier: matchTier(selectedWSCPU, selectedWSMem) });
+  }, [patch, selectedWSCPU, selectedWSMem]);
+
+  const removeSkill = useCallback((id: string) => {
+    patch((p) => ({ selectedLibSkillIDs: p.selectedLibSkillIDs.filter((x) => x !== id) }));
+  }, [patch]);
+
+  const removeMCP = useCallback((id: string) => {
+    patch((p) => {
+      if (!(id in p.selectedMCPBindings)) return {};
+      const next = { ...p.selectedMCPBindings };
+      delete next[id];
+      return { selectedMCPBindings: next };
+    });
+    setExpandedMCPToolsID((cur) => (cur === id ? null : cur));
+  }, [patch]);
+
+  const runtimeLabel = activeTpl ? activeTpl.name.split(' (')[0] : f.runner;
+
   const pageTitle = isRecreate
     ? t('编辑 Agent · {name}', 'Edit Agent · {name}', { name: targetTask?.metadata.name || editTaskName || '' })
     : lockRunner && activeTpl
@@ -500,7 +537,7 @@ export function AgentEditorPage({
         />
         <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500 dark:text-zinc-400">
           {loadingTasks ? (
-            <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-blue-600" />{t('正在加载 Agent 配置...', 'Loading Agent configuration...')}</span>
+            <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-zinc-900 dark:text-zinc-100" />{t('正在加载 Agent 配置...', 'Loading Agent configuration...')}</span>
           ) : (
             <div className="space-y-3 text-center">
               <p>{t('未找到名为 {name} 的 Agent。', 'Agent "{name}" was not found.', { name: editTaskName })}</p>
@@ -513,7 +550,7 @@ export function AgentEditorPage({
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-slate-50/40 dark:bg-zinc-950/60">
+    <div className="flex h-full flex-col overflow-hidden bg-[#fafafa] dark:bg-zinc-950">
       <PageHeader
         back={(
           <Btn variant="ghost" size="xs" onClick={() => void handleLeave()} aria-label={t('返回 Agent', 'Back to Agents')}>
@@ -528,20 +565,31 @@ export function AgentEditorPage({
             {isFormDirty && !deploy.active && <Badge tone="amber">{t('未保存', 'Unsaved')}</Badge>}
           </>
         )}
+        actions={(
+          <div className="flex items-center gap-2 xl:hidden">
+            <Btn onClick={() => void handleLeave()} disabled={deploy.active}>{t('取消', 'Cancel')}</Btn>
+            <Btn variant="primary" disabled={deploy.active} onClick={() => void handleSubmit()}>
+              {deploy.active
+                ? (isRecreate ? t('更新中 · {pct}%', 'Updating · {pct}%', { pct: deploy.pct }) : t('创建中 · {pct}%', 'Creating · {pct}%', { pct: deploy.pct }))
+                : isRecreate ? t('保存并应用', 'Save & Apply') : t('创建 Agent', 'Create Agent')}
+            </Btn>
+          </div>
+        )}
       />
 
-      <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-7">
-        <div className="mx-auto w-full max-w-[960px] overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900/90">
+      <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+        <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_316px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="@container min-w-0 space-y-4">
           {/* Section 1: 基本信息 */}
-          <section className="space-y-2.5 px-5 py-3.5">
+          <section id="agent-sec-basic" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                <Cpu className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <Cpu className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('基本信息', 'Basic Info')}</span>
               </div>
               {!isRecreate && !lockRunner && (
-                <div className="flex items-center gap-1 text-[11px]">
-                  <span className="mr-1 text-slate-400 dark:text-zinc-500">{t('预设', 'Preset')}</span>
+                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                  <span className="mr-1 text-zinc-400 dark:text-zinc-500">{t('预设', 'Preset')}</span>
                   {starterItems.map((item) => {
                     const active = starter === item.id;
                     return (
@@ -551,8 +599,8 @@ export function AgentEditorPage({
                         onClick={() => applyStarter(item.id)}
                         className={`rounded-md px-2 py-0.5 transition ${
                           active
-                            ? 'bg-blue-50 font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/40'
-                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                            ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-950'
+                            : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                         }`}
                       >
                         {item.label}
@@ -563,8 +611,8 @@ export function AgentEditorPage({
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <Field label={t('实例名称', 'Instance Name')} className="sm:col-span-3">
+            <div className="grid grid-cols-1 gap-3.5 @md:grid-cols-2 @3xl:grid-cols-12">
+              <Field label={t('实例名称', 'Instance Name')} className="@3xl:col-span-3">
                 <input
                   ref={nameInputRef}
                   value={f.name}
@@ -576,7 +624,7 @@ export function AgentEditorPage({
               </Field>
 
               {models.length > 0 ? (
-                <Field label={t('模型配置', 'Model Config')} className="sm:col-span-4">
+                <Field label={t('模型配置', 'Model Config')} className="@3xl:col-span-4">
                   <Select
                     value={f.modelConfigID}
                     onChange={(val) => {
@@ -594,12 +642,12 @@ export function AgentEditorPage({
                   />
                 </Field>
               ) : (
-                <Field label={t('默认模型', 'Default Model')} className="sm:col-span-4">
+                <Field label={t('默认模型', 'Default Model')} className="@3xl:col-span-4">
                   <input value={f.model} onChange={(e) => patch({ model: e.target.value })} className={`${CLS.input} font-mono`} />
                 </Field>
               )}
 
-              <Field label={t('思考强度', 'Reasoning')} className="sm:col-span-2">
+              <Field label={t('思考强度', 'Reasoning')} className="@3xl:col-span-2">
                 <Select
                   value={f.reasoningEffort}
                   searchable={false}
@@ -616,7 +664,7 @@ export function AgentEditorPage({
                 />
               </Field>
 
-              <Field label={t('工作环境', 'Environment')} className="sm:col-span-3">
+              <Field label={t('工作环境', 'Environment')} className="@3xl:col-span-3">
                 <Select
                   value={f.workspace}
                   onChange={handleSelectWorkspace}
@@ -643,11 +691,11 @@ export function AgentEditorPage({
                 disabled={!modelSupportsWebSearch}
                 onChange={(webSearch) => patch({ webSearch })}
                 label={(
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-zinc-200">
-                    <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span className="inline-flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-200">
+                    <Globe className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                     <span>{t('联网搜索', 'Web Search')}</span>
                     {!modelSupportsWebSearch && (
-                      <span className="text-[11px] text-slate-400 dark:text-zinc-500">{t('· 当前模型未开启', '· Unsupported by model')}</span>
+                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{t('· 当前模型未开启', '· Unsupported by model')}</span>
                     )}
                   </span>
                 )}
@@ -688,248 +736,361 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 2: 系统提示词 */}
-          <section className="space-y-1.5 border-t border-slate-200/80 px-5 py-3 dark:border-zinc-800">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                <FileText className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+          <section id="agent-sec-prompt" className="scroll-mt-4 space-y-2.5 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <FileText className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('系统提示词', 'System Prompt')}</span>
               </div>
-              <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
-                {f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选，可拖拽拉高', 'Optional, resizable')}
-              </span>
+              <div className="flex items-center gap-2.5 text-[11px]">
+                {f.systemPrompt.trim() && (
+                  <button type="button" onClick={() => patch({ systemPrompt: '' })} className="text-zinc-500 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100">
+                    {t('清空', 'Clear')}
+                  </button>
+                )}
+                <span className="font-mono text-zinc-400 dark:text-zinc-500">
+                  {f.systemPrompt.trim() ? t('{n} 字', '{n} chars', { n: f.systemPrompt.trim().length }) : t('可选，可拖拽拉高', 'Optional, resizable')}
+                </span>
+              </div>
             </div>
             <textarea
-              rows={4}
+              rows={6}
               value={f.systemPrompt}
               onChange={(e) => patch({ systemPrompt: e.target.value })}
               placeholder={t('定义该 Agent 的角色定位、回答规范与任务约束...', 'Define this Agent’s role, response guidelines, and constraints...')}
-              className={`${CLS.textarea} min-h-[92px] resize-y leading-relaxed`}
+              className={`${CLS.textarea} min-h-[144px] resize-y leading-relaxed`}
             />
           </section>
 
-          {/* Section 3: 技能与连接器（占一行） */}
-          <section className="grid grid-cols-1 divide-y divide-slate-200/80 border-t border-slate-200/80 dark:divide-zinc-800 dark:border-zinc-800 md:grid-cols-2 md:divide-x md:divide-y-0">
-            {/* 技能 / Skill */}
-            <div className="space-y-1.5 px-5 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">{t('技能 · Skill', 'Skills')}</span>
-                  {supportsSkills && <span className="font-mono text-[11px] text-slate-400">{skillsCnt}/{lib.skills.length}</span>}
+          {/* Section 3: 技能 · Skill */}
+          <section id="agent-sec-skills" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('技能 · Skill', 'Skills')}</span>
+                {supportsSkills && <Badge tone="slate" mono>{skillsCnt}/{lib.skills.length}</Badge>}
+              </div>
+              {supportsSkills && (
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                  <input
+                    ref={skillZipInputRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    className="hidden"
+                    onChange={(e) => { void handleQuickUploadSkillZip(e.target.files?.[0] ?? null); e.target.value = ''; }}
+                  />
+                  <button
+                    type="button"
+                    disabled={skillZipBusy}
+                    onClick={() => skillZipInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 hover:underline disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
+                  >
+                    {skillZipBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+                    {t('上传 .zip', 'Upload .zip')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => patch((p) => ({ showInlineSkill: !p.showInlineSkill }))}
+                    className={`font-medium hover:underline ${f.showInlineSkill || (f.skillName.trim() && f.skillContent.trim()) ? 'text-zinc-950 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                  >
+                    {t('内联', 'Inline')}
+                  </button>
+                  {lib.skills.length > 0 && f.selectedLibSkillIDs.length < lib.skills.length && (
+                    <button type="button" onClick={() => patch({ selectedLibSkillIDs: lib.skills.map((s) => s.id) })} className="text-zinc-500 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200">
+                      {t('全选', 'Select All')}
+                    </button>
+                  )}
+                  {lib.skills.length > 0 && f.selectedLibSkillIDs.length > 0 && (
+                    <button type="button" onClick={() => patch({ selectedLibSkillIDs: [] })} className="text-slate-400 hover:underline">
+                      {t('清空', 'Clear')}
+                    </button>
+                  )}
+                  {onNavigate && <LibLink label={t('管理', 'Manage')} onClick={() => onNavigate('skills')} />}
                 </div>
-                {supportsSkills && (
-                  <div className="flex items-center gap-2.5 text-[11px]">
-                    <input
-                      ref={skillZipInputRef}
-                      type="file"
-                      accept=".zip,application/zip"
-                      className="hidden"
-                      onChange={(e) => { void handleQuickUploadSkillZip(e.target.files?.[0] ?? null); e.target.value = ''; }}
+              )}
+            </div>
+
+            {!supportsSkills ? (
+              <p className="text-xs text-amber-700 dark:text-amber-300">{t('自定义 CLI 运行时不由平台注入技能。', 'Custom CLI runtime does not receive injected skills.')}</p>
+            ) : libLoading && !lib.skills.length ? (
+              <div className="flex items-center gap-2 py-3 text-xs text-slate-400 dark:text-zinc-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{t('正在加载技能库...', 'Loading skills...')}</span>
+              </div>
+            ) : !lib.skills.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-200/90 bg-slate-50/60 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/40">
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  {t('技能库暂无可用条目，可上传 Skill .zip 包、内联编写或前往技能库维护。', 'No skills in library yet. Upload a .zip pack, attach inline, or open Skills.')}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Btn size="xs" variant="soft" disabled={skillZipBusy} onClick={() => skillZipInputRef.current?.click()}>
+                    {skillZipBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+                    {t('上传 .zip', 'Upload .zip')}
+                  </Btn>
+                  <Btn size="xs" onClick={() => patch({ showInlineSkill: true })}>{t('内联添加', 'Add Inline')}</Btn>
+                  {onNavigate && <Btn size="xs" onClick={() => onNavigate('skills')}>{t('前往技能库', 'Open Skills')}</Btn>}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {lib.skills.length > 6 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SearchInput
+                      value={f.skillSearch}
+                      onChange={(skillSearch) => patch({ skillSearch })}
+                      placeholder={t('按名称、标识或简介筛选技能...', 'Filter skills by name, slug, or description...')}
+                      className="w-full sm:w-72"
                     />
-                    <button
-                      type="button"
-                      disabled={skillZipBusy}
-                      onClick={() => skillZipInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
-                    >
-                      {skillZipBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-                      {t('上传 .zip', 'Upload .zip')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => patch((p) => ({ showInlineSkill: !p.showInlineSkill }))}
-                      className={`font-medium hover:underline ${f.showInlineSkill || (f.skillName.trim() && f.skillContent.trim()) ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-zinc-400'}`}
-                    >
-                      {t('内联', 'Inline')}
-                    </button>
-                    {lib.skills.length > 0 && f.selectedLibSkillIDs.length > 0 && (
-                      <button type="button" onClick={() => patch({ selectedLibSkillIDs: [] })} className="text-slate-400 hover:underline">{t('清空', 'Clear')}</button>
+                    {qSkill && (
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                        {t('匹配 {n} / {total}', '{n} / {total} matched', { n: filteredSkills.length, total: lib.skills.length })}
+                      </span>
                     )}
-                    {onNavigate && <LibLink label={t('管理', 'Manage')} onClick={() => onNavigate('skills')} />}
                   </div>
                 )}
-              </div>
-
-              {!supportsSkills ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">{t('自定义 CLI 运行时不由平台注入技能。', 'Custom CLI runtime does not receive injected skills.')}</p>
-              ) : !lib.skills.length ? (
-                <p className="text-xs text-slate-400 dark:text-zinc-500">
-                  {t('暂无技能库条目，可点击右上角上传 .zip 或内联添加。', 'No library skills yet. Upload a .zip or attach inline above.')}
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {lib.skills.length > 6 && (
-                    <input
-                      value={f.skillSearch}
-                      onChange={(e) => patch({ skillSearch: e.target.value })}
-                      placeholder={t('筛选技能...', 'Filter skills...')}
-                      className={`${CLS.input} h-7 text-xs`}
-                    />
-                  )}
-                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+                {!filteredSkills.length ? (
+                  <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400 dark:border-zinc-800 dark:text-zinc-500">
+                    {t('未找到匹配的 Skill', 'No matching skills')}
+                  </p>
+                ) : (
+                  <div className="grid max-h-[320px] grid-cols-1 gap-2.5 overflow-y-auto pr-0.5 @lg:grid-cols-2 @4xl:grid-cols-3">
                     {filteredSkills.map((sk) => (
-                      <ToggleChip
+                      <CheckCard
                         key={sk.id}
-                        active={f.selectedLibSkillIDs.includes(sk.id)}
-                        label={sk.name}
-                        title={sk.description || sk.slug}
+                        checked={f.selectedLibSkillIDs.includes(sk.id)}
+                        title={sk.name}
+                        code={sk.slug && sk.slug !== sk.name ? sk.slug : undefined}
+                        meta={sk.bundle_url ? <Badge tone="blue">ZIP</Badge> : undefined}
+                        desc={sk.description}
                         onClick={() => patch((p) => ({ selectedLibSkillIDs: toggleItem(p.selectedLibSkillIDs, sk.id) }))}
                       />
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
-              {supportsSkills && f.showInlineSkill && (
-                <div className="space-y-1.5 pt-1">
-                  <input value={f.skillName} onChange={(e) => patch({ skillName: e.target.value })} placeholder={t('Skill 名称，如 code-review', 'Skill name, e.g. code-review')} className={`${CLS.input} h-8 font-mono text-xs`} />
-                  <textarea rows={2} value={f.skillContent} onChange={(e) => patch({ skillContent: e.target.value })} placeholder={t('SKILL.md 内容', 'SKILL.md content')} className={`${CLS.textarea} font-mono text-xs`} />
-                </div>
-              )}
-            </div>
-
-            {/* 连接器 */}
-            <div className="space-y-1.5 px-5 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Plug className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                  <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">{t('连接器', 'Connectors')}</span>
-                  {supportsMCP && <span className="font-mono text-[11px] text-slate-400">{mcpSelectedCnt}/{lib.mcps.length}</span>}
-                </div>
-                {supportsMCP && (
-                  <div className="flex items-center gap-2.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => patch((p) => ({ showCustomMCPJSON: !p.showCustomMCPJSON }))}
-                      className={`font-medium hover:underline ${f.showCustomMCPJSON || f.mcpJSON.trim() ? 'text-violet-600 dark:text-violet-400' : 'text-slate-500 dark:text-zinc-400'}`}
-                    >
-                      JSON
+            {supportsSkills && (f.showInlineSkill || f.extraSkills.length > 0) && (
+              <div className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">{t('内联 Skill', 'Inline Skill')}</span>
+                  {f.showInlineSkill && (
+                    <button type="button" onClick={() => patch({ showInlineSkill: false })} className="text-[11px] text-slate-400 hover:underline dark:text-zinc-500">
+                      {t('收起', 'Hide')}
                     </button>
-                    {mcpSelectedCnt > 0 && (
-                      <button type="button" onClick={() => { patch({ selectedMCPBindings: {} }); setExpandedMCPToolsID(null); }} className="text-slate-400 hover:underline">{t('清空', 'Clear')}</button>
-                    )}
-                    {onNavigate && <LibLink label={t('管理', 'Manage')} onClick={() => onNavigate('mcps')} />}
+                  )}
+                </div>
+                {f.extraSkills.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {f.extraSkills.map((es, idx) => (
+                      <span
+                        key={`${es.name}-${idx}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                      >
+                        {es.name}
+                        <button
+                          type="button"
+                          aria-label={t('移除内联技能 {name}', 'Remove inline skill {name}', { name: es.name })}
+                          onClick={() => patch((p) => ({ extraSkills: p.extraSkills.filter((_, i) => i !== idx) }))}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {f.showInlineSkill && (
+                  <div className="space-y-2">
+                    <input value={f.skillName} onChange={(e) => patch({ skillName: e.target.value })} placeholder={t('Skill 名称，如 code-review', 'Skill name, e.g. code-review')} className={`${CLS.input} font-mono text-xs`} />
+                    <textarea rows={4} value={f.skillContent} onChange={(e) => patch({ skillContent: e.target.value })} placeholder={t('SKILL.md 正文内容', 'SKILL.md content')} className={`${CLS.textarea} font-mono text-xs`} />
                   </div>
                 )}
               </div>
+            )}
+          </section>
 
-              {!supportsMCP ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">{t('当前运行时暂不支持控制面连接器。', 'Runtime does not support control-plane connectors.')}</p>
-              ) : !lib.mcps.length ? (
-                <p className="text-xs text-slate-400 dark:text-zinc-500">
-                  {t('暂无启用的连接器，可前往管理页接入或点击右上角填写 JSON。', 'No enabled connectors yet. Manage connectors or attach JSON above.')}
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-                    {lib.mcps.map((m) => {
-                      const on = m.id in f.selectedMCPBindings;
-                      const allowed = f.selectedMCPBindings[m.id] ?? [];
-                      const tools = m.cached_tools || [];
-                      return (
-                        <div key={m.id} className="inline-flex items-center">
-                          <button
-                            type="button"
-                            onClick={() => patch((p) => {
-                              const next = { ...p.selectedMCPBindings };
-                              if (m.id in next) {
-                                delete next[m.id];
-                                if (expandedMCPToolsID === m.id) setExpandedMCPToolsID(null);
-                              } else {
-                                next[m.id] = [];
-                              }
-                              return { selectedMCPBindings: next };
-                            })}
-                            className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-xs transition ${
-                              on && tools.length > 0 ? 'rounded-l-lg border-r-0' : 'rounded-lg'
-                            } ${
-                              on
-                                ? 'border-violet-600 bg-violet-50 font-medium text-violet-700 dark:border-violet-500 dark:bg-violet-500/15 dark:text-violet-300'
-                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
-                            }`}
-                          >
-                            {on && <Check className="h-3 w-3 shrink-0" />}
-                            <span>{m.name}</span>
-                          </button>
-                          {on && tools.length > 0 && (
-                            <button
-                              type="button"
-                              title={t('选择工具授权范围', 'Configure allowed tools')}
-                              onClick={() => setExpandedMCPToolsID((cur) => (cur === m.id ? null : m.id))}
-                              className={`inline-flex items-center gap-0.5 rounded-r-lg border px-1.5 py-1 font-mono text-[10.5px] transition ${
-                                expandedMCPToolsID === m.id
-                                  ? 'border-violet-600 bg-violet-600 text-white dark:border-violet-500 dark:bg-violet-500'
-                                  : 'border-violet-600 bg-violet-100/70 text-violet-700 hover:bg-violet-100 dark:border-violet-500 dark:bg-violet-500/25 dark:text-violet-200'
-                              }`}
-                            >
-                              {allowed.length === 0 ? tools.length : `${allowed.length}/${tools.length}`}
-                              <ChevronDown className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {expandedMCPToolsID && (() => {
-                    const m = lib.mcps.find((x) => x.id === expandedMCPToolsID);
-                    if (!m || !(m.id in f.selectedMCPBindings)) return null;
-                    const allowed = f.selectedMCPBindings[m.id] ?? [];
-                    const tools = m.cached_tools || [];
-                    return (
-                      <div className="rounded-lg border border-violet-200/80 bg-violet-50/40 p-2 dark:border-violet-500/30 dark:bg-violet-500/10">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-violet-700 dark:text-violet-300">{m.name} · {t('工具授权', 'Tool Access')}</span>
-                          {allowed.length > 0 && (
-                            <button type="button" onClick={() => patch((p) => ({ selectedMCPBindings: { ...p.selectedMCPBindings, [m.id]: [] } }))} className="text-violet-600 hover:underline dark:text-violet-400">
-                              {t('全部允许', 'Allow All')}
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {tools.map((tool) => (
-                            <ToggleChip
-                              key={tool.name}
-                              accent="violet"
-                              active={allowed.length === 0 || allowed.includes(tool.name)}
-                              label={tool.name}
-                              title={tool.description || tool.name}
-                              className="font-mono text-[10px]"
-                              onClick={() => toggleMCPTool(m, tool.name)}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {supportsMCP && f.showCustomMCPJSON && (
-                <div className="pt-1">
-                  <textarea rows={2} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono text-xs`} />
+          {/* Section 4: 连接器 */}
+          <section id="agent-sec-mcps" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Plug className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{t('连接器', 'Connectors')}</span>
+                {supportsMCP && <Badge tone="slate" mono>{mcpSelectedCnt}/{lib.mcps.length}</Badge>}
+              </div>
+              {supportsMCP && (
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => patch((p) => ({ showCustomMCPJSON: !p.showCustomMCPJSON }))}
+                    className={`font-medium hover:underline ${f.showCustomMCPJSON || f.mcpJSON.trim() ? 'text-zinc-950 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                  >
+                    {t('自定义 JSON', 'Custom JSON')}
+                  </button>
+                  {lib.mcps.length > 0 && mcpSelectedCnt < lib.mcps.length && (
+                    <button
+                      type="button"
+                      onClick={() => patch((p) => ({
+                        selectedMCPBindings: Object.fromEntries(lib.mcps.map((m) => [m.id, p.selectedMCPBindings[m.id] ?? []])),
+                      }))}
+                      className="text-zinc-500 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+                    >
+                      {t('全选', 'Select All')}
+                    </button>
+                  )}
+                  {mcpSelectedCnt > 0 && (
+                    <button type="button" onClick={() => { patch({ selectedMCPBindings: {} }); setExpandedMCPToolsID(null); }} className="text-zinc-400 hover:text-zinc-700 hover:underline">
+                      {t('清空', 'Clear')}
+                    </button>
+                  )}
+                  {onNavigate && <LibLink label={t('管理', 'Manage')} onClick={() => onNavigate('mcps')} />}
                 </div>
               )}
             </div>
+
+            {!supportsMCP ? (
+              <p className="text-xs text-amber-700 dark:text-amber-300">{t('当前运行时暂不支持控制面连接器。', 'Runtime does not support control-plane connectors.')}</p>
+            ) : libLoading && !lib.mcps.length ? (
+              <div className="flex items-center gap-2 py-3 text-xs text-slate-400 dark:text-zinc-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{t('正在加载连接器...', 'Loading connectors...')}</span>
+              </div>
+            ) : !lib.mcps.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-200/90 bg-slate-50/60 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/40">
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  {t('暂无启用的连接器，可前往管理页接入或直接粘贴 MCP JSON 配置。', 'No enabled connectors yet. Add one in Connectors or paste MCP JSON.')}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Btn size="xs" onClick={() => patch({ showCustomMCPJSON: true })}>{t('自定义 JSON', 'Custom JSON')}</Btn>
+                  {onNavigate && <Btn size="xs" onClick={() => onNavigate('mcps')}>{t('前往连接器', 'Open Connectors')}</Btn>}
+                </div>
+              </div>
+            ) : (
+              <div className="grid max-h-[380px] grid-cols-1 gap-2.5 overflow-y-auto pr-0.5 @2xl:grid-cols-2">
+                {lib.mcps.map((m) => {
+                  const on = m.id in f.selectedMCPBindings;
+                  const allowed = f.selectedMCPBindings[m.id] ?? [];
+                  const tools = m.cached_tools || [];
+                  const toolsOpen = on && expandedMCPToolsID === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`overflow-hidden rounded-lg border transition ${
+                        on
+                          ? 'border-zinc-900 bg-zinc-50/80 ring-1 ring-zinc-900 dark:border-zinc-200 dark:bg-zinc-800/60 dark:ring-zinc-200'
+                          : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => patch((p) => {
+                          const next = { ...p.selectedMCPBindings };
+                          if (m.id in next) {
+                            delete next[m.id];
+                            if (expandedMCPToolsID === m.id) setExpandedMCPToolsID(null);
+                          } else {
+                            next[m.id] = [];
+                          }
+                          return { selectedMCPBindings: next };
+                        })}
+                        className="flex w-full items-start justify-between gap-2.5 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:focus-visible:ring-zinc-100/25"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">{m.name}</span>
+                            <Badge mono className="uppercase">{m.transport}</Badge>
+                            {tools.length > 0 && <Badge mono>{t('{n} 工具', '{n} tools', { n: tools.length })}</Badge>}
+                            {m.has_secret && <Badge tone="emerald">{t('密钥托管', 'Secret')}</Badge>}
+                          </div>
+                          <p className="line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">{m.description || m.slug}</p>
+                        </div>
+                        <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${on ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950' : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>
+                          {on && <Check className="h-2.5 w-2.5" />}
+                        </span>
+                      </button>
+
+                      {on && tools.length > 0 && (
+                        <div className="border-t border-zinc-200/80 bg-white/80 px-3 py-2 dark:border-zinc-700/80 dark:bg-zinc-950/40">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-zinc-600 dark:text-zinc-300">
+                              {t('工具授权 · ', 'Tools · ')}
+                              <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
+                                {allowed.length === 0 ? t('全部 {n} 个', 'All {n}', { n: tools.length }) : `${allowed.length}/${tools.length}`}
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {allowed.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => patch((p) => ({ selectedMCPBindings: { ...p.selectedMCPBindings, [m.id]: [] } }))}
+                                  className="text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+                                >
+                                  {t('全部允许', 'Allow All')}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setExpandedMCPToolsID((cur) => (cur === m.id ? null : m.id))}
+                                className="inline-flex items-center gap-0.5 font-medium text-zinc-700 hover:text-zinc-950 hover:underline dark:text-zinc-300 dark:hover:text-zinc-100"
+                              >
+                                {toolsOpen ? t('收起', 'Hide') : t('配置', 'Select')}
+                                <ChevronDown className={`h-3 w-3 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                            </div>
+                          </div>
+                          {toolsOpen && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {tools.map((tool) => (
+                                <ToggleChip
+                                  key={tool.name}
+                                  active={allowed.length === 0 || allowed.includes(tool.name)}
+                                  label={tool.name}
+                                  title={tool.description || tool.name}
+                                  className="font-mono text-[10px]"
+                                  onClick={() => toggleMCPTool(m, tool.name)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {supportsMCP && f.showCustomMCPJSON && (
+              <div className="space-y-1.5 rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">{t('自定义 MCP JSON', 'Custom MCP JSON')}</span>
+                  <button type="button" onClick={() => patch({ showCustomMCPJSON: false })} className="text-[11px] text-slate-400 hover:underline dark:text-zinc-500">
+                    {t('收起', 'Hide')}
+                  </button>
+                </div>
+                <textarea rows={4} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono text-xs`} />
+              </div>
+            )}
           </section>
 
-          {/* Section 4: 工具（独立栏目，默认收起） */}
-          <section className="border-t border-slate-200/80 dark:border-zinc-800">
+          {/* Section 5: 工具 */}
+          <section id="agent-sec-tools" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
             <button
               type="button"
               onClick={() => setOpenTools((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                {openTools ? <ChevronDown className="h-3.5 w-3.5 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />}
-                <Wrench className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {openTools ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
+                <Wrench className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('工具', 'Tools')}</span>
-                <span className="font-normal text-slate-400 dark:text-zinc-500">{t('内置工具开关与执行审批策略', 'Built-in tools and execution policy')}</span>
+                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('内置工具开关与执行审批策略', 'Built-in tools and execution policy')}</span>
               </span>
               <Badge tone={toolTone}>{toolSummaryText}</Badge>
             </button>
 
             {openTools && (
-              <div className="space-y-3 border-t border-slate-200/70 bg-slate-50/40 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-3 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
                 {!supportsTools && !supportsApproval ? (
                   <p className="text-xs text-amber-700 dark:text-amber-300">
                     {t('当前运行时自行管理工具，写入 /workspace/outputs 的文件会自动同步。', 'Runtime manages its own tools; files in /workspace/outputs sync automatically.')}
@@ -982,14 +1143,14 @@ export function AgentEditorPage({
                         <button
                           type="button"
                           onClick={() => patch((prev) => ({ customPermRules: [...prev.customPermRules, { pattern: '', action: 'ask' }] }))}
-                          className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                          className="text-[11px] font-medium text-zinc-700 hover:text-zinc-950 hover:underline dark:text-zinc-300 dark:hover:text-zinc-100"
                         >
                           + {t('自定义通配规则', 'Custom Rule')}
                         </button>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2">
                       {toolRows.map((row) => {
                         const canDisable = Boolean(supportsTools && row.builtinID);
                         const isOff = Boolean(canDisable && row.builtinID && !f.enabledTools.includes(row.builtinID));
@@ -1084,24 +1245,24 @@ export function AgentEditorPage({
             )}
           </section>
 
-          {/* Section 5: 团队协作（独立栏目，默认收起） */}
-          <section className="border-t border-slate-200/80 dark:border-zinc-800">
+          {/* Section 6: 团队协作 */}
+          <section id="agent-sec-collab" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
             <button
               type="button"
               onClick={() => setOpenCollab((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                {openCollab ? <ChevronDown className="h-3.5 w-3.5 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />}
-                <Network className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {openCollab ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
+                <Network className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('团队协作', 'Agent Team')}</span>
-                <span className="font-normal text-slate-400 dark:text-zinc-500">{t('跨 Agent 委派与共享消息板权限', 'Cross-agent delegation and team board access')}</span>
+                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('跨 Agent 委派与共享消息板权限', 'Cross-agent delegation and team board access')}</span>
               </span>
-              {f.enableCollab ? <Badge tone="indigo">{collabSummaryText}</Badge> : <span className="text-[11px] text-slate-400 dark:text-zinc-500">{collabSummaryText}</span>}
+              {f.enableCollab ? <Badge tone="slate">{collabSummaryText}</Badge> : <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{collabSummaryText}</span>}
             </button>
 
             {openCollab && (
-              <div className="space-y-3 border-t border-slate-200/70 bg-slate-50/40 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-3 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Checkbox
                     checked={f.enableCollab}
@@ -1115,7 +1276,7 @@ export function AgentEditorPage({
                 {f.enableCollab && f.collabScope === 'selected' && (
                   <div className="space-y-2.5 border-t border-slate-200/80 pt-2.5 dark:border-zinc-800">
                     {candTasks.length > 0 && (
-                      <div className="grid max-h-36 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-3">
+                      <div className="grid max-h-44 grid-cols-1 gap-2 overflow-y-auto @lg:grid-cols-2 @3xl:grid-cols-3">
                         {candTasks.map((task) => {
                           const tn = task.metadata.name;
                           const st = getTaskStatusInfo(task, lang);
@@ -1165,40 +1326,40 @@ export function AgentEditorPage({
             )}
           </section>
 
-          {/* Section 6: 高级配置（含算力配置、运行时、出网网关、挂载路径与环境变量，默认收起） */}
-          <section className="border-t border-slate-200/80 dark:border-zinc-800">
+          {/* Section 7: 高级配置 */}
+          <section id="agent-sec-advanced" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
             <button
               type="button"
               onClick={() => setOpenAdvanced((v) => !v)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
+              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                {openAdvanced ? <ChevronDown className="h-3.5 w-3.5 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />}
-                <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {openAdvanced ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
+                <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                 <span>{t('高级配置', 'Advanced Settings')}</span>
-                <span className="font-normal text-slate-400 dark:text-zinc-500">{t('算力规格、运行时、出网网关与环境变量', 'Compute tier, runtime, gateway, and env vars')}</span>
+                <span className="font-normal text-zinc-500 dark:text-zinc-400">{t('算力规格、运行时、出网网关与环境变量', 'Compute tier, runtime, gateway, and env vars')}</span>
               </span>
-              <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{advSummaryParts}</span>
+              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{advSummaryParts}</span>
             </button>
 
             {openAdvanced && (
-              <div className="space-y-3.5 border-t border-slate-200/70 bg-slate-50/40 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+              <div className="space-y-3.5 border-t border-zinc-200/80 bg-[#fafafa] px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
                 {/* 算力配置 */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">{t('算力配置', 'Compute Spec')}</span>
-                    <span className="font-mono text-[11px] text-slate-400">{formatSpecChip(curCPU, curMem)}</span>
+                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">{t('算力配置', 'Compute Spec')}</span>
+                    <span className="font-mono text-[11px] text-zinc-400">{formatSpecChip(curCPU, curMem)}</span>
                   </div>
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                     {resourceTierItems.map((tier) => (
                       <button
                         key={tier.id}
                         type="button"
                         onClick={() => patch(tier.id === 'custom' ? { resourceTier: 'custom' } : { resourceTier: tier.id, cpuLimit: tier.cpu, memoryLimit: tier.memory })}
-                        className={`flex flex-col items-center rounded-lg border px-2 py-1.5 text-center transition ${
+                        className={`flex flex-col items-center rounded-md border px-2 py-1.5 text-center transition ${
                           f.resourceTier === tier.id
-                            ? 'border-blue-600 bg-blue-50/70 text-blue-700 ring-1 ring-blue-600 dark:border-blue-500 dark:bg-blue-500/15 dark:text-blue-300'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'
+                            ? 'border-zinc-900 bg-zinc-50 text-zinc-950 ring-1 ring-zinc-900 dark:border-zinc-200 dark:bg-zinc-800 dark:text-zinc-50 dark:ring-zinc-200'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700'
                         }`}
                       >
                         <span className="text-xs font-semibold">{tier.label}</span>
@@ -1288,36 +1449,43 @@ export function AgentEditorPage({
               </div>
             )}
           </section>
-
-          {/* Footer Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/40">
-            {deploy.active ? (
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
-                <div className="min-w-0 max-w-xs flex-1">
-                  <div className="mb-1 flex justify-between font-mono text-[11px] text-slate-600 dark:text-zinc-300">
-                    <span>{isRecreate ? t('更新应用中...', 'Applying changes...') : t('部署中...', 'Deploying...')}</span>
-                    <span>{deploy.sec}s · {deploy.pct}%</span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
-                    <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${deploy.pct}%` }} />
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <span className="font-mono text-[11px] text-slate-400 dark:text-zinc-500">
-                {(activeTpl ? activeTpl.name.split(' (')[0] : f.runner)} · {formatSpecChip(curCPU, curMem)} · {toolSummaryText}
-              </span>
-            )}
-            <div className="flex shrink-0 items-center gap-2">
-              <Btn onClick={() => void handleLeave()} disabled={deploy.active}>{t('取消', 'Cancel')}</Btn>
-              <Btn variant="primary" disabled={deploy.active} onClick={() => void handleSubmit()}>
-                {deploy.active
-                  ? (isRecreate ? t('更新中 · {pct}%', 'Updating · {pct}%', { pct: deploy.pct }) : t('创建中 · {pct}%', 'Creating · {pct}%', { pct: deploy.pct }))
-                  : isRecreate ? t('保存并应用', 'Save & Apply') : t('创建 Agent', 'Create Agent')}
-              </Btn>
-            </div>
           </div>
+
+          {/* Right Sticky Configuration Summary */}
+          <aside className="min-w-0 xl:sticky xl:top-5">
+            <AgentEditorSummary
+              form={f}
+              isRecreate={isRecreate}
+              isFormDirty={isFormDirty}
+              deploy={deploy}
+              selectedModel={selectedMC}
+              runtimeLabel={runtimeLabel}
+              specChip={formatSpecChip(curCPU, curMem)}
+              defaultGateway={defaultGateway}
+              effectiveWebSearch={effectiveWebSearch}
+              wsQuotaKnown={wsQuotaKnown}
+              wsQuotaMatches={wsQuotaMatches}
+              runnerImgMismatch={runnerImgMismatch}
+              selectedWSCPU={selectedWSCPU}
+              selectedWSMem={selectedWSMem}
+              supportsSkills={supportsSkills}
+              supportsMCP={supportsMCP}
+              skills={lib.skills}
+              mcps={lib.mcps}
+              skillsCnt={skillsCnt}
+              mcpSelectedCnt={mcpSelectedCnt}
+              toolSummaryText={toolSummaryText}
+              toolTone={toolTone}
+              collabSummaryText={collabSummaryText}
+              envTotalCnt={envTotalCnt}
+              onJumpSection={jumpToSection}
+              onRemoveSkill={removeSkill}
+              onRemoveMCP={removeMCP}
+              onAlignQuota={alignWorkspaceQuota}
+              onLeave={() => void handleLeave()}
+              onSubmit={() => void handleSubmit()}
+            />
+          </aside>
         </div>
       </div>
     </div>

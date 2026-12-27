@@ -112,7 +112,7 @@ export function RuntimesPage({
       {!embedded ? (
         <PageHeader
           title={t('运行时', 'Runtimes')}
-          icon={<Puzzle className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+          icon={<Puzzle className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
           actions={<Btn variant="primary" onClick={onOpenRegister}><Plus className="h-3.5 w-3.5" /> {t('注册运行时', 'Register Runtime')}</Btn>}
           tabs={<Tabs variant="underline" value={tab} onChange={setTab} items={tabItems} />}
         />

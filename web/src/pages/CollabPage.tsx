@@ -29,12 +29,12 @@ function makeCollabSessionID(): string {
 
 function getMsgStyle(kind: string, t: TranslateFn): [string, string] {
   switch (kind) {
-    case 'delegate': return [t('派单', 'Delegate'), 'border-violet-200 bg-violet-50/50 dark:border-violet-500/30 dark:bg-violet-500/10'];
-    case 'result': return [t('回传', 'Result'), 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-500/10'];
-    case 'error': return [t('异常', 'Error'), 'border-red-200 bg-red-50/60 dark:border-red-500/30 dark:bg-red-500/10'];
-    case 'goal': return [t('目标', 'Goal'), 'border-blue-200 bg-blue-50/50 dark:border-blue-500/30 dark:bg-blue-500/10'];
-    case 'summary': return [t('汇总', 'Summary'), 'border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950'];
-    default: return [t('备注', 'Note'), 'border-slate-200 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950'];
+    case 'delegate': return [t('派单', 'Delegate'), 'border-zinc-200 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-900/60'];
+    case 'result': return [t('回传', 'Result'), 'border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-500/25 dark:bg-emerald-500/8'];
+    case 'error': return [t('异常', 'Error'), 'border-red-200/80 bg-red-50/50 dark:border-red-500/25 dark:bg-red-500/8'];
+    case 'goal': return [t('目标', 'Goal'), 'border-zinc-300 bg-zinc-100/70 dark:border-zinc-700 dark:bg-zinc-900'];
+    case 'summary': return [t('汇总', 'Summary'), 'border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-950'];
+    default: return [t('备注', 'Note'), 'border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-950'];
   }
 }
 
@@ -55,7 +55,7 @@ function BoardMessageBody({ content }: { content: string }) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
         >
           {expanded ? t('收起', 'Collapse') : t('展开全文', 'Show more')}
         </button>
@@ -663,20 +663,16 @@ export function CollabPage({
   const teamColumns = useMemo<ColumnDef<AgentTeam, unknown>[]>(() => [
     {
       id: 'id', header: 'ID', meta: { className: 'w-[14%]' }, accessorFn: (r) => `${r.id} ${r.name} ${r.leader_task} ${r.workspace_name || ''}`,
-      cell: ({ row: { original: tm } }) => {
-        const ready = isLeaderReady(tm);
-        return (
-          <button type="button" title={tm.id} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="flex w-full min-w-0 items-center gap-1.5 font-mono text-xs font-semibold hover:text-blue-600 dark:hover:text-blue-400">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-            <span className="truncate">{tm.id}</span>
-          </button>
-        );
-      },
+      cell: ({ row: { original: tm } }) => (
+        <button type="button" title={tm.id} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="block w-full min-w-0 truncate rounded text-left font-mono text-xs font-medium text-zinc-900 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-100 dark:focus-visible:ring-zinc-100/25">
+          {tm.id}
+        </button>
+      ),
     },
     {
       id: 'name', header: t('Agent 团队', 'Agent Team'), accessorFn: (r) => r.name,
       cell: ({ row: { original: tm } }) => (
-        <button type="button" title={tm.name} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="flex w-full min-w-0 items-center gap-2 text-left font-medium text-slate-700 hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400">
+        <button type="button" title={tm.name} onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }} className="flex w-full min-w-0 items-center gap-2 text-left font-medium text-zinc-900 hover:underline underline-offset-2 dark:text-zinc-100">
           <span className="truncate">{tm.name}</span>
           {(tm.roster?.length ?? 0) > 0 && (
             <Badge tone="slate">{t('{n} 位专家', '{n} experts', { n: tm.roster?.length ?? 0 })}</Badge>
@@ -688,26 +684,31 @@ export function CollabPage({
       id: 'status', header: t('状态', 'Status'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => (isLeaderReady(r) ? t('就绪', 'Ready') : t('休眠', 'Suspended')),
       cell: ({ row: { original: tm } }) => {
         const ready = isLeaderReady(tm);
-        return <Badge tone={ready ? 'emerald' : 'slate'}>{tm.leader_online ? t('在线', 'Online') : ready ? t('就绪', 'Ready') : t('休眠', 'Suspended')}</Badge>;
+        return (
+          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
+            <span>{tm.leader_online ? t('在线', 'Online') : ready ? t('就绪', 'Ready') : t('休眠', 'Suspended')}</span>
+          </span>
+        );
       },
     },
     {
       id: 'leader_runner', header: t('运行时', 'Runtime'), meta: { className: 'w-[11%]', align: 'center' }, accessorFn: (r) => r.leader_runner,
-      cell: ({ row: { original: tm } }) => <Badge tone={tm.leader_runner === 'omp' ? 'violet' : 'blue'}>{runnerDisplayName(tm.leader_runner, lang)}</Badge>,
+      cell: ({ row: { original: tm } }) => <Badge tone="slate">{runnerDisplayName(tm.leader_runner, lang)}</Badge>,
     },
     {
       id: 'workspace', header: t('工作环境', 'Environment'), meta: { className: 'w-[15%]' }, accessorFn: (r) => r.workspace_name || t('默认工作环境', 'Default Environment'),
       cell: ({ row: { original: tm } }) => (
-        <span className="block w-full truncate text-xs text-slate-600 dark:text-zinc-300" title={tm.workspace_name || t('默认工作环境', 'Default Environment')}>
+        <span className="block w-full truncate text-xs text-zinc-600 dark:text-zinc-300" title={tm.workspace_name || t('默认工作环境', 'Default Environment')}>
           {tm.workspace_name || t('默认工作环境', 'Default Environment')}
         </span>
       ),
     },
     {
       id: 'stats', header: t('消息数', 'Messages'), meta: { className: 'w-[9%]', align: 'center' }, accessorFn: (r) => r.board_count ?? 0,
-      cell: ({ row: { original: tm } }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-700 dark:text-zinc-200">{tm.board_count ?? 0}</span>,
+      cell: ({ row: { original: tm } }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-zinc-600 dark:text-zinc-300">{tm.board_count ?? 0}</span>,
     },
-    { id: 'created_at', header: t('创建时间', 'Created'), meta: { className: 'w-[12%]', align: 'center' }, accessorFn: (r) => r.created_at, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-slate-500">{formatTime(row.original.created_at, lang)}</span> },
+    { id: 'created_at', header: t('创建时间', 'Created'), meta: { className: 'w-[12%]', align: 'center' }, accessorFn: (r) => r.created_at, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">{formatTime(row.original.created_at, lang)}</span> },
     {
       id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[164px]' }, enableSorting: false,
       cell: ({ row: { original: tm } }) => {
@@ -715,7 +716,7 @@ export function CollabPage({
           {
             id: 'chat',
             label: t('在会话页打开 Leader', 'Open Leader in Sessions'),
-            icon: <ExternalLink className="h-3.5 w-3.5 text-slate-500" />,
+            icon: <ExternalLink className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />,
             onSelect: () => onOpenDebug(tm.leader_task),
           },
           {
@@ -740,7 +741,7 @@ export function CollabPage({
         ];
         return (
           <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-            <Btn variant="primary" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}><MessageSquare className="h-3.5 w-3.5" /> {t('进入对话', 'Open')}</Btn>
+            <Btn size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}><MessageSquare className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('进入对话', 'Open')}</Btn>
             <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name: tm.name })} />
           </div>
         );
@@ -779,9 +780,9 @@ export function CollabPage({
           <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(''); }}><ArrowLeft className="h-3.5 w-3.5" /> {t('列表', 'Teams')}</Btn>
         ) : undefined}
         icon={activeTeam ? (
-          <span className={`block h-2 w-2 rounded-full ${isLeaderReady(activeTeam) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+          <span className={`block h-2 w-2 rounded-full ${isLeaderReady(activeTeam) ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
         ) : (
-          <Network className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+          <Network className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
         )}
         title={activeTeam ? activeTeam.name : t('Agent 团队', 'Agent Teams')}
         badge={activeTeam ? <Badge>{runnerDisplayName(activeTeam.leader_runner, lang)}</Badge> : <Badge mono>{teams.length}</Badge>}
@@ -1102,10 +1103,10 @@ export function CollabPage({
               >
                 {!swarm ? (
                   <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center text-center">
-                    <div className="mb-3 grid h-11 w-11 place-items-center rounded-2xl bg-slate-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900">
-                      <Network className="h-5 w-5" />
+                    <div className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
+                      <Network className="h-4.5 w-4.5" />
                     </div>
-                    <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">{activeTeam.name}</h2>
+                    <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{activeTeam.name}</h2>
                     {activeTeam.description && (
                       <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-zinc-400">{activeTeam.description}</p>
                     )}
@@ -1153,7 +1154,7 @@ export function CollabPage({
                             setGoal(prompt);
                             window.setTimeout(() => composerRef.current?.focus(), 0);
                           }}
-                          className="group flex flex-col items-start gap-1.5 rounded-xl border border-slate-200/90 bg-white p-3 text-left text-xs leading-relaxed text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                          className="group flex flex-col items-start gap-1.5 rounded-lg border border-zinc-200 bg-white p-3 text-left text-xs leading-relaxed text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                         >
                           <Sparkles className="h-3.5 w-3.5 text-slate-400 transition group-hover:text-slate-700 dark:group-hover:text-zinc-200" />
                           <span>{prompt}</span>
@@ -1174,7 +1175,7 @@ export function CollabPage({
                     {pendingSeedPosts.map((p) => (
                       <div key={p.seq} className={p.agent === 'you' ? 'flex justify-end' : ''}>
                         {p.agent === 'you' ? (
-                          <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-blue-600 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-white shadow-xs">
+                          <div className="max-w-[80%] rounded-xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words text-zinc-50 dark:bg-zinc-100 dark:text-zinc-950">
                             {p.text.replace(/^@coordinator\s+/i, '')}
                           </div>
                         ) : (
@@ -1244,9 +1245,9 @@ export function CollabPage({
                   {(blockedMembers.length > 0 || openAskPosts.length > 0) && (
                     <div className="space-y-1.5">
                       {blockedMembers.map((b) => (
-                        <div key={b.approval_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/85 px-3 py-2 text-xs dark:border-blue-500/30 dark:bg-blue-500/10">
-                          <div className="flex min-w-0 items-center gap-2 text-blue-800 dark:text-blue-200">
-                            <ShieldAlert className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <div key={b.approval_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-xs dark:border-amber-500/30 dark:bg-amber-500/10">
+                          <div className="flex min-w-0 items-center gap-2 text-amber-900 dark:text-amber-200">
+                            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                             <span className="font-mono font-semibold">@{b.member_name}</span>
                             <span className="truncate">{t('请求执行工具 {tool}', 'wants to run {tool}', { tool: b.tool || b.summary || 'tool' })}</span>
                           </div>
@@ -1257,11 +1258,11 @@ export function CollabPage({
                         </div>
                       ))}
                       {openAskPosts.slice(0, 2).map((ask) => (
-                        <div key={ask.seq} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3 py-2 text-xs dark:border-blue-500/30 dark:bg-blue-500/10">
-                          <div className="flex min-w-0 flex-1 items-center gap-2 text-blue-900 dark:text-blue-200">
-                            <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+                        <div key={ask.seq} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+                          <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-900 dark:text-zinc-100">
+                            <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-zinc-900 dark:bg-zinc-100" />
                             <span className="shrink-0 font-mono font-semibold">@{ask.agent}</span>
-                            <span className="truncate text-blue-800/90 dark:text-blue-200/90">{ask.text}</span>
+                            <span className="truncate text-zinc-600 dark:text-zinc-300">{ask.text}</span>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <Btn variant="primary" size="xs" onClick={() => handlePrefillMention(ask.agent)}>{t('回复', 'Reply')}</Btn>
@@ -1282,7 +1283,7 @@ export function CollabPage({
                   )}
 
                   {/* Unified Chat Composer */}
-                  <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs transition focus-within:border-slate-400 dark:border-zinc-700/90 dark:bg-zinc-900 dark:focus-within:border-zinc-500">
+                  <div className="rounded-xl border border-zinc-200 bg-white transition focus-within:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:focus-within:border-zinc-600">
                     <textarea
                       ref={composerRef}
                       rows={2}
@@ -1341,7 +1342,7 @@ export function CollabPage({
                         disabled={running || !goal.trim()}
                         onClick={() => void handleSendChat()}
                         aria-label={t('发送', 'Send')}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-35 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-35 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
                       >
                         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                       </button>

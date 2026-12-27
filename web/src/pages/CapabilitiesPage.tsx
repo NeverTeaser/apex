@@ -111,7 +111,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title={t('连接器与技能', 'Connectors & Skills')}
-        icon={<Wrench className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        icon={<Wrench className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
         actions={(
           <>
             <Btn onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>

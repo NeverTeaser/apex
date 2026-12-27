@@ -606,10 +606,10 @@ export function App() {
         <div
           key={toast.id}
           role={toast.kind === 'err' ? 'alert' : 'status'}
-          className={`apex-toast-in flex items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
-            toast.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-200'
-              : toast.kind === 'err' ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-950 dark:text-red-200'
-                : 'border-slate-200 bg-white text-slate-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
+          className={`apex-toast-in flex items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)] ${
+            toast.kind === 'ok' ? 'border-zinc-800 bg-zinc-950 text-zinc-50 dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-950'
+              : toast.kind === 'err' ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/35 dark:bg-red-950 dark:text-red-200'
+                : 'border-zinc-200 bg-white text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100'
           }`}
         >
           <span className="leading-relaxed">{toast.msg}</span>
@@ -617,7 +617,7 @@ export function App() {
             type="button"
             aria-label={t('关闭通知', 'Dismiss notification')}
             onClick={() => dismissToast(toast.id)}
-            className="mt-0.5 shrink-0 rounded p-0.5 opacity-70 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+            className="mt-0.5 shrink-0 rounded p-0.5 opacity-65 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/50"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -627,7 +627,7 @@ export function App() {
   );
 
   if (!authReady) {
-    return <div className="grid h-screen w-screen place-items-center bg-slate-100 text-xs text-slate-600 dark:bg-zinc-950 dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
+    return <div className="grid h-screen w-screen place-items-center bg-[#fafafa] text-xs text-zinc-500 dark:bg-[#09090b] dark:text-zinc-400">{t('正在校验登录态...', 'Verifying session...')}</div>;
   }
   if (!currentUser) {
     if (guestDocsOpen && (view === 'apidocs' || view === 'sdk')) {
@@ -666,7 +666,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-100/90 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
       {!isStandalone && (
         <Sidebar
           activeItem={activeItem} onSelectItem={selectSidebarItem}
@@ -681,7 +681,7 @@ export function App() {
       )}
 
       <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900/60' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-slate-200/85 bg-white dark:border-zinc-800 dark:bg-zinc-900/60'}>
+        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-zinc-200/90 bg-white dark:border-zinc-800/90 dark:bg-[#09090b]'}>
           {refreshError && !isStandalone && (
             <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-6 py-2 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/60 dark:text-red-200">
               <div className="flex min-w-0 items-center gap-2">

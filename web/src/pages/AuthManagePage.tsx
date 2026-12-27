@@ -197,8 +197,8 @@ export function AuthManagePage({
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title={t('租户与密钥', 'Tenants & Keys')}
-        icon={<KeyRound className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
-        badge={<Badge><Shield className="h-3 w-3 text-blue-600" />{currentUser.display_name || currentUser.username} · {isAdmin ? t('平台管理员', 'Platform Admin') : t('成员', 'Member')}</Badge>}
+        icon={<KeyRound className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
+        badge={<Badge><Shield className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />{currentUser.display_name || currentUser.username} · {isAdmin ? t('平台管理员', 'Platform Admin') : t('成员', 'Member')}</Badge>}
         actions={(
           <Btn onClick={() => { onRefreshTenants(); void loadKeys(); if (tab === 'tenants') void loadMembers(); if (isAdmin) void loadUsers(); }}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
         )}

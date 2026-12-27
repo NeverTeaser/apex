@@ -73,7 +73,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
       {!embedded ? (
         <PageHeader
           title={t('环境变量', 'Env Profiles')}
-          icon={<SlidersHorizontal className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+          icon={<SlidersHorizontal className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
           badge={(
             <>
               <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>

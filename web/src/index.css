@@ -5,49 +5,54 @@
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  /* Brand accent ramp anchored on logo.svg #326CE5 (primary) and #63B9F2 (highlight) */
-  --color-blue-50: #eff6fe;
-  --color-blue-100: #dfedfd;
-  --color-blue-200: #bddafb;
-  --color-blue-300: #8ec9f7;
-  --color-blue-400: #63b9f2;
-  --color-blue-500: #4283eb;
-  --color-blue-600: #326ce5;
-  --color-blue-700: #2556c4;
-  --color-blue-800: #1e46a0;
-  --color-blue-900: #1a3b80;
-  --color-blue-950: #122550;
+  /* Restrained desaturated steel-slate ramp for secondary links and telemetry accents */
+  --color-blue-50: #f4f5f7;
+  --color-blue-100: #e7eaef;
+  --color-blue-200: #d1d7e0;
+  --color-blue-300: #aeb8c7;
+  --color-blue-400: #7b8ba3;
+  --color-blue-500: #526682;
+  --color-blue-600: #334663;
+  --color-blue-700: #25354d;
+  --color-blue-800: #1b273a;
+  --color-blue-900: #141d2c;
+  --color-blue-950: #0c121c;
 }
 
 :root {
   --surface-canvas: #ffffff;
   --surface-panel: #ffffff;
-  --surface-subtle: #f7f8fa;
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent-primary: #326ce5;
-  --accent-hover: #2556c4;
-  --accent-highlight: #63b9f2;
-  --radius-control: 8px;
-  --radius-surface: 12px;
-  --radius-overlay: 12px;
+  color-scheme: light;
+  --surface-subtle: #fafafa;
+  --border-subtle: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent-primary: #18181b;
+  --accent-hover: #27272a;
+  --accent-highlight: #52525b;
+  --radius-control: 6px;
+  --radius-surface: 8px;
+  --radius-overlay: 10px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --duration-fast: 150ms;
-  --duration-overlay: 200ms;
+  --duration-fast: 140ms;
+  --duration-overlay: 180ms;
 }
 
 .dark {
+  color-scheme: dark;
   --surface-canvas: #09090b;
-  --surface-panel: #18181b;
-  --surface-subtle: #0f1014;
+  --surface-panel: #111113;
+  --surface-subtle: #141417;
   --border-subtle: #27272a;
   --border-strong: #3f3f46;
-  --text-primary: #f4f4f5;
+  --text-primary: #fafafa;
   --text-secondary: #d4d4d8;
   --text-muted: #a1a1aa;
+  --accent-primary: #fafafa;
+  --accent-hover: #e4e4e7;
+  --accent-highlight: #a1a1aa;
 }
 
 @layer base {
@@ -58,15 +63,24 @@
   }
 
   body {
-    @apply bg-[#f7f8fa] text-slate-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-[#fafafa] text-zinc-950 antialiased dark:bg-zinc-950 dark:text-zinc-100;
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--color-blue-600) 20%, transparent);
+    background-color: rgba(24, 24, 27, 0.14);
     color: inherit;
+  }
+
+  .dark ::selection {
+    background-color: rgba(244, 244, 245, 0.18);
+    color: inherit;
+  }
+
+  svg.lucide {
+    stroke-width: 1.6;
   }
 
   h1, h2, h3 {
@@ -104,13 +118,11 @@
 }
 
 .apex-dot-surface {
-  background-image: radial-gradient(circle, rgba(148, 163, 184, 0.24) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-color: #fafafa;
 }
 
 .dark .apex-dot-surface {
-  background-image: radial-gradient(circle, rgba(113, 113, 122, 0.22) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-color: rgba(24, 24, 27, 0.45);
 }
 
 ::-webkit-scrollbar {
@@ -121,7 +133,7 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(161, 161, 170, 0.4);
   border-radius: 9999px;
 }
 .dark ::-webkit-scrollbar-thumb {

@@ -80,7 +80,7 @@ export function CommandPalette({
         label: t('新建 Agent', 'New Agent'),
         sub: t('创建或配置新的智能体实例', 'Create a new Agent instance'),
         keywords: 'new create agent instance 新建 创建 智能体',
-        icon: <Plus className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+        icon: <Plus className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />,
         onRun: onOpenCreateAgent,
       },
       {
@@ -89,7 +89,7 @@ export function CommandPalette({
         label: t('进入会话中心', 'Open Sessions'),
         sub: t('查看运行中的会话或发起新对话', 'Browse sessions or start a chat'),
         keywords: 'session chat new 会话 对话',
-        icon: <MessagesSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+        icon: <MessagesSquare className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />,
         onRun: onOpenNewSession,
       },
       {
@@ -98,7 +98,7 @@ export function CommandPalette({
         label: t('打开平台助手', 'Open Platform Assistant'),
         sub: t('AI 链路诊断与智能体配置辅助', 'AI trace diagnosis and setup'),
         keywords: 'ai copilot assistant diagnose 助手 诊断',
-        icon: <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+        icon: <Sparkles className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />,
         onRun: onOpenCopilot,
       },
       ...(pendingApprovalCount > 0 ? [{
@@ -161,7 +161,7 @@ export function CommandPalette({
       sub: task.metadata.id || undefined,
       badge: task.bridge?.online ? t('在线', 'Online') : undefined,
       keywords: `${task.metadata.name} ${task.metadata.id || ''} agent`,
-      icon: <Bot className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+      icon: <Bot className="h-4 w-4 text-zinc-600 dark:text-zinc-400" />,
       onRun: () => onOpenAgent(task.metadata.name),
     }));
 
@@ -173,7 +173,7 @@ export function CommandPalette({
         label: t('切换空间 · {name}', 'Switch Tenant · {name}', { name: tn.name }),
         sub: tn.slug,
         keywords: `tenant space switch ${tn.name} ${tn.slug} 租户 切换`,
-        icon: <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
+        icon: <Building2 className="h-4 w-4 text-zinc-600 dark:text-zinc-400" />,
         onRun: () => onSelectTenant(tn.slug),
       }));
 
@@ -224,7 +224,7 @@ export function CommandPalette({
   };
 
   return (
-    <div className="apex-backdrop-in fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/45 px-4 pt-[12vh] backdrop-blur-xs" onClick={onClose}>
+    <div className="apex-backdrop-in fixed inset-0 z-[70] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-[2px]" onClick={onClose}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -244,31 +244,31 @@ export function CommandPalette({
             execute(flatOrder[activeIdx]);
           }
         }}
-        className="apex-modal-in flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-zinc-900"
+        className="apex-modal-in flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-[10px] border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.28)] outline-none dark:border-zinc-800 dark:bg-zinc-900"
       >
-        <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
-          <Search className="h-4 w-4 shrink-0 text-slate-500 dark:text-zinc-400" />
+        <div className="flex items-center gap-2.5 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+          <Search className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('输入页面名称、Agent、租户或快捷指令...', 'Jump to page, Agent, tenant, or action...')}
             aria-label={t('搜索命令', 'Search commands')}
-            className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-500 outline-none dark:text-zinc-100 dark:placeholder:text-zinc-400"
+            className="w-full bg-transparent text-xs text-zinc-950 placeholder:text-zinc-400 outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
-          <kbd className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">ESC</kbd>
+          <kbd className="shrink-0 rounded-[4px] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">ESC</kbd>
         </div>
 
         <div ref={listRef} className="sidebar-scroll flex-1 overflow-y-auto p-2">
           {!flatOrder.length ? (
-            <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+            <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
               {t('没有匹配的指令或资源', 'No matching commands or resources')}
             </div>
           ) : (
             <div className="space-y-3">
               {grouped.map((section) => (
                 <div key={section.group}>
-                  <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                  <div className="px-2.5 pb-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-500">
                     {section.label}
                   </div>
                   <div className="space-y-0.5">
@@ -282,20 +282,20 @@ export function CommandPalette({
                           data-cmd-idx={idx}
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => execute(item)}
-                          className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-xs transition ${
+                          className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-xs transition-colors ${
                             active
-                              ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                              : 'text-slate-700 hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800'
+                              ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50'
+                              : 'text-zinc-700 hover:bg-zinc-100/80 dark:text-zinc-300 dark:hover:bg-zinc-800/70'
                           }`}
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
-                            <span className="shrink-0 text-slate-500 dark:text-zinc-400">{item.icon}</span>
+                            <span className="shrink-0 text-zinc-500 dark:text-zinc-400">{item.icon}</span>
                             <span className="min-w-0">
                               <span className="block truncate font-medium">{item.label}</span>
-                              {item.sub && <span className="block truncate text-[11px] text-slate-500 dark:text-zinc-400">{item.sub}</span>}
+                              {item.sub && <span className="block truncate text-[11px] text-zinc-500 dark:text-zinc-400">{item.sub}</span>}
                             </span>
                           </span>
-                          {item.badge && <Badge tone="amber" mono>{item.badge}</Badge>}
+                          {item.badge && <Badge tone="slate" mono>{item.badge}</Badge>}
                         </button>
                       );
                     })}
@@ -306,7 +306,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400">
+        <div className="flex items-center justify-between border-t border-zinc-200 bg-[#fafafa] px-4 py-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400">
           <span>↑↓ {t('选择', 'Navigate')} · Enter {t('执行', 'Run')}</span>
           <span>⌘K / Ctrl+K</span>
         </div>

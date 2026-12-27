@@ -197,7 +197,7 @@ export function SystemResourcesPage({
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title={t('系统资源', 'System Resources')}
-        icon={<Server className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        icon={<Server className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
         badge={data?.collected_at ? (
           <Badge mono>{t('更新于 {time}', 'Updated {time}', { time: formatTime(data.collected_at, lang) })}</Badge>
         ) : undefined}

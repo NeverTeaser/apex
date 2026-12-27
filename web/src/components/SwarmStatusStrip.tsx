@@ -8,7 +8,7 @@ export function memberDotClass(m: SwarmMemberView): string {
     case 'working':
       return 'animate-pulse bg-slate-900 dark:bg-zinc-100';
     case 'blocked':
-      return 'animate-pulse bg-blue-600 ring-2 ring-blue-500/30 dark:bg-blue-400';
+      return 'animate-pulse bg-amber-500 ring-2 ring-amber-500/25 dark:bg-amber-400';
     case 'starting':
       return 'animate-pulse bg-slate-400 dark:bg-zinc-500';
     case 'waiting':
@@ -67,7 +67,7 @@ export function SwarmStatusStrip({
       tabIndex={0}
       onClick={() => onOpenPanel(summary.asks > 0 ? 'board' : 'overview')}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenPanel(summary.asks > 0 ? 'board' : 'overview'); } }}
-      className="group flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-xs shadow-xs backdrop-blur-xs transition hover:border-slate-300 hover:bg-slate-50/90 dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/80"
+      className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs backdrop-blur-xs transition hover:border-zinc-300 hover:bg-zinc-50/90 dark:border-zinc-800 dark:bg-zinc-900/95 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80"
     >
       <div className="flex shrink-0 items-center gap-1">
         {summary.live.slice(0, 8).map((m) => (
@@ -102,9 +102,9 @@ export function SwarmStatusStrip({
             if (onJumpNeedsYou) onJumpNeedsYou();
             else onOpenPanel(summary.blocked > 0 ? 'overview' : 'board');
           }}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-50 px-2 py-0.5 text-[11.5px] font-medium text-blue-600 transition hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-400"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800 transition hover:bg-amber-100/80 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
         >
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500 dark:bg-amber-400" />
           {t('需要你', 'Needs you')}
         </button>
       )}

@@ -12,15 +12,16 @@ import { Badge, Btn, Drawer, Spinner, Tabs } from './ui';
 
 export { formatCost, formatDuration, formatTokens };
 
+const NEUTRAL_SOURCE_CLS = 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300';
 const SOURCE_MAP: Record<string, { zh: string; en: string; cls: string }> = {
-  api_invoke: { zh: 'API 调用', en: 'API Invoke', cls: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300' },
-  openai: { zh: 'OpenAI 接口', en: 'OpenAI API', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300' },
-  a2a: { zh: 'A2A 协议', en: 'A2A Protocol', cls: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300' },
-  team: { zh: 'Agent 团队', en: 'Agent Team', cls: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300' },
-  collab: { zh: '子 Agent 委派', en: 'Sub-Agent', cls: 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-300' },
-  trigger: { zh: '触发器', en: 'Trigger', cls: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300' },
+  api_invoke: { zh: 'API 调用', en: 'API Invoke', cls: NEUTRAL_SOURCE_CLS },
+  openai: { zh: 'OpenAI 接口', en: 'OpenAI API', cls: NEUTRAL_SOURCE_CLS },
+  a2a: { zh: 'A2A 协议', en: 'A2A Protocol', cls: NEUTRAL_SOURCE_CLS },
+  team: { zh: 'Agent 团队', en: 'Agent Team', cls: NEUTRAL_SOURCE_CLS },
+  collab: { zh: '子 Agent 委派', en: 'Sub-Agent', cls: NEUTRAL_SOURCE_CLS },
+  trigger: { zh: '触发器', en: 'Trigger', cls: NEUTRAL_SOURCE_CLS },
 };
-const DEF_SOURCE = { zh: '平台对话', en: 'Platform Chat', cls: 'border-slate-200 bg-slate-100 text-slate-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' };
+const DEF_SOURCE = { zh: '平台对话', en: 'Platform Chat', cls: NEUTRAL_SOURCE_CLS };
 export const sourceMeta = (source?: string, lang: Lang = getLang()) => {
   const m = (source && SOURCE_MAP[source]) || DEF_SOURCE;
   return { label: lang === 'en' ? m.en : m.zh, cls: m.cls };

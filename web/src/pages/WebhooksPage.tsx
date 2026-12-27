@@ -117,7 +117,7 @@ export function WebhooksPage({ tasks, workspaces = [], canManage, onCopy, onNoti
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title={t('自动化与回调', 'Automations & Webhooks')}
-        icon={<Bell className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        icon={<Bell className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
         actions={activeTab === 'outbound' ? (
           <>
             <Btn disabled={loading} onClick={() => void loadAll()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('刷新', 'Refresh')}</Btn>

@@ -111,12 +111,10 @@ export function AgentHubPage({
     {
       id: 'id', header: 'ID', meta: { className: 'w-[13%]' }, accessorFn: (r) => `${r.metadata.id || ''} ${r.metadata.name} ${getTaskEnv(r, 'AI_MODEL')} ${getTaskRunner(r)}`,
       cell: ({ row: { original: task } }) => {
-        const st = getTaskStatusInfo(task, lang);
         const id = task.metadata.id || '';
         return (
-          <button type="button" onClick={() => onOpenDetail(task.metadata.name)} title={id || task.metadata.name} className="flex w-full min-w-0 items-center gap-1.5 rounded text-left font-mono text-xs font-semibold text-slate-800 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-100 dark:hover:text-blue-400">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${st.tone === 'ok' ? 'bg-emerald-500' : st.tone === 'warn' ? 'animate-pulse bg-amber-500' : 'bg-slate-400 dark:bg-zinc-500'}`} />
-            <span className="truncate">{id || '—'}</span>
+          <button type="button" onClick={() => onOpenDetail(task.metadata.name)} title={id || task.metadata.name} className="block w-full min-w-0 truncate rounded text-left font-mono text-xs font-medium text-zinc-900 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-100 dark:focus-visible:ring-zinc-100/25">
+            {id || '—'}
           </button>
         );
       },
@@ -124,7 +122,7 @@ export function AgentHubPage({
     {
       id: 'name', header: 'Agent', accessorFn: (r) => r.metadata.name,
       cell: ({ row: { original: task } }) => (
-        <button type="button" onClick={() => onOpenDetail(task.metadata.name)} title={task.metadata.name} className="block w-full truncate rounded text-left font-medium text-slate-700 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:text-zinc-200 dark:hover:text-blue-400">
+        <button type="button" onClick={() => onOpenDetail(task.metadata.name)} title={task.metadata.name} className="block w-full truncate rounded text-left font-medium text-zinc-900 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-100 dark:focus-visible:ring-zinc-100/25">
           {task.metadata.name}
         </button>
       ),
@@ -135,19 +133,22 @@ export function AgentHubPage({
         const st = getTaskStatusInfo(row.original, lang);
         const sb = getLazySandboxBadge(row.original, lang);
         return (
-          <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-            <Badge tone={st.tone === 'ok' ? 'emerald' : st.tone === 'warn' ? 'amber' : 'slate'}>{st.label}</Badge>
+          <div className="flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${st.tone === 'ok' ? 'bg-emerald-500' : st.tone === 'warn' ? 'animate-pulse bg-amber-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
+              <span>{st.label}</span>
+            </span>
             {sb && <Badge tone={sb.tone}>{sb.label}</Badge>}
           </div>
         );
       },
     },
-    { id: 'runner', header: t('运行时', 'Runtime'), meta: { className: 'w-[10%]', align: 'center' }, accessorFn: (r) => getTaskRunner(r), cell: ({ row }) => { const r = getTaskRunner(row.original), br = getTaskEnv(row.original, 'AGENT_RUNNER'); return <Badge tone={r === 'omp' ? 'violet' : r === 'acp' || br === 'acp' ? 'emerald' : r === 'pi' || r === 'builtin-react' ? 'blue' : 'slate'}>{runnerDisplayName(r, lang)}</Badge>; } },
+    { id: 'runner', header: t('运行时', 'Runtime'), meta: { className: 'w-[10%]', align: 'center' }, accessorFn: (r) => getTaskRunner(r), cell: ({ row }) => <Badge tone="slate">{runnerDisplayName(getTaskRunner(row.original), lang)}</Badge> },
     {
       id: 'model', header: t('模型', 'Model'), meta: { className: 'w-[18%]' }, accessorFn: (r) => getTaskEnv(r, 'AI_MODEL'),
       cell: ({ row: { original: task } }) => {
         const model = getTaskEnv(task, 'AI_MODEL');
-        return <span title={model !== '-' ? model : undefined} className="block w-full truncate font-mono text-xs text-slate-700 dark:text-zinc-200">{model || '-'}</span>;
+        return <span title={model !== '-' ? model : undefined} className="block w-full truncate font-mono text-xs text-zinc-600 dark:text-zinc-300">{model || '-'}</span>;
       },
     },
     {
@@ -160,9 +161,13 @@ export function AgentHubPage({
             type="button"
             aria-label={t('查看 {name} 的运行产物，{label}', 'View artifacts for {name}, {label}', { name: task.metadata.name, label })}
             onClick={() => onFilterArtifacts(task.metadata.name)}
-            className="rounded-full transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+            className={`rounded px-1.5 py-0.5 font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:focus-visible:ring-zinc-100/25 ${
+              cnt > 0
+                ? 'font-medium text-zinc-900 hover:bg-zinc-100 hover:underline underline-offset-2 dark:text-zinc-100 dark:hover:bg-zinc-800'
+                : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300'
+            }`}
           >
-            <Badge tone={cnt > 0 ? 'blue' : 'slate'}>{label}</Badge>
+            {label}
           </button>
         );
       },
@@ -179,13 +184,13 @@ export function AgentHubPage({
           {
             id: 'api',
             label: t('API / A2A 接入', 'API / A2A'),
-            icon: <Code2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />,
+            icon: <Code2 className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />,
             onSelect: () => onOpenIntegrate(name),
           },
           ...(showLifecycleBtn ? [{
             id: 'lifecycle',
             label: suspended ? t('唤醒实例', 'Resume') : isHarness ? t('释放环境', 'Release Env') : t('休眠实例', 'Suspend'),
-            icon: suspended ? <Play className="h-3.5 w-3.5 text-emerald-600" /> : <Pause className="h-3.5 w-3.5 text-amber-600" />,
+            icon: suspended ? <Play className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Pause className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />,
             onSelect: () => onTaskAction(name, suspended ? 'resume' : 'suspend'),
           }] : []),
           {
@@ -204,8 +209,8 @@ export function AgentHubPage({
         ];
         return (
           <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-            <Btn size="xs" variant="primary" title={t('发送消息', 'Send message')} onClick={() => onOpenDebug(name)}><MessageSquare className="h-3 w-3" /> {t('对话', 'Chat')}</Btn>
-            <Btn size="xs" title={t('观测详情', 'Observability')} onClick={() => onOpenDetail(name)}><Activity className="h-3 w-3 text-blue-600 dark:text-blue-400" /> {t('详情', 'Details')}</Btn>
+            <Btn size="xs" title={t('发送消息', 'Send message')} onClick={() => onOpenDebug(name)}><MessageSquare className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('对话', 'Chat')}</Btn>
+            <Btn size="xs" title={t('观测详情', 'Observability')} onClick={() => onOpenDetail(name)}><Activity className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('详情', 'Details')}</Btn>
             <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name })} />
           </div>
         );
@@ -223,7 +228,7 @@ export function AgentHubPage({
             <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
             {onOpenCopilotCreate && (
               <Btn variant="soft" onClick={onOpenCopilotCreate}>
-                <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> {t('AI 创建', 'AI Create')}
+                <Sparkles className="h-3.5 w-3.5 text-zinc-600 dark:text-zinc-300" /> {t('AI 创建', 'AI Create')}
               </Btn>
             )}
             <Btn variant="primary" onClick={onOpenCreate}><Plus className="h-3.5 w-3.5" /> {t('新建 Agent', 'New Agent')}</Btn>
@@ -251,8 +256,8 @@ export function AgentHubPage({
             {runnerTabs.length > 2 && <Tabs value={runnerFilter} onChange={setRunnerFilter} items={runnerTabs} />}
           </div>
           {activeSelected.length > 0 && onBatchTaskAction && (
-            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1.5 text-xs dark:border-blue-500/30 dark:bg-blue-500/15">
-              <span className="font-semibold text-blue-800 dark:text-blue-200">
+            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+              <span className="font-medium text-zinc-800 dark:text-zinc-200">
                 {t('已选 {n} 个', '{n} selected', { n: activeSelected.length })}
               </span>
               <Btn size="xs" variant="amberSoft" disabled={batchBusy} onClick={() => void runBatch('suspend')}>

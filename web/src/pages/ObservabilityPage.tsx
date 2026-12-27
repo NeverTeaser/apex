@@ -30,7 +30,7 @@ export function ObservabilityPage({
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title={t('运行观测', 'Observability')}
-        icon={<Activity className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />}
+        icon={<Activity className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
         actions={(
           <Btn size="xs" onClick={() => onOpenSessions()}>
             <ExternalLink className="h-3.5 w-3.5" /> {t('前往会话中心', 'Open Sessions')}

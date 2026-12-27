@@ -66,16 +66,16 @@ export function useDialogA11y(open: boolean, dialogRef: RefObject<HTMLElement | 
 }
 
 export const CLS = {
-  input: 'w-full rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 disabled:bg-slate-100 disabled:text-slate-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:hover:border-zinc-600 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
-  select: 'w-full rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-zinc-700 dark:bg-zinc-900',
-  textarea: 'w-full rounded-lg border border-slate-200/90 bg-white p-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-500 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400',
-  card: 'rounded-xl border border-slate-200/90 bg-white dark:border-zinc-800 dark:bg-zinc-900',
-  subcard: 'rounded-xl border border-slate-200/90 bg-[#f7f8fa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
-  header: 'shrink-0 border-b border-slate-200/80 bg-white px-7 py-3.5 dark:border-zinc-800 dark:bg-zinc-950',
-  label: 'mb-1 block text-xs font-medium text-slate-600 dark:text-zinc-300',
-  checkbox: 'h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600',
-  th: 'px-3.5 py-2.5 text-left text-[11.5px] font-medium text-slate-500 dark:text-zinc-400',
-  tr: 'hover:bg-slate-50/70 dark:hover:bg-zinc-800/40',
+  input: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
+  select: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-400',
+  textarea: 'w-full rounded-md border border-zinc-200 bg-white p-2.5 text-xs leading-relaxed text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10',
+  card: 'rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/50',
+  subcard: 'rounded-lg border border-zinc-200 bg-[#fafafa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
+  header: 'shrink-0 border-b border-zinc-200/80 bg-white px-7 py-3.5 dark:border-zinc-800 dark:bg-zinc-950',
+  label: 'mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-300',
+  checkbox: 'h-3.5 w-3.5 shrink-0 rounded-[4px] border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-zinc-100',
+  th: 'px-3.5 py-2.5 text-left text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400',
+  tr: 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40',
 } as const;
 
 export function PageHeader({
@@ -85,17 +85,17 @@ export function PageHeader({
   back?: ReactNode; actions?: ReactNode; tabs?: ReactNode; className?: string;
 }) {
   return (
-    <header className={`shrink-0 border-b border-slate-200/80 bg-white px-7 dark:border-zinc-800 dark:bg-zinc-950 ${tabs ? 'pt-3 pb-0' : ''} ${className}`}>
-      <div className={`flex flex-wrap items-center justify-between gap-3 ${tabs ? 'min-h-8' : 'min-h-14 py-2'}`}>
+    <header className={`shrink-0 border-b border-zinc-200/80 bg-white px-7 dark:border-zinc-800/90 dark:bg-[#09090b] ${tabs ? 'pt-3 pb-0' : ''} ${className}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${tabs ? 'min-h-8' : 'min-h-13 py-2'}`}>
         <div className="flex min-w-0 items-center gap-2.5">
           {back}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              {icon && <span className="shrink-0">{icon}</span>}
-              <h1 className="truncate text-[16px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-zinc-100">{title}</h1>
+              {icon && <span className="shrink-0 text-zinc-500 dark:text-zinc-400">{icon}</span>}
+              <h1 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-zinc-950 dark:text-zinc-100">{title}</h1>
               {badge}
             </div>
-            {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-zinc-400">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
           </div>
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -109,35 +109,35 @@ export const toggleItem = <T,>(arr: T[], v: T): T[] => (arr.includes(v) ? arr.fi
 export type Tone = 'slate' | 'blue' | 'emerald' | 'amber' | 'red' | 'violet' | 'indigo';
 
 const BADGE_TONES: Record<Tone, string> = {
-  slate: 'border-slate-200 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-  blue: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300',
-  emerald: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
-  amber: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300',
-  red: 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300',
-  violet: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300',
-  indigo: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300',
+  slate: 'border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300',
+  blue: 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200',
+  emerald: 'border-emerald-200/80 bg-emerald-50/60 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400',
+  amber: 'border-amber-200/80 bg-amber-50/60 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400',
+  red: 'border-red-200/80 bg-red-50/60 text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400',
+  violet: 'border-zinc-200 bg-zinc-100/70 text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200',
+  indigo: 'border-zinc-200 bg-zinc-100/70 text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200',
 };
 
 export const Badge = ({ tone = 'slate', size = 'sm', mono, className = '', title, children }: { tone?: Tone; size?: 'sm' | 'md'; mono?: boolean; className?: string; title?: string; children: ReactNode }) => (
-  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
+  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
 );
 
 const BTN_VARIANTS = {
-  primary: 'bg-blue-600 text-white hover:bg-blue-700',
-  secondary: 'border border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-800',
-  ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100',
-  soft: 'border border-blue-200/80 bg-blue-50/85 text-blue-700 hover:bg-blue-100/85 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300',
-  emerald: 'bg-emerald-600 text-white hover:bg-emerald-700',
-  emeraldSoft: 'border border-emerald-200/80 bg-emerald-50/85 text-emerald-700 hover:bg-emerald-100/85 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
-  amberSoft: 'border border-amber-200/80 bg-amber-50/85 text-amber-700 hover:bg-amber-100/85 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300',
-  violet: 'bg-violet-600 text-white hover:bg-violet-700',
-  danger: 'border border-red-200/80 bg-red-50/85 text-red-700 hover:bg-red-100/85 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300',
+  primary: 'bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white',
+  secondary: 'border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
+  ghost: 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100',
+  soft: 'border border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
+  emerald: 'bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500',
+  emeraldSoft: 'border border-emerald-200/80 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400',
+  amberSoft: 'border border-amber-200/80 bg-amber-50/60 text-amber-700 hover:bg-amber-100/70 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400',
+  violet: 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white',
+  danger: 'border border-red-200/80 bg-red-50/50 text-red-700 hover:bg-red-100/70 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400',
   dangerSolid: 'bg-red-600 text-white hover:bg-red-700',
 } as const;
-const BTN_SIZES = { xs: 'min-h-6 px-2.5 py-1 text-[11.5px] leading-4', sm: 'min-h-8 px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 p-1.5 text-xs' } as const;
+const BTN_SIZES = { xs: 'min-h-6 px-2 py-1 text-[11.5px] leading-4', sm: 'min-h-8 px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 p-1.5 text-xs' } as const;
 
 export const Btn = ({ variant = 'secondary', size = 'sm', className = '', type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN_VARIANTS; size?: keyof typeof BTN_SIZES }) => (
-  <button type={type} {...rest} className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium transition duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 dark:focus-visible:ring-offset-zinc-900 ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`} />
+  <button type={type} {...rest} className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 dark:focus-visible:ring-zinc-100/25 dark:focus-visible:ring-offset-zinc-950 ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`} />
 );
 
 export interface ActionMenuItem {
@@ -220,7 +220,7 @@ export function ActionMenu({ items, label, align = 'right', size = 'icon' }: {
         aria-expanded={open}
         title={label || t('更多操作', 'More actions')}
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-white font-medium text-slate-700 transition duration-150 active:scale-[0.985] hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 ${BTN_SIZES[size]}`}
+        className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white font-medium text-zinc-600 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 ${BTN_SIZES[size]}`}
       >
         <MoreHorizontal className="h-3.5 w-3.5" />
       </button>
@@ -230,7 +230,7 @@ export function ActionMenu({ items, label, align = 'right', size = 'icon' }: {
           role="menu"
           onClick={(e) => e.stopPropagation()}
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: 188 }}
-          className="apex-popover-in z-[75] overflow-hidden rounded-lg border border-slate-200/90 bg-white p-1 shadow-xl ring-1 ring-slate-900/5 dark:border-zinc-700 dark:bg-zinc-900 dark:ring-black/30"
+          className="apex-popover-in z-[75] overflow-hidden rounded-lg border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] ring-1 ring-black/5 dark:border-zinc-800 dark:bg-zinc-900 dark:ring-black/40"
         >
           {normalItems.map((it) => (
             <button
@@ -239,14 +239,14 @@ export function ActionMenu({ items, label, align = 'right', size = 'icon' }: {
               role="menuitem"
               disabled={it.disabled}
               onClick={() => { setOpen(false); it.onSelect(); }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-50 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800"
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:bg-zinc-100 focus-visible:outline-none disabled:opacity-50 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800"
             >
-              {it.icon && <span className="shrink-0">{it.icon}</span>}
+              {it.icon && <span className="shrink-0 text-zinc-500 dark:text-zinc-400">{it.icon}</span>}
               <span className="truncate">{it.label}</span>
             </button>
           ))}
           {normalItems.length > 0 && dangerItems.length > 0 && (
-            <div className="my-1 border-t border-slate-100 dark:border-zinc-800" />
+            <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
           )}
           {dangerItems.map((it) => (
             <button
@@ -255,7 +255,7 @@ export function ActionMenu({ items, label, align = 'right', size = 'icon' }: {
               role="menuitem"
               disabled={it.disabled}
               onClick={() => { setOpen(false); it.onSelect(); }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-red-700 transition hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-500/15 dark:focus-visible:bg-red-500/15"
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-500/15 dark:focus-visible:bg-red-500/15"
             >
               {it.icon && <span className="shrink-0">{it.icon}</span>}
               <span className="truncate">{it.label}</span>
@@ -333,17 +333,17 @@ export function Modal({ open, title, size = 'xl', wide, closeOnBackdrop = false,
   useDialogA11y(open, dialogRef, onClose);
   if (!open) return null;
   return (
-    <div className="apex-backdrop-in fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-5 backdrop-blur-xs" onClick={closeOnBackdrop ? onClose : undefined}>
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-modal-in flex max-h-[88vh] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]} ${dialogClassName}`}>
-        <div className="shrink-0 border-b border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="apex-backdrop-in fixed inset-0 z-50 grid place-items-center bg-black/45 p-5 backdrop-blur-[2px]" onClick={closeOnBackdrop ? onClose : undefined}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-modal-in flex max-h-[88vh] w-full flex-col overflow-hidden rounded-[10px] border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.24)] outline-none dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]} ${dialogClassName}`}>
+        <div className="shrink-0 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <div className={`flex items-center justify-between gap-3 px-5 ${headerBottom ? 'pt-3.5 pb-0' : 'py-3.5'}`}>
-            <div className="flex min-w-0 items-center gap-3"><h3 id={titleId} className="truncate text-[15px] font-semibold text-slate-900 dark:text-zinc-100">{title}</h3>{headerExtra}</div>
+            <div className="flex min-w-0 items-center gap-3"><h3 id={titleId} className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-zinc-950 dark:text-zinc-100">{title}</h3>{headerExtra}</div>
             <Btn variant="ghost" size="icon" aria-label={t('关闭', 'Close')} onClick={onClose}><X className="h-4 w-4" /></Btn>
           </div>
           {headerBottom && <div className="px-5">{headerBottom}</div>}
         </div>
         <div ref={bodyRef} className="flex-1 overflow-x-hidden overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/50">{footer}</div>}
+        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-200 bg-[#fafafa] px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/60">{footer}</div>}
       </div>
     </div>
   );
@@ -359,17 +359,17 @@ export function Drawer({ open, title, subtitle, width = 'max-w-2xl', bodyClassNa
   useDialogA11y(open, dialogRef, onClose);
   if (!open) return null;
   return (
-    <div className="apex-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs" onClick={onClose}>
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-drawer-in flex h-full w-full flex-col border-l border-slate-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-zinc-900 ${width}`}>
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-zinc-800">
+    <div className="apex-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]" onClick={onClose}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-drawer-in flex h-full w-full flex-col border-l border-zinc-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-zinc-900 ${width}`}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
           <div className="min-w-0">
-            <div id={titleId} className="flex items-center gap-2 truncate text-[15px] font-semibold text-slate-900 dark:text-zinc-100">{title}</div>
-            {subtitle && <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-zinc-400">{subtitle}</div>}
+            <div id={titleId} className="flex items-center gap-2 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-zinc-950 dark:text-zinc-100">{title}</div>
+            {subtitle && <div className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</div>}
           </div>
           <div className="flex shrink-0 items-center gap-2">{headerExtra}<Btn variant="ghost" size="icon" aria-label={t('关闭', 'Close')} onClick={onClose}><X className="h-4 w-4" /></Btn></div>
         </div>
         <div className={bodyClassName ?? 'flex-1 overflow-x-hidden overflow-y-auto px-5 py-4'}>{children}</div>
-        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/50">{footer}</div>}
+        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-200 bg-[#fafafa] px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/60">{footer}</div>}
       </div>
     </div>
   );
@@ -412,16 +412,16 @@ export function Tabs<K extends string>({ items, value, onChange, variant = 'pill
 }) {
   const underline = variant === 'underline', bar = variant === 'bar';
   return (
-    <nav role="tablist" className={underline ? `mt-3 -mb-px flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center ${centered ? 'w-full justify-center gap-7' : 'gap-5'} ${className}` : `inline-flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center border border-slate-200/85 bg-[#f7f8fa] text-xs dark:border-zinc-800 dark:bg-zinc-950 ${bar ? 'flex w-full gap-1 rounded-xl p-1' : 'gap-0.5 rounded-lg p-0.5'} ${className}`}>
+    <nav role="tablist" className={underline ? `mt-3 -mb-px flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center ${centered ? 'w-full justify-center gap-7' : 'gap-5'} ${className}` : `inline-flex ${nowrap ? 'flex-nowrap overflow-x-auto' : 'flex-wrap'} items-center border border-zinc-200 bg-zinc-100/75 text-xs dark:border-zinc-800 dark:bg-zinc-900 ${bar ? 'flex w-full gap-1 rounded-lg p-1' : 'gap-0.5 rounded-md p-0.5'} ${className}`}>
       {items.map((t) => {
         const active = value === t.id, Icon = t.icon;
         const cls = underline
-          ? `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${active ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400' : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
-          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${bar ? 'min-h-7 rounded-lg px-3 py-1.5' : 'min-h-6 rounded-md px-2.5 py-1'} ${active ? (bar ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400' : 'bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100') : 'text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100'}`;
+          ? `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[1.5px] pb-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${active ? 'border-zinc-950 text-zinc-950 dark:border-zinc-100 dark:text-zinc-100' : 'border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
+          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${bar ? 'min-h-7 rounded-md px-3 py-1' : 'min-h-6 rounded-[5px] px-2.5 py-1'} ${active ? 'bg-white text-zinc-950 shadow-2xs ring-1 ring-zinc-200/80 dark:bg-zinc-800 dark:text-zinc-50 dark:ring-zinc-700/80' : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'}`;
         return (
           <button key={t.id} type="button" role="tab" aria-selected={active} onClick={() => onChange(t.id)} className={cls}>
             {Icon && <Icon className="h-3.5 w-3.5" />}<span>{t.label}</span>
-            {t.badge !== undefined && t.badge !== '' && <span className={`rounded-full px-1.5 py-0.2 font-mono text-[11px] ${active ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' : 'bg-slate-200/90 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300'}`}>{t.badge}</span>}
+            {t.badge !== undefined && t.badge !== '' && <span className={`rounded-[4px] px-1.5 py-0.2 font-mono text-[10.5px] ${active ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-200' : 'bg-zinc-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'}`}>{t.badge}</span>}
           </button>
         );
       })}
@@ -429,25 +429,25 @@ export function Tabs<K extends string>({ items, value, onChange, variant = 'pill
   );
 }
 
-export function CheckCard({ checked, onClick, title, code, desc, meta, accent = 'blue', radio, className = '' }: {
+export function CheckCard({ checked, onClick, title, code, desc, meta, radio, className = '' }: {
   checked: boolean; onClick: () => void; title: ReactNode; code?: string; desc?: ReactNode;
   meta?: ReactNode; accent?: 'blue' | 'violet'; radio?: boolean; className?: string;
 }) {
-  const on = accent === 'violet' ? 'border-violet-600 bg-violet-50/70 ring-1 ring-violet-600 dark:border-violet-500 dark:bg-violet-500/15' : 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-600 dark:border-blue-500 dark:bg-blue-500/15';
-  const box = accent === 'violet' ? 'border-violet-600 bg-violet-600 text-white' : 'border-blue-600 bg-blue-600 text-white';
+  const on = 'border-zinc-900 bg-zinc-50/90 ring-1 ring-zinc-900 dark:border-zinc-200 dark:bg-zinc-800/70 dark:ring-zinc-200';
+  const box = 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950';
   return (
-    <button type="button" aria-pressed={checked} onClick={onClick} className={`flex items-start justify-between gap-2.5 rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${checked ? on : 'border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-600'} ${className}`}>
+    <button type="button" aria-pressed={checked} onClick={onClick} className={`flex items-start justify-between gap-2.5 rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${checked ? on : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700'} ${className}`}>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5"><span className="truncate text-xs font-semibold text-slate-900 dark:text-zinc-100">{title}</span>{code && <code className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{code}</code>}{meta}</div>
-        {desc && <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600 dark:text-zinc-400">{desc}</p>}
+        <div className="flex items-center gap-1.5"><span className="truncate text-xs font-semibold text-zinc-950 dark:text-zinc-100">{title}</span>{code && <code className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{code}</code>}{meta}</div>
+        {desc && <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">{desc}</p>}
       </div>
-      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center border ${radio ? 'rounded-full' : 'rounded'} ${checked ? box : 'border-slate-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>{checked && <Check className="h-2.5 w-2.5" />}</span>
+      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center border ${radio ? 'rounded-full' : 'rounded-[4px]'} ${checked ? box : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'}`}>{checked && <Check className="h-2.5 w-2.5" />}</span>
     </button>
   );
 }
 
-export const ToggleChip = ({ active, onClick, label, accent = 'blue', title, className = '' }: { active: boolean; onClick: () => void; label: ReactNode; accent?: 'blue' | 'violet'; title?: string; className?: string }) => (
-  <button type="button" aria-pressed={active} title={title} onClick={onClick} className={`min-h-6 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45 ${active ? (accent === 'violet' ? 'border-violet-600 bg-violet-600 text-white' : 'border-blue-600 bg-blue-600 text-white') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'} ${className}`}>{label}</button>
+export const ToggleChip = ({ active, onClick, label, title, className = '' }: { active: boolean; onClick: () => void; label: ReactNode; accent?: 'blue' | 'violet'; title?: string; className?: string }) => (
+  <button type="button" aria-pressed={active} title={title} onClick={onClick} className={`min-h-6 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${active ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950' : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700'} ${className}`}>{label}</button>
 );
 
 export interface KVRow { key: string; value: string; secret?: boolean; hasValue?: boolean }
@@ -480,15 +480,15 @@ export function KVEditor({ rows, onChange, keyPlaceholder = 'KEY', valPlaceholde
 export function CodeBox({ code, title, lang, onCopy, headerExtra, className = '' }: { code: string; title?: ReactNode; lang?: string; onCopy?: (text: string) => void; headerExtra?: ReactNode; className?: string }) {
   const { t } = useI18n();
   return (
-    <div className={`min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950 ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px] text-slate-600 dark:text-zinc-300">
-          {title && <span className="truncate font-semibold text-slate-800 dark:text-zinc-100">{title}</span>}
-          {lang && <span className="text-slate-600 dark:text-zinc-400">{lang}</span>}{headerExtra}
+    <div className={`min-w-0 max-w-full overflow-hidden rounded-lg border border-zinc-200 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-950 ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-100/70 px-3 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+          {title && <span className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{title}</span>}
+          {lang && <span className="text-zinc-500 dark:text-zinc-400">{lang}</span>}{headerExtra}
         </div>
         {onCopy && <Btn variant="secondary" size="xs" className="shrink-0" onClick={() => onCopy(code)}><Copy className="h-3 w-3" /> {t('复制', 'Copy')}</Btn>}
       </div>
-      <pre className="max-w-full overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-slate-900 dark:text-zinc-100"><code>{code}</code></pre>
+      <pre className="max-w-full overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-zinc-900 dark:text-zinc-100"><code>{code}</code></pre>
     </div>
   );
 }
@@ -498,27 +498,27 @@ export function SearchInput({ value, onChange, placeholder, ariaLabel, className
   const ph = placeholder ?? t('搜索...', 'Search...');
   return (
     <div className={`relative ${className}`}>
-      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500 dark:text-zinc-400" />
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
       <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={ph} aria-label={ariaLabel ?? ph} className={`${CLS.input} pl-8`} />
     </div>
   );
 }
 
 export const StatCard = ({ label, value, sub, icon, className = '' }: { label: string; value: ReactNode; sub?: ReactNode; icon?: ReactNode; className?: string }) => (
-  <div className={`rounded-xl border border-slate-200/90 bg-[#f7f8fa]/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
-    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-400"><span>{label}</span>{icon}</div>
-    <div className="mt-1 font-mono text-lg font-bold tracking-tight text-slate-900 dark:text-zinc-100">{value}</div>
-    {sub && <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-zinc-400">{sub}</div>}
+  <div className={`rounded-lg border border-zinc-200 bg-white px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/50 ${className}`}>
+    <div className="flex items-center justify-between gap-2 text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400"><span>{label}</span>{icon}</div>
+    <div className="mt-1.5 font-mono text-[22px] leading-7 font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">{value}</div>
+    {sub && <div className="mt-1 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">{sub}</div>}
   </div>
 );
 
 export const EmptyState = ({ icon, title, desc, action, compact = false }: { icon?: ReactNode; title: string; desc?: ReactNode; action?: ReactNode; compact?: boolean }) => (
-  <div className={`apex-dot-surface flex w-full flex-col items-center justify-center px-6 text-center ${compact ? 'rounded-md py-10' : 'rounded-lg border border-dashed border-slate-300/90 bg-white py-14 dark:border-zinc-800 dark:bg-zinc-900/70'}`}>
-    <h2 className="flex items-center justify-center gap-2 text-sm font-semibold text-slate-900 dark:text-zinc-100">
-      {icon && <span className="shrink-0 text-blue-600 dark:text-blue-400">{icon}</span>}
+  <div className={`flex w-full flex-col items-center justify-center px-6 text-center ${compact ? 'rounded-md py-10' : 'rounded-lg border border-dashed border-zinc-200 bg-[#fafafa] py-14 dark:border-zinc-800 dark:bg-zinc-900/40'}`}>
+    <h2 className="flex items-center justify-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+      {icon && <span className="shrink-0 text-zinc-500 dark:text-zinc-400">{icon}</span>}
       <span>{title}</span>
     </h2>
-    {desc && <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-600 dark:text-zinc-400">{desc}</p>}
+    {desc && <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{desc}</p>}
     {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
   </div>
 );

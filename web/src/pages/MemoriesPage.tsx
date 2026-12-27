@@ -227,7 +227,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
     >
       <PageHeader
         title={t('记忆', 'Memories')}
-        icon={<Brain className="h-4.5 w-4.5 text-violet-600 dark:text-violet-400" />}
+        icon={<Brain className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />}
         actions={(
           <>
             <Btn disabled={loading} onClick={() => void loadAll()}>
@@ -241,7 +241,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
                   {t('上传 .md', 'Upload .md')}
                 </Btn>
                 <Btn onClick={() => { setInspectJob(null); setDreamOpen(true); }}>
-                  <Sparkles className="h-3.5 w-3.5 text-violet-500" /> {t('记忆提炼', 'Dreaming')}
+                  <Sparkles className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" /> {t('记忆提炼', 'Dreaming')}
                 </Btn>
                 <Btn variant="primary" onClick={() => openEdit()}>
                   <Plus className="h-3.5 w-3.5" /> {t('新建记忆', 'New Memory')}
