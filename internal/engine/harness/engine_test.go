@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -454,7 +455,7 @@ func TestEngineExposesNonZeroExitCodeAndRunShellSchema(t *testing.T) {
 	if !sawWorkdirProp || !sawBackgroundProp || !sawShellJobTool {
 		t.Fatalf("expected run_shell(workdir, background) and shell_job schema: workdir=%v bg=%v job=%v", sawWorkdirProp, sawBackgroundProp, sawShellJobTool)
 	}
-	if denied := resolveAllowedSandboxTools("all", nil, []string{"run_shell"}, true); denied["run_shell"] || denied["shell_job"] {
+	if denied := resolveAllowedSandboxTools("all", nil, []string{"run_shell"}, nil, nil, true); denied["run_shell"] || denied["shell_job"] {
 		t.Fatalf("denying run_shell should also disable shell_job, got %v", denied)
 	}
 	if uiExit != 2 || uiContent != "compiling...\nfound 1 error" {
@@ -462,5 +463,115 @@ func TestEngineExposesNonZeroExitCodeAndRunShellSchema(t *testing.T) {
 	}
 	if !strings.Contains(seenToolMsg, "found 1 error") || !strings.Contains(seenToolMsg, "[exit_code: 2]") {
 		t.Fatalf("expected LLM tool message to include [exit_code: 2], got %q", seenToolMsg)
+	}
+}
+
+type policyTestSandboxExec struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (p *policyTestSandboxExec) ExecuteTool(_ context.Context, req SandboxToolCall) (string, int, []protocol.ArtifactInfo) {
+	p.mu.Lock()
+	p.calls = append(p.calls, req.ToolName)
+	p.mu.Unlock()
+	if req.ToolName == "find_files" {
+		return "a.txt\nb.txt", 0, nil
+	}
+	return "SHELL_OK_APPROVED", 0, nil
+}
+
+func TestEngineToolPermissionsWildcardPrecedenceAndApproval(t *testing.T) {
+	perms := map[string]string{
+		"*":          "deny",
+		"list_files": "allow",
+		"run_shell":  "ask",
+		"write_file": "deny",
+	}
+	allowed := resolveAllowedSandboxTools("all", nil, nil, perms, nil, true)
+	if !allowed["find_files"] || !allowed["run_shell"] {
+		t.Fatalf("expected specific allow/ask rules to override *:deny, got %v", allowed)
+	}
+	for _, hidden := range []string{"write_file", "edit_file", "read_file", "grep_search", "publish_artifact", "shell_job"} {
+		if allowed[hidden] {
+			t.Fatalf("expected %s to remain denied under *:deny, got %v", hidden, allowed)
+		}
+	}
+
+	step := 0
+	var sawTools []string
+	var toolMsgs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		step++
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch step {
+		case 1:
+			for _, tl := range body.Tools {
+				sawTools = append(sawTools, tl.Function.Name)
+			}
+			// Call find_files (allow), write_file (hallucinated denied tool -> defense-in-depth deny), and run_shell (ask).
+			fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_1\",\"type\":\"function\",\"function\":{\"name\":\"find_files\",\"arguments\":\"{\\\"path\\\":\\\".\\\"}\"}},{\"index\":1,\"id\":\"tc_2\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"x\\\",\\\"content\\\":\\\"y\\\"}\"}},{\"index\":2,\"id\":\"tc_3\",\"type\":\"function\",\"function\":{\"name\":\"run_shell\",\"arguments\":\"{\\\"command\\\":\\\"echo hi\\\"}\"}}]}}]}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		default:
+			for _, m := range body.Messages {
+				if m.Role == "tool" {
+					toolMsgs = append(toolMsgs, m.Content)
+				}
+			}
+			fmt.Fprint(w, "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"ALL_DONE\"}}]}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}
+	}))
+	defer srv.Close()
+
+	broker := runtime.NewApprovalBroker()
+	sb := &policyTestSandboxExec{}
+	eng := NewEngine(4, nil)
+	approvalCount := 0
+	err := eng.RunTurn(context.Background(), TurnRequest{
+		ReqID:           "req-perm",
+		Atespace:        "default",
+		TaskName:        "guarded",
+		SessionID:       "s1",
+		UserMessage:     "test permissions",
+		ToolPermissions: perms,
+		ApprovalBroker:  broker,
+		SandboxExec:     sb,
+		ModelCfg:        bridgecfg.ModelConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"},
+	}, func(ev protocol.BridgeEvent) {
+		if ev.Type == protocol.EventApprovalRequest {
+			approvalCount++
+			if ev.Tool != "run_shell" {
+				t.Errorf("unexpected approval requested for tool %q", ev.Tool)
+			}
+			go broker.Resolve(ev.ApprovalID, runtime.ApprovalDecision{Approved: true, Reason: "ok"})
+		}
+	})
+	if err != nil {
+		t.Fatalf("RunTurn failed: %v", err)
+	}
+	if approvalCount != 1 {
+		t.Fatalf("expected exactly 1 approval (for run_shell), got %d", approvalCount)
+	}
+	if len(sawTools) != 2 || !slices.Contains(sawTools, "find_files") || !slices.Contains(sawTools, "run_shell") {
+		t.Fatalf("expected exposed schema [run_shell, find_files], got %v", sawTools)
+	}
+	if len(sb.calls) != 2 || sb.calls[0] != "find_files" || sb.calls[1] != "run_shell" {
+		t.Fatalf("expected sandbox calls [find_files, run_shell], got %v", sb.calls)
+	}
+	if !slices.ContainsFunc(toolMsgs, func(s string) bool { return strings.Contains(s, "denied by tool permission policy") }) {
+		t.Fatalf("expected defense-in-depth policy deny message for hallucinated write_file, got %v", toolMsgs)
 	}
 }

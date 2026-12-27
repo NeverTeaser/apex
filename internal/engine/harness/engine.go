@@ -73,6 +73,7 @@ type (
 		ToolMode                             string
 		EnabledTools                         []string
 		DeniedTools                          []string
+		ToolPermissions                      map[string]string
 		WebSearch, WebSearchForced           bool
 		MaxSteps, ContextMaxTurns            int
 		History                              []domain.TranscriptMessage
@@ -211,8 +212,8 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		defer mcpSess.Close()
 	}
 
-	allowedSandboxTools := resolveAllowedSandboxTools(req.ToolMode, req.EnabledTools, req.DeniedTools, req.SandboxExec != nil)
-	openAITools := buildHarnessTools(len(skills) > 0, len(memories) > 0, req.CollabTools, req.CustomTools, mcpSess, allowedSandboxTools)
+	allowedSandboxTools := resolveAllowedSandboxTools(req.ToolMode, req.EnabledTools, req.DeniedTools, req.ToolPermissions, req.ApprovalTools, req.SandboxExec != nil)
+	openAITools := buildHarnessTools(len(skills) > 0, len(memories) > 0, req.CollabTools, req.CustomTools, mcpSess, allowedSandboxTools, req.ToolPermissions, req.ApprovalTools)
 	sysPrompt := buildSystemPrompt(req, skills, memories, len(allowedSandboxTools) > 0)
 
 	model := cmp.Or(strings.TrimSpace(req.Model), strings.TrimSpace(req.ModelCfg.Model))
@@ -222,7 +223,6 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 	msgs := e.prepareInitialTurnMessages(ctx, req, sysPrompt, model, upstreamSID, budget, emit)
 
 	maxSteps := max(req.MaxSteps, 0)
-	approvalSet := toLowerSet(req.ApprovalTools)
 	var usage runtime.TurnUsageAccumulator
 	var loopGuard stuckLoopGuard
 	emittedArtifacts := map[string]string{}
@@ -292,7 +292,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		}
 
 		parallel := len(msg.ToolCalls) > 1 && !slices.ContainsFunc(msg.ToolCalls, func(tc builtin.LLMToolCall) bool {
-			return !isReadOnlyHarnessTool(tc.Function.Name) || needsApproval(tc.Function.Name, approvalSet)
+			return !isReadOnlyHarnessTool(tc.Function.Name) || evaluateHarnessToolPolicy(req, tc.Function.Name) == runtime.ToolActionAsk
 		})
 		outs, codes := make([]string, len(msg.ToolCalls)), make([]int, len(msg.ToolCalls))
 		durs := make([]int64, len(msg.ToolCalls))
@@ -309,7 +309,12 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 			})
 			runOne := func() {
 				t0 := time.Now()
-				if needsApproval(tc.Function.Name, approvalSet) && req.ApprovalBroker != nil {
+				policy := evaluateHarnessToolPolicy(req, tc.Function.Name)
+				if policy == runtime.ToolActionDeny {
+					outs[i], codes[i], durs[i] = fmt.Sprintf("tool %q is denied by tool permission policy", tc.Function.Name), 1, time.Since(t0).Milliseconds()
+					return
+				}
+				if policy == runtime.ToolActionAsk && req.ApprovalBroker != nil {
 					if deniedMsg, denied := requestToolApproval(ctx, req, sid, tc, stepEmit); denied {
 						outs[i], codes[i], durs[i] = deniedMsg, 1, time.Since(t0).Milliseconds()
 						return

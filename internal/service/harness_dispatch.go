@@ -388,7 +388,6 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 	if strings.ToLower(strings.TrimSpace(ha.ToolMode)) != "none" {
 		sbExec = s.newLazySandboxExecutor(ha)
 	}
-	approvalTools, deniedTools := mergeHarnessPermissions(ha)
 	collabTools, collabHint, collabExec := s.buildHarnessCollabWithSession(ha, dl, sessCollabEnabled, sessCollabAllowed)
 	userMsg := dl.Content
 	llmAtts, attErr := s.ResolveAttachmentsForLLM(ctx, ns, dl.Attachments)
@@ -427,7 +426,7 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		SessionSystemPromptMode: sessSysPromptMode,
 		ToolMode:                ha.ToolMode,
 		EnabledTools:            ha.EnabledTools,
-		DeniedTools:             deniedTools,
+		ToolPermissions:         ha.ToolPermissions,
 		WebSearch:               ha.WebSearch,
 		MaxSteps:                maxSteps,
 		ContextMaxTurns:         cmp.Or(ha.ContextMaxTurns, 30),
@@ -439,7 +438,7 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		Memories:                dl.Memories,
 		MemoryLoader:            memLoader,
 		MCPServers:              mcps,
-		ApprovalTools:           approvalTools,
+		ApprovalTools:           ha.ApprovalTools,
 		ApprovalBroker:          s.harnessApprovals,
 		CollabTools:             collabTools,
 		CollabHint:              collabHint,

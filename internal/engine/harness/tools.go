@@ -91,25 +91,18 @@ func formatToolMessageContent(out string, exitCode int) string {
 	return fmt.Sprintf("%s\n[exit_code: %d]", out, exitCode)
 }
 
-func toLowerSet(items []string) map[string]bool {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make(map[string]bool, len(items))
-	for _, it := range items {
-		if k := strings.ToLower(strings.TrimSpace(it)); k != "" {
-			out[k] = true
+func evaluateHarnessToolPolicy(req TurnRequest, toolName string) runtime.ToolPermissionAction {
+	n := strings.ToLower(strings.TrimSpace(toolName))
+	for _, raw := range req.DeniedTools {
+		k := strings.ToLower(strings.TrimSpace(raw))
+		if k == "" {
+			continue
+		}
+		if k == "*" || k == n || slices.Contains(sandboxAllowAliases[k], n) {
+			return runtime.ToolActionDeny
 		}
 	}
-	return out
-}
-
-func needsApproval(toolName string, set map[string]bool) bool {
-	if len(set) == 0 {
-		return false
-	}
-	n := strings.ToLower(strings.TrimSpace(toolName))
-	return set["*"] || set[n]
+	return runtime.EvaluateToolPolicy(req.ToolPermissions, req.ApprovalTools, toolName, "", isReadOnlyHarnessTool(toolName))
 }
 
 // filterRemoteMCPServers enforces INV-H6: only HTTP/SSE MCP servers are allowed in the stateless brain.
@@ -131,7 +124,7 @@ func filterRemoteMCPServers(servers []protocol.BridgeRuntimeMCPServer) []protoco
 	return out
 }
 
-func resolveAllowedSandboxTools(toolMode string, enabledTools, deniedTools []string, hasSandbox bool) map[string]bool {
+func resolveAllowedSandboxTools(toolMode string, enabledTools, deniedTools []string, toolPerms map[string]string, approvalTools []string, hasSandbox bool) map[string]bool {
 	if !hasSandbox {
 		return nil
 	}
@@ -163,10 +156,20 @@ func resolveAllowedSandboxTools(toolMode string, enabledTools, deniedTools []str
 			delete(out, mapped)
 		}
 	}
+	if len(toolPerms) > 0 {
+		for name := range out {
+			if runtime.EvaluateToolPolicy(toolPerms, approvalTools, name, "", isReadOnlyHarnessTool(name)) == runtime.ToolActionDeny {
+				delete(out, name)
+			}
+		}
+	}
+	if !out["run_shell"] {
+		delete(out, "shell_job")
+	}
 	return out
 }
 
-func buildHarnessTools(hasSkills, hasMemories bool, collabTools, customTools []map[string]any, mcpSess *mcpclient.TurnSession, allowedSandbox map[string]bool) []map[string]any {
+func buildHarnessTools(hasSkills, hasMemories bool, collabTools, customTools []map[string]any, mcpSess *mcpclient.TurnSession, allowedSandbox map[string]bool, toolPerms map[string]string, approvalTools []string) []map[string]any {
 	var tools []map[string]any
 	if len(allowedSandbox) > 0 {
 		for _, schema := range sandboxToolSchemas {
@@ -190,7 +193,17 @@ func buildHarnessTools(hasSkills, hasMemories bool, collabTools, customTools []m
 		tools = append(tools, customTools...)
 	}
 	if mcpSess != nil {
-		tools = append(tools, mcpSess.OpenAIToolsSchema()...)
+		for _, schema := range mcpSess.OpenAIToolsSchema() {
+			if len(toolPerms) > 0 {
+				if fn, _ := schema["function"].(map[string]any); fn != nil {
+					if name, _ := fn["name"].(string); name != "" &&
+						runtime.EvaluateToolPolicy(toolPerms, approvalTools, name, "", false) == runtime.ToolActionDeny {
+						continue
+					}
+				}
+			}
+			tools = append(tools, schema)
+		}
 	}
 	return tools
 }
