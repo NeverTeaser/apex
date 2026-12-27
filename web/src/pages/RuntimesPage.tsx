@@ -70,7 +70,7 @@ export function RuntimesPage({
       accessorFn: (r) => r.base_runner || 'cli-json',
       cell: ({ row }) => {
         const b = row.original.base_runner || 'cli-json';
-        return <Badge mono tone={b === 'omp' ? 'violet' : b === 'acp' ? 'emerald' : b === 'pi' ? 'blue' : 'amber'}>{b}</Badge>;
+        return <Badge mono tone="slate">{b}</Badge>;
       },
     },
     {
@@ -95,7 +95,7 @@ export function RuntimesPage({
       enableSorting: false,
       cell: ({ row: { original: tpl } }) => (
         <div className="flex items-center gap-1.5">
-          <Btn variant="primary" size="xs" onClick={() => onDeployTemplate(tpl.id)}><Play className="h-3 w-3" /> {t('创建实例', 'Create Instance')}</Btn>
+          <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}><Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}</Btn>
           <Btn variant="danger" size="icon" title={t('移除运行时', 'Remove runtime')} onClick={() => void handleDelete(tpl.id)}><Trash2 className="h-3.5 w-3.5" /></Btn>
         </div>
       ),
@@ -138,24 +138,29 @@ export function RuntimesPage({
             {!embedded && <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {filteredBuiltin.map((tpl) => (
-                <div key={tpl.id} className={`${CLS.card} flex flex-col gap-3 p-5`}>
+                <div key={tpl.id} className={`${CLS.card} flex flex-col p-5 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">{tpl.name}</h3>
-                    <Badge tone={tpl.id === 'omp' ? 'violet' : tpl.id === 'pi' ? 'blue' : 'emerald'}>{tpl.badge || tpl.id}</Badge>
+                    <h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{tpl.name}</h3>
+                    <Badge tone="slate">{tpl.badge || tpl.id}</Badge>
                   </div>
-                  {tpl.description && <p className="text-xs leading-relaxed text-slate-500 dark:text-zinc-400">{tpl.description}</p>}
-                  <div className="space-y-1.5 font-mono text-[11.5px] text-slate-600 dark:text-zinc-400">
+                  {tpl.description && <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{tpl.description}</p>}
+                  <div className="mt-4 space-y-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                     {!isSystemWorkspace(tpl.default_workspace) && (
-                      <div className="truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950">
+                      <div className="truncate rounded-lg border border-zinc-200/80 bg-[#fafafa] px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/60">
                         {t('工作环境：{ws}', 'Environment: {ws}', { ws: tpl.default_workspace })}
                       </div>
                     )}
-                    <div className="truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950" title={tpl.default_image}>
-                      {t('镜像：{img}', 'Image: {img}', { img: tpl.default_image })}
+                    <div className="truncate rounded-lg border border-zinc-200/80 bg-[#fafafa] px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/60" title={tpl.default_image}>
+                      {tpl.default_image}
                     </div>
                   </div>
-                  <div className="mt-auto flex items-center justify-between pt-1">
-                    <Btn variant="primary" onClick={() => onDeployTemplate(tpl.id)}>{t('创建实例', 'Create Instance')}</Btn>
+                  <div className="mt-auto pt-4">
+                    <div className="flex items-center justify-between border-t border-zinc-100 pt-3.5 dark:border-zinc-800/80">
+                      <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{tpl.id}</span>
+                      <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}>
+                        <Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}
+                      </Btn>
+                    </div>
                   </div>
                 </div>
               ))}

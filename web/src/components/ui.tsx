@@ -66,11 +66,11 @@ export function useDialogA11y(open: boolean, dialogRef: RefObject<HTMLElement | 
 }
 
 export const CLS = {
-  input: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
-  select: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-400',
-  textarea: 'w-full rounded-md border border-zinc-200 bg-white p-2.5 text-xs leading-relaxed text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10',
-  card: 'rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/50',
-  subcard: 'rounded-lg border border-zinc-200 bg-[#fafafa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
+  input: 'w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
+  select: 'w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-400',
+  textarea: 'w-full rounded-lg border border-zinc-200 bg-white p-2.5 text-xs leading-relaxed text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10',
+  card: 'rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none',
+  subcard: 'rounded-xl border border-zinc-200/80 bg-[#fafafa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
   header: 'shrink-0 border-b border-zinc-200/80 bg-white px-7 py-3.5 dark:border-zinc-800 dark:bg-zinc-950',
   label: 'mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-300',
   checkbox: 'h-3.5 w-3.5 shrink-0 rounded-[4px] border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-zinc-100',
@@ -119,7 +119,7 @@ const BADGE_TONES: Record<Tone, string> = {
 };
 
 export const Badge = ({ tone = 'slate', size = 'sm', mono, className = '', title, children }: { tone?: Tone; size?: 'sm' | 'md'; mono?: boolean; className?: string; title?: string; children: ReactNode }) => (
-  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
+  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
 );
 
 const BTN_VARIANTS = {
@@ -134,10 +134,10 @@ const BTN_VARIANTS = {
   danger: 'border border-red-200/80 bg-red-50/50 text-red-700 hover:bg-red-100/70 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400',
   dangerSolid: 'bg-red-600 text-white hover:bg-red-700',
 } as const;
-const BTN_SIZES = { xs: 'min-h-6 px-2 py-1 text-[11.5px] leading-4', sm: 'min-h-8 px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 p-1.5 text-xs' } as const;
+const BTN_SIZES = { xs: 'min-h-6 rounded-md px-2 py-1 text-[11.5px] leading-4', sm: 'min-h-8 rounded-lg px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 rounded-md p-1.5 text-xs' } as const;
 
 export const Btn = ({ variant = 'secondary', size = 'sm', className = '', type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN_VARIANTS; size?: keyof typeof BTN_SIZES }) => (
-  <button type={type} {...rest} className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 dark:focus-visible:ring-zinc-100/25 dark:focus-visible:ring-offset-zinc-950 ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`} />
+  <button type={type} {...rest} className={`inline-flex shrink-0 items-center justify-center gap-1.5 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 dark:focus-visible:ring-zinc-100/25 dark:focus-visible:ring-offset-zinc-950 ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`} />
 );
 
 export interface ActionMenuItem {
@@ -334,7 +334,7 @@ export function Modal({ open, title, size = 'xl', wide, closeOnBackdrop = false,
   if (!open) return null;
   return (
     <div className="apex-backdrop-in fixed inset-0 z-50 grid place-items-center bg-black/45 p-5 backdrop-blur-[2px]" onClick={closeOnBackdrop ? onClose : undefined}>
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-modal-in flex max-h-[88vh] w-full flex-col overflow-hidden rounded-[10px] border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.24)] outline-none dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]} ${dialogClassName}`}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className={`apex-modal-in flex max-h-[88vh] w-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.24)] outline-none dark:border-zinc-800 dark:bg-zinc-900 ${wide ? MODAL_WIDTHS['3xl'] : MODAL_WIDTHS[size]} ${dialogClassName}`}>
         <div className="shrink-0 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <div className={`flex items-center justify-between gap-3 px-5 ${headerBottom ? 'pt-3.5 pb-0' : 'py-3.5'}`}>
             <div className="flex min-w-0 items-center gap-3"><h3 id={titleId} className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-zinc-950 dark:text-zinc-100">{title}</h3>{headerExtra}</div>
@@ -505,15 +505,15 @@ export function SearchInput({ value, onChange, placeholder, ariaLabel, className
 }
 
 export const StatCard = ({ label, value, sub, icon, className = '' }: { label: string; value: ReactNode; sub?: ReactNode; icon?: ReactNode; className?: string }) => (
-  <div className={`rounded-lg border border-zinc-200 bg-white px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/50 ${className}`}>
-    <div className="flex items-center justify-between gap-2 text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400"><span>{label}</span>{icon}</div>
-    <div className="mt-1.5 font-mono text-[22px] leading-7 font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">{value}</div>
-    {sub && <div className="mt-1 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">{sub}</div>}
+  <div className={`rounded-xl border border-zinc-200/90 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(9,9,11,0.03)] transition-colors hover:border-zinc-300/90 dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none dark:hover:border-zinc-700/80 ${className}`}>
+    <div className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400"><span>{label}</span>{icon}</div>
+    <div className="mt-2 font-mono text-2xl leading-7 font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">{value}</div>
+    {sub && <div className="mt-1.5 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">{sub}</div>}
   </div>
 );
 
 export const EmptyState = ({ icon, title, desc, action, compact = false }: { icon?: ReactNode; title: string; desc?: ReactNode; action?: ReactNode; compact?: boolean }) => (
-  <div className={`flex w-full flex-col items-center justify-center px-6 text-center ${compact ? 'rounded-md py-10' : 'rounded-lg border border-dashed border-zinc-200 bg-[#fafafa] py-14 dark:border-zinc-800 dark:bg-zinc-900/40'}`}>
+  <div className={`flex w-full flex-col items-center justify-center px-6 text-center ${compact ? 'rounded-lg py-10' : 'rounded-xl border border-dashed border-zinc-200/90 bg-[#fafafa] py-14 dark:border-zinc-800 dark:bg-zinc-900/40'}`}>
     <h2 className="flex items-center justify-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
       {icon && <span className="shrink-0 text-zinc-500 dark:text-zinc-400">{icon}</span>}
       <span>{title}</span>

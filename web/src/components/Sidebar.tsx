@@ -164,8 +164,8 @@ export function Sidebar({
   const tenantSlug = currentTenantObj?.slug || activeTenant;
   const brand = (
     <>
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-zinc-950 p-1.5 ring-1 ring-zinc-900/10 dark:bg-zinc-100 dark:ring-white/10">
-        <img src={logoImg} alt="" className="h-full w-full object-contain brightness-0 invert dark:invert-0" />
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white p-1 ring-1 ring-zinc-200/90 dark:bg-zinc-900 dark:ring-zinc-800">
+        <img src={logoImg} alt="" className="h-full w-full object-contain" />
       </span>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-[13.5px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-zinc-100">{brandName}</span>
@@ -193,7 +193,7 @@ export function Sidebar({
             </button>
 
             {tenantMenuOpen && (
-              <div className="apex-popover-in absolute top-full right-0 left-0 z-40 mt-1.5 overflow-hidden rounded-lg border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="apex-popover-in absolute top-full right-0 left-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] dark:border-zinc-800 dark:bg-zinc-900">
                 <div className="px-2 py-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{t('切换租户空间', 'Switch Tenant')}</div>
                 <div className="sidebar-scroll max-h-56 space-y-0.5 overflow-y-auto">
                   {tenants.map((t) => {
@@ -238,7 +238,7 @@ export function Sidebar({
           type="button"
           onClick={onOpenCommandPalette}
           aria-label={t('打开命令面板', 'Open command palette')}
-          className="flex h-7 w-full shrink-0 items-center justify-between gap-2 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-500 transition-colors duration-150 hover:border-zinc-300 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+          className="flex h-8 w-full shrink-0 items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-500 transition-colors duration-150 hover:border-zinc-300 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
@@ -283,7 +283,7 @@ export function Sidebar({
                     const active = activeItem === id;
                     return (
                       <button key={id} type="button" aria-current={active ? 'page' : undefined} data-active={active && !folded ? 'true' : undefined} onClick={() => onSelectItem(id)}
-                        className={`group flex h-[clamp(24px,calc((100vh-308px)/15.6),32px)] w-full items-center justify-between rounded-md px-2 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${
+                        className={`group flex h-[clamp(24px,calc((100vh-308px)/15.6),32px)] w-full items-center justify-between rounded-lg px-2 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${
                           active ? 'bg-zinc-200/75 font-medium text-zinc-950 dark:bg-zinc-800/85 dark:text-zinc-50'
                             : 'font-normal text-zinc-600 hover:bg-zinc-200/45 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100'
                         }`}>
@@ -330,7 +330,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenCopilot}
-            className="flex h-7 w-full items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="flex h-8 w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span className="truncate">

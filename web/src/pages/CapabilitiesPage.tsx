@@ -161,14 +161,14 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                 ) : undefined}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 {fSkills.map((s) => (
-                  <div key={s.id} className={`${CLS.card} flex flex-col justify-between p-4 transition hover:border-blue-200 dark:hover:border-blue-500/30`}>
+                  <div key={s.id} className={`${CLS.card} flex flex-col justify-between p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5"><h3 className="truncate text-sm font-semibold">{s.name}</h3><Badge tone={s.source_type === 'skillhub' ? 'violet' : 'slate'}>{s.source_type === 'skillhub' ? 'SkillHub' : s.source_type === 'git' ? 'Git' : t('本地', 'Local')}</Badge>{s.bundle_url && <Badge tone="blue"><FileArchive className="h-2.5 w-2.5" />{t('ZIP 包', 'ZIP')}</Badge>}{s.is_shared && <Badge tone="emerald">{t('共享', 'Shared')}</Badge>}</div>
-                          <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{s.slug} · v{s.version || '1.0.0'}</div>
+                          <div className="flex flex-wrap items-center gap-1.5"><h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{s.name}</h3><Badge tone="slate">{s.source_type === 'skillhub' ? 'SkillHub' : s.source_type === 'git' ? 'Git' : t('本地', 'Local')}</Badge>{s.bundle_url && <Badge tone="slate"><FileArchive className="h-2.5 w-2.5" />{t('ZIP 包', 'ZIP')}</Badge>}{s.is_shared && <Badge tone="emerald">{t('共享', 'Shared')}</Badge>}</div>
+                          <div className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{s.slug} · v{s.version || '1.0.0'}</div>
                         </div>
                         {canManage && (
                           <div className="flex shrink-0 gap-1">
@@ -179,7 +179,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                       </div>
                       <p className="mt-2 line-clamp-2 text-xs text-slate-600 dark:text-zinc-400">{s.description || s.content.slice(0, 120)}</p>
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-zinc-800 dark:text-zinc-400"><Badge>{s.category || 'general'}</Badge><span>{s.owner_username || t('平台', 'Platform')}</span></div>
+                    <div className="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400"><Badge>{s.category || 'general'}</Badge><span>{s.owner_username || t('平台', 'Platform')}</span></div>
                   </div>
                 ))}
               </div>
@@ -203,10 +203,10 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
             ) : (
               <div className="space-y-3">
                 {fMCPs.map((m) => (
-                  <div key={m.id} className={`${CLS.card} p-4`}>
+                  <div key={m.id} className={`${CLS.card} p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{m.name}</h3><Badge tone="blue" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>
+                        <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3><Badge tone="slate" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>
                         <div className="font-mono text-[11.5px] text-slate-600 dark:text-zinc-400">{m.slug} · {m.transport === 'stdio' ? `${m.command} ${(m.args || []).join(' ')}` : m.endpoint}</div>
                         {m.description && <p className="text-xs text-slate-600 dark:text-zinc-400">{m.description}</p>}
                       </div>

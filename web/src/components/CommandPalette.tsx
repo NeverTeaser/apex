@@ -244,7 +244,7 @@ export function CommandPalette({
             execute(flatOrder[activeIdx]);
           }
         }}
-        className="apex-modal-in flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-[10px] border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.28)] outline-none dark:border-zinc-800 dark:bg-zinc-900"
+        className="apex-modal-in flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.28)] outline-none dark:border-zinc-800 dark:bg-zinc-900"
       >
         <div className="flex items-center gap-2.5 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
           <Search className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500" />

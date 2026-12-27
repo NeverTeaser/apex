@@ -206,7 +206,7 @@ export function Select<V extends string = string>({
   const isPill = variant === 'pill';
   const sizeCls = size === 'xs'
     ? 'rounded-md border-zinc-200 px-2 py-1 text-xs'
-    : 'rounded-md border-zinc-200 px-2.5 py-1.5 text-xs';
+    : 'rounded-lg border-zinc-200 px-2.5 py-1.5 text-xs';
 
   const triggerText = renderTriggerLabel
     ? renderTriggerLabel(selectedOption)
@@ -244,7 +244,7 @@ export function Select<V extends string = string>({
         <div
           ref={menuRef}
           style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, width: menuPos.width }}
-          className="apex-popover-in z-[70] overflow-hidden rounded-lg border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] ring-1 ring-black/5 dark:border-zinc-800 dark:bg-zinc-900 dark:ring-black/40"
+          className="apex-popover-in z-[70] overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.14)] ring-1 ring-black/5 dark:border-zinc-800 dark:bg-zinc-900 dark:ring-black/40"
         >
           {showSearch && (
             <div className="mb-1 border-b border-zinc-100 px-1 pt-0.5 pb-1.5 dark:border-zinc-800">

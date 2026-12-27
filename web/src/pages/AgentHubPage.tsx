@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Activity, Bot, Code2, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { Activity, Bot, Box, Code2, MessageSquare, Network, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { DataTable } from '../components/DataTable';
 import { ActionMenu, Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, StatCard, Tabs, type ActionMenuItem } from '../components/ui';
 import { getLazySandboxBadge, getTaskEnv, getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/format';
@@ -237,9 +237,10 @@ export function AgentHubPage({
       />
       <div className="flex-1 overflow-y-auto px-7 py-6">
         <div className="w-full">
-        <div className="mb-6 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCard
             label="Agent"
+            icon={<Bot className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
             value={loading && !tasks.length ? '—' : tasks.length}
             sub={loading && !tasks.length
               ? t('同步中...', 'Syncing...')
@@ -247,8 +248,18 @@ export function AgentHubPage({
                 ? t('就绪 {ready} · 休眠 {suspended}', 'Ready {ready} · Suspended {suspended}', { ready: readyCnt, suspended: suspendedCnt })
                 : t('就绪 {ready}', 'Ready {ready}', { ready: readyCnt })}
           />
-          <StatCard label={t('运行产物', 'Artifacts')} value={loading && !tasks.length ? '—' : artifactCount} />
-          <StatCard label={t('支持团队协作', 'Team-Enabled')} value={loading && !tasks.length ? '—' : teamEnabledCnt} />
+          <StatCard
+            label={t('运行产物', 'Artifacts')}
+            icon={<Box className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
+            value={loading && !tasks.length ? '—' : artifactCount}
+            sub={t('工作区输出文件累计', 'Total published output files')}
+          />
+          <StatCard
+            label={t('支持团队协作', 'Team-Enabled')}
+            icon={<Network className="h-4 w-4 text-zinc-400 dark:text-zinc-500" />}
+            value={loading && !tasks.length ? '—' : teamEnabledCnt}
+            sub={t('可参与跨 Agent 委派与消息板', 'Eligible for delegation and team board')}
+          />
         </div>
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -256,7 +267,7 @@ export function AgentHubPage({
             {runnerTabs.length > 2 && <Tabs value={runnerFilter} onChange={setRunnerFilter} items={runnerTabs} />}
           </div>
           {activeSelected.length > 0 && onBatchTaskAction && (
-            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
               <span className="font-medium text-zinc-800 dark:text-zinc-200">
                 {t('已选 {n} 个', '{n} selected', { n: activeSelected.length })}
               </span>

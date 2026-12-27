@@ -581,7 +581,7 @@ export function AgentEditorPage({
         <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_316px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="@container min-w-0 space-y-4">
           {/* Section 1: 基本信息 */}
-          <section id="agent-sec-basic" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-basic" className="scroll-mt-4 space-y-3 rounded-xl border border-zinc-200/90 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 <Cpu className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
@@ -736,7 +736,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 2: 系统提示词 */}
-          <section id="agent-sec-prompt" className="scroll-mt-4 space-y-2.5 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-prompt" className="scroll-mt-4 space-y-2.5 rounded-xl border border-zinc-200/90 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 <FileText className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
@@ -763,7 +763,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 3: 技能 · Skill */}
-          <section id="agent-sec-skills" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-skills" className="scroll-mt-4 space-y-3 rounded-xl border border-zinc-200/90 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BookOpen className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
@@ -910,7 +910,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 4: 连接器 */}
-          <section id="agent-sec-mcps" className="scroll-mt-4 space-y-3 rounded-lg border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-mcps" className="scroll-mt-4 space-y-3 rounded-xl border border-zinc-200/90 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Plug className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
@@ -1074,7 +1074,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 5: 工具 */}
-          <section id="agent-sec-tools" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-tools" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <button
               type="button"
               onClick={() => setOpenTools((v) => !v)}
@@ -1246,7 +1246,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 6: 团队协作 */}
-          <section id="agent-sec-collab" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-collab" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <button
               type="button"
               onClick={() => setOpenCollab((v) => !v)}
@@ -1327,7 +1327,7 @@ export function AgentEditorPage({
           </section>
 
           {/* Section 7: 高级配置 */}
-          <section id="agent-sec-advanced" className="scroll-mt-4 overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <section id="agent-sec-advanced" className="scroll-mt-4 overflow-hidden rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(9,9,11,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-none">
             <button
               type="button"
               onClick={() => setOpenAdvanced((v) => !v)}

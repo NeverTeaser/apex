@@ -320,30 +320,30 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
                 const [cText, cTone] = catLabel(m.category);
                 const editable = canManage && (isAdmin || !m.is_shared);
                 return (
-                  <div key={m.id} className={`${CLS.card} flex flex-col justify-between p-4 transition hover:border-slate-300 dark:hover:border-zinc-700`}>
+                  <div key={m.id} className={`${CLS.card} flex flex-col justify-between p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700`}>
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <FileText className="h-3.5 w-3.5 shrink-0 text-violet-500" />
-                            <h3 className="truncate text-[13.5px] font-semibold text-slate-900 dark:text-zinc-100">{m.name}</h3>
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                            <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <Badge tone={cTone}>{cText}</Badge>
                             <Badge>{injectLabel(m.inject_mode)}</Badge>
                             <Badge mono>v{m.version}</Badge>
-                            {m.end_user_id && <Badge tone="violet">{t('个人记忆', 'Personal')}</Badge>}
-                            {m.is_shared && <Badge tone="blue"><Globe className="mr-0.5 inline h-2.5 w-2.5" /> {t('全局共享', 'Shared')}</Badge>}
+                            {m.end_user_id && <Badge tone="slate">{t('个人记忆', 'Personal')}</Badge>}
+                            {m.is_shared && <Badge tone="slate"><Globe className="mr-0.5 inline h-2.5 w-2.5" /> {t('全局共享', 'Shared')}</Badge>}
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-zinc-400">{m.slug}.md</span>
+                        <span className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{m.slug}.md</span>
                       </div>
-                      <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">
+                      <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
                         {m.summary || m.description || m.content.slice(0, 140)}
                       </p>
                     </div>
 
-                    <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-zinc-800/80">
+                    <div className="mt-3.5 flex items-center justify-between border-t border-zinc-100 pt-2.5 dark:border-zinc-800/80">
                       <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
                         <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {formatTime(m.updated_at)}</span>
                         {(m.source_sessions?.length || 0) > 0 && (

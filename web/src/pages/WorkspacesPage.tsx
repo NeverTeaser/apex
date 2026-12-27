@@ -125,7 +125,18 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
       id: 'name', header: t('工作环境', 'Environment'), accessorFn: (r) => r.metadata.name,
       cell: ({ row: { original: w } }) => <span className="font-semibold text-slate-900 dark:text-zinc-100">{w.metadata.name}</span>,
     },
-    { id: 'phase', header: t('状态', 'Status'), meta: { align: 'center' }, accessorFn: (r) => (r.status?.phase || '').replace('WORKSPACE_PHASE_', ''), cell: ({ row }) => { const ph = (row.original.status?.phase || 'Unknown').replace('WORKSPACE_PHASE_', ''); return <Badge tone={ph === 'Ready' ? 'emerald' : 'amber'}>{ph}</Badge>; } },
+    {
+      id: 'phase', header: t('状态', 'Status'), meta: { align: 'center' }, accessorFn: (r) => (r.status?.phase || '').replace('WORKSPACE_PHASE_', ''),
+      cell: ({ row }) => {
+        const ph = (row.original.status?.phase || 'Unknown').replace('WORKSPACE_PHASE_', '');
+        return (
+          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${ph === 'Ready' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+            <span>{ph}</span>
+          </span>
+        );
+      },
+    },
     {
       id: 'resources', header: t('规格', 'Resources'), meta: { align: 'center' }, enableSorting: false,
       cell: ({ row: { original: w } }) => {
@@ -140,10 +151,10 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
         const cmdCnt = Math.max(0, (s?.commands?.length ?? 0) - 1 - (w.upload_bundles?.length ?? 0));
         return (
           <div className="flex flex-wrap gap-1.5">
-            {gitCnt > 0 && <Badge tone="blue"><GitBranch className="h-3 w-3" /> Git: {gitCnt}</Badge>}
-            {upCnt > 0 && <Badge tone="emerald"><FolderUp className="h-3 w-3" /> {t('上传', 'Uploads')}: {upCnt}</Badge>}
-            {cmdCnt > 0 && <Badge tone="violet"><Terminal className="h-3 w-3" /> {t('脚本', 'Scripts')}: {cmdCnt}</Badge>}
-            <Badge>{t('文件', 'Files')}: {s?.files?.length ?? 0}</Badge>
+            {gitCnt > 0 && <Badge tone="slate"><GitBranch className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> Git: {gitCnt}</Badge>}
+            {upCnt > 0 && <Badge tone="slate"><FolderUp className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('上传', 'Uploads')}: {upCnt}</Badge>}
+            {cmdCnt > 0 && <Badge tone="slate"><Terminal className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('脚本', 'Scripts')}: {cmdCnt}</Badge>}
+            <Badge tone="slate">{t('文件', 'Files')}: {s?.files?.length ?? 0}</Badge>
           </div>
         );
       },

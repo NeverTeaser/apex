@@ -60,7 +60,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             aria-labelledby={titleId}
             aria-describedby={state.description ? descId : undefined}
             onClick={(e) => e.stopPropagation()}
-            className="apex-modal-in w-full max-w-md overflow-hidden rounded-[10px] border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.24)] outline-none dark:border-zinc-800 dark:bg-zinc-900"
+            className="apex-modal-in w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_24px_60px_-12px_rgba(0,0,0,0.24)] outline-none dark:border-zinc-800 dark:bg-zinc-900"
           >
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
               <div className="flex items-start gap-3">

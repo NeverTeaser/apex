@@ -116,16 +116,16 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             {filtered.map((p) => {
               const editable = canManage && (!p.is_shared || isAdmin);
               return (
-                <div key={p.id} className={`${CLS.card} flex flex-col p-4 ${p.enabled ? '' : 'opacity-65'}`}>
+                <div key={p.id} className={`${CLS.card} flex flex-col p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700 ${p.enabled ? '' : 'opacity-65'}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold">{p.name}</h3>
+                        <h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{p.name}</h3>
                         <Badge tone={p.auto_inject ? 'emerald' : 'slate'}>{p.auto_inject ? <><Sparkles className="h-2.5 w-2.5" /> {t('自动注入', 'Auto-inject')}</> : t('按需挂载', 'On-demand')}</Badge>
-                        {p.is_shared && <Badge tone="blue"><Globe className="h-2.5 w-2.5" /> {t('全局共享', 'Global')}</Badge>}
+                        {p.is_shared && <Badge tone="slate"><Globe className="h-2.5 w-2.5" /> {t('全局共享', 'Global')}</Badge>}
                         {!p.enabled && <Badge tone="amber">{t('已停用', 'Disabled')}</Badge>}
                       </div>
-                      {p.description && <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{p.description}</p>}
+                      {p.description && <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{p.description}</p>}
                     </div>
                     {editable && (
                       <div className="flex shrink-0 gap-1">
@@ -136,20 +136,22 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {p.entries.map((e) => (
-                      <span key={e.key} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] dark:border-zinc-800 dark:bg-zinc-950">
+                      <span key={e.key} className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200/80 bg-[#fafafa] px-2 py-1 font-mono text-[11px] dark:border-zinc-800 dark:bg-zinc-950">
                         {e.secret && <Lock className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" />}
-                        <span className="font-semibold text-slate-800 dark:text-zinc-200">{e.key}</span>
-                        <span className="text-slate-400">=</span>
-                        <span className="max-w-[180px] truncate text-slate-500 dark:text-zinc-400">{e.secret ? '••••••••' : e.value || '""'}</span>
+                        <span className="font-semibold text-zinc-800 dark:text-zinc-200">{e.key}</span>
+                        <span className="text-zinc-400">=</span>
+                        <span className="max-w-[180px] truncate text-zinc-500 dark:text-zinc-400">{e.secret ? '••••••••' : e.value || '""'}</span>
                       </span>
                     ))}
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-zinc-800/80 dark:text-zinc-400">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span>{t('适用运行时：', 'Target runtimes:')}</span>
-                      {p.target_runners?.length ? p.target_runners.map((r) => <Badge key={r} mono>{r}</Badge>) : <span>{t('全部运行时', 'All runtimes')}</span>}
+                  <div className="mt-auto pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{t('适用运行时：', 'Target runtimes:')}</span>
+                        {p.target_runners?.length ? p.target_runners.map((r) => <Badge key={r} mono>{r}</Badge>) : <span>{t('全部运行时', 'All runtimes')}</span>}
+                      </div>
+                      <span className="font-mono">{p.id}</span>
                     </div>
-                    <span className="font-mono">{p.id}</span>
                   </div>
                 </div>
               );

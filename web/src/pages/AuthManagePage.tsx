@@ -240,20 +240,20 @@ export function AuthManagePage({
                 {visibleTenants.map((tn) => {
                   const selected = tn.slug === selectedSlug, cur = tn.slug === activeTenant, cnt = tn.member_count ?? 0;
                   return (
-                    <div key={tn.id} className={`rounded-lg border p-4 transition ${selected ? 'border-blue-400 bg-blue-50/40 dark:border-blue-500/50 dark:bg-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900'}`}>
+                    <div key={tn.id} className={`rounded-xl border p-4 transition-colors ${selected ? 'border-zinc-900 bg-zinc-50/80 ring-1 ring-zinc-900/10 dark:border-zinc-200 dark:bg-zinc-800/70 dark:ring-zinc-100/10' : 'border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(9,9,11,0.03)] hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none dark:hover:border-zinc-700'}`}>
                       <button
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setSelectedSlug(tn.slug)}
-                        className="block w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/45"
+                        className="block w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:focus-visible:ring-zinc-100/25"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0"><div className="flex items-center gap-1.5"><span className="truncate text-sm font-semibold">{tn.name}</span>{cur && <Badge tone="blue">{t('当前', 'Active')}</Badge>}</div><div className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-zinc-400">{t('标识', 'Slug')}: {tn.slug}</div></div>
+                          <div className="min-w-0"><div className="flex items-center gap-1.5"><span className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-100">{tn.name}</span>{cur && <Badge tone="slate">{t('当前', 'Active')}</Badge>}</div><div className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{t('标识', 'Slug')}: {tn.slug}</div></div>
                           <Badge>{roleLabel(tn.member_role || 'developer')}</Badge>
                         </div>
-                        {tn.description && <p className="mt-2 text-xs text-slate-600 dark:text-zinc-400">{tn.description}</p>}
+                        {tn.description && <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{tn.description}</p>}
                       </button>
-                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-600 dark:border-zinc-800 dark:text-zinc-400">
+                      <div className="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400">
                         <span>{cnt === 1 ? t('{n} 名成员', '{n} member', { n: cnt }) : t('{n} 名成员', '{n} members', { n: cnt })}</span>
                         <div className="flex items-center gap-1.5">
                           {!cur && <Btn size="xs" onClick={() => onSelectTenant(tn.slug)}><ArrowRightLeft className="h-3 w-3" /> {t('切换', 'Switch')}</Btn>}
@@ -266,9 +266,9 @@ export function AuthManagePage({
               </div>
 
               <div className={`${CLS.card} p-5`}>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-zinc-800">
-                  <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-                    <Users className="h-4 w-4 text-blue-500" />
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800/80">
+                  <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+                    <Users className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
                     {t('空间成员 · {name}', 'Members · {name}', { name: selectedTenantObj?.name || selectedSlug })}
                   </h3>
                   {canManageTenant && <Btn variant="primary" onClick={() => setAccessTarget({ mode: 'existing', tenant: selectedSlug })}>

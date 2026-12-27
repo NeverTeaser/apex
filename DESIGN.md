@@ -52,9 +52,9 @@ typography:
     lineHeight: 1.35
     letterSpacing: "0.01em"
 rounded:
-  control: "6px"
-  surface: "8px"
-  overlay: "10px"
+  control: "8px"
+  surface: "12px"
+  overlay: "12px"
   pill: "9999px"
 spacing:
   xs: "4px"
@@ -100,7 +100,7 @@ components:
     backgroundColor: "{colors.surface-mist}"
     textColor: "{colors.ink-secondary}"
     typography: "{typography.label}"
-    rounded: "5px"
+    rounded: "6px"
     padding: "2px 6px"
   command-trigger:
     backgroundColor: "{colors.panel-white}"
@@ -122,13 +122,13 @@ components:
 
 **Creative North Star: "Obsidian & Hairline"**
 
-Apex Agent Hub is an engineering operations console for managing autonomous cloud agents, sandbox lifecycles, model gateways, and trace telemetry. The visual language follows the quiet architectural restraint of Linear and Vercel: pure achromatic `zinc` neutrals, sharp 1px hairlines, crisp `6px` / `8px` / `10px` geometry, and monochrome obsidian charcoal primary actions. Color appears only to signal live state or destructive intent—never as decorative chrome.
+Apex Agent Hub is an engineering operations console for managing autonomous cloud agents, sandbox lifecycles, model gateways, and trace telemetry. The visual language follows the quiet architectural restraint of Linear and Vercel: pure achromatic `zinc` neutrals, crisp 1px hairlines, concentric `8px` / `12px` geometry, original Apex brand logo preservation, and monochrome obsidian charcoal primary actions. Color appears only to signal live state or destructive intent—never as decorative chrome.
 
 Every console surface pairs a clean proportional UI sans-serif voice for bilingual navigation and labels with self-hosted `JetBrains Mono` reserved strictly for technical IDs, model slugs, metrics, and code blocks. A full-height `#fafafa` light rail (`#09090b` in dark mode) frames a pure `#ffffff` workspace (`#09090b` in dark mode) and flush `56px` header bar, keeping content dense, calm, and immediately scannable.
 
 **Key Characteristics:**
 - Pure neutral `zinc` palette (`#ffffff`, `#fafafa`, `#f4f4f5`, `#e4e4e7`, `#09090b`) across light and dark modes with zero blue-tinted grays or decorative rainbow icons.
-- Crisp three-tier corner geometry: `6px` controls, `8px` surfaces and tables, `10px` floating modals and dialogs.
+- Concentric corner geometry: `6px` compact row controls/badges, `8px` standard controls, `12px` cards, tables, empty states, and modals.
 - Thin `1.6px` Lucide stroke weight (`svg.lucide { stroke-width: 1.6; }`) with monochrome neutral icons everywhere.
 - Single primary CTA per view: page-level primary actions use high-contrast obsidian `#09090b` (`#f4f4f5` in dark mode), while table row actions stay quiet hairline secondary buttons.
 - Inline `6px` semantic status dots paired with plain text instead of stacked pill badges.
@@ -175,9 +175,9 @@ Every console surface pairs a clean proportional UI sans-serif voice for bilingu
 
 ## Shapes
 
-- **Controls & Badges**: `6px` (`5px` for inline micro-badges and keycaps).
-- **Cards, Tables & Popovers**: `8px`.
-- **Modals & Command Palette**: `10px`.
+- **Compact Controls & Badges**: `6px` (`4px` for checkboxes and keycaps).
+- **Standard Controls & Inputs**: `8px`.
+- **Cards, Tables, Empty States & Modals**: `12px`.
 - **Status Dots**: `9999px` (`6px` diameter).
 
 ## Do's and Don'ts

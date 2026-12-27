@@ -32,9 +32,9 @@
   --accent-primary: #18181b;
   --accent-hover: #27272a;
   --accent-highlight: #52525b;
-  --radius-control: 6px;
-  --radius-surface: 8px;
-  --radius-overlay: 10px;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius-overlay: 12px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-fast: 140ms;
   --duration-overlay: 180ms;

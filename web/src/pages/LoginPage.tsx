@@ -163,22 +163,21 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
         </div>
 
         <div className="relative z-10 my-auto max-w-md">
-          <div className="login-fade-up inline-flex h-12 w-12 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/90 p-2.5" style={{ animationDelay: '40ms' }}>
-            <img
-              src={logoImg}
-              alt={brandName}
-              className="h-full w-full object-contain brightness-0 invert opacity-95"
-            />
-          </div>
+          <img
+            src={logoImg}
+            alt={brandName}
+            className="login-fade-up h-28 w-28 object-contain xl:h-32 xl:w-32"
+            style={{ animationDelay: '60ms' }}
+          />
           <h2
-            className="login-fade-up mt-6 text-3xl font-semibold tracking-[-0.03em] text-zinc-50"
-            style={{ animationDelay: '100ms' }}
+            className="login-fade-up mt-6 text-4xl font-bold tracking-[-0.03em] text-zinc-50"
+            style={{ animationDelay: '130ms' }}
           >
             {brandName}
           </h2>
           <p
-            className="login-fade-up mt-2.5 text-sm leading-relaxed text-zinc-400"
-            style={{ animationDelay: '150ms' }}
+            className="login-fade-up mt-3 text-sm leading-relaxed text-zinc-400"
+            style={{ animationDelay: '190ms' }}
           >
             {t('智能体执行与托管平台', 'Agent Execution Platform')}
           </p>
@@ -193,18 +192,16 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
       {/* Right Standalone Clean Column */}
       <section className="relative flex min-h-screen w-full shrink-0 flex-col justify-between border-l border-zinc-200 bg-white px-6 py-6 sm:px-10 lg:w-[440px] xl:w-[480px] dark:border-zinc-800 dark:bg-[#09090b]">
         <div className="flex items-center justify-between lg:justify-end">
-          <div className="flex items-center gap-2 lg:hidden">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-zinc-950 p-1.5 dark:bg-zinc-100">
-              <img src={logoImg} alt={brandName} className="h-full w-full object-contain brightness-0 invert dark:invert-0" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight">{brandName}</span>
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <img src={logoImg} alt={brandName} className="h-8 w-8 object-contain" />
+            <span className="text-sm font-bold tracking-tight">{brandName}</span>
           </div>
           <div className="flex items-center gap-1.5">
             {onOpenDocs && (
               <button
                 type="button"
                 onClick={onOpenDocs}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>{t('文档', 'Docs')}</span>
@@ -225,7 +222,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
               onClick={onToggleTheme}
               title={theme === 'dark' ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
               aria-label={theme === 'dark' ? t('切换到亮色模式', 'Switch to light mode') : t('切换到深色模式', 'Switch to dark mode')}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
@@ -256,7 +253,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={t('请输入用户名', 'Enter your username')}
-                  className="w-full rounded-md border border-zinc-200 bg-white py-2 pr-3 pl-9 text-xs text-zinc-950 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10"
+                  className="w-full rounded-lg border border-zinc-200 bg-white py-2 pr-3 pl-9 text-xs text-zinc-950 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10"
                 />
               </div>
             </div>
@@ -274,7 +271,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t('请输入密码', 'Enter your password')}
-                  className="w-full rounded-md border border-zinc-200 bg-white py-2 pr-9 pl-9 text-xs text-zinc-950 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10"
+                  className="w-full rounded-lg border border-zinc-200 bg-white py-2 pr-9 pl-9 text-xs text-zinc-950 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10"
                 />
                 <button
                   type="button"
@@ -291,7 +288,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
               <div
                 key={errorSeq}
                 role="alert"
-                className="login-shake flex items-start gap-2 rounded-md border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+                className="login-shake flex items-start gap-2 rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span className="leading-relaxed">{error}</span>
@@ -301,7 +298,7 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
             <button
               type="submit"
               disabled={submitting}
-              className="group mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/30 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white dark:focus-visible:ring-zinc-100/30 dark:focus-visible:ring-offset-zinc-950"
+              className="group mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/30 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white dark:focus-visible:ring-zinc-100/30 dark:focus-visible:ring-offset-zinc-950"
             >
               {submitting ? (
                 <>
