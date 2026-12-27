@@ -94,9 +94,9 @@ export function RuntimesPage({
       header: t('操作', 'Actions'),
       enableSorting: false,
       cell: ({ row: { original: tpl } }) => (
-        <div className="flex items-center gap-1.5">
-          <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}><Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}</Btn>
-          <Btn variant="danger" size="icon" title={t('移除运行时', 'Remove runtime')} onClick={() => void handleDelete(tpl.id)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+        <div className="flex items-center gap-1">
+          <Btn variant="ghost" size="xs" onClick={() => onDeployTemplate(tpl.id)}><Play className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('创建实例', 'Create Instance')}</Btn>
+          <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" title={t('移除运行时', 'Remove runtime')} onClick={() => void handleDelete(tpl.id)}><Trash2 className="h-3.5 w-3.5" /></Btn>
         </div>
       ),
     },
@@ -131,20 +131,20 @@ export function RuntimesPage({
         </div>
       )}
 
-      <div className={embedded ? '' : 'flex-1 overflow-y-auto'}>
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto px-8 py-6'}>
         <div className={embedded ? '' : 'w-full'}>
         {tab === 'builtin' && (
           <div>
             {!embedded && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />
                 <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: filteredBuiltin.length })}</span>
               </div>
             )}
-            <div className={`divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800 ${embedded ? 'border-t' : ''}`}>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
               {filteredBuiltin.map((tpl) => (
-                <div key={tpl.id} className={`flex flex-col gap-3 py-4 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50 ${embedded ? 'px-4' : 'px-7'}`}>
-                  <div className="min-w-0 flex-1 space-y-1">
+                <div key={tpl.id} className="flex flex-col gap-3 px-2 py-4 transition-colors hover:bg-zinc-50/90 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{tpl.name}</h3>
                       <code className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{tpl.id}</code>
@@ -159,7 +159,7 @@ export function RuntimesPage({
                     </div>
                   </div>
                   <div className="shrink-0">
-                    <Btn size="xs" onClick={() => onDeployTemplate(tpl.id)}>
+                    <Btn variant="soft" size="xs" onClick={() => onDeployTemplate(tpl.id)}>
                       <Play className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('创建实例', 'Create Instance')}
                     </Btn>
                   </div>
@@ -172,13 +172,12 @@ export function RuntimesPage({
         {tab === 'custom' && (
           <div>
             {!embedded && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <SearchInput value={search} onChange={setSearch} placeholder={t('搜索自定义运行时', 'Search custom runtimes')} className="w-full max-w-xs" />
                 <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: customTemplates.length })}</span>
               </div>
             )}
             <DataTable
-              flush={!embedded}
               data={customTemplates}
               columns={columns}
               globalFilter={search}

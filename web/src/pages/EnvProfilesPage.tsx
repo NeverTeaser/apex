@@ -102,9 +102,9 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
         </div>
       )}
 
-      <div className={embedded ? '' : 'flex-1 overflow-y-auto'}>
+      <div className={embedded ? '' : 'flex-1 overflow-y-auto px-8 py-6'}>
         <div className={embedded ? '' : 'w-full'}>
-        {loading && !profiles.length ? <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div> : !filtered.length ? (
+        {loading && !profiles.length ? <CardSkeletonGrid count={4} cols="md:grid-cols-1" /> : !filtered.length ? (
           <EmptyState
             icon={<SlidersHorizontal className="h-5 w-5" />}
             title={q ? t('没有匹配的环境变量配置集', 'No matching env profiles') : t('尚未配置环境变量注入集', 'No env profiles yet')}
@@ -112,11 +112,11 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             action={canManage && !q && <Btn variant="primary" onClick={() => openModal()}><Plus className="h-3.5 w-3.5" /> {t('新建配置集', 'New Profile')}</Btn>}
           />
         ) : (
-          <div className={`divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800 ${embedded ? 'border-t' : ''}`}>
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
             {filtered.map((p) => {
               const editable = canManage && (!p.is_shared || isAdmin);
               return (
-                <div key={p.id} className={`flex flex-col gap-2.5 py-4 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50 ${embedded ? 'px-4' : 'px-7'} ${p.enabled ? '' : 'opacity-65'}`}>
+                <div key={p.id} className={`flex flex-col gap-2.5 px-2 py-4 transition-colors hover:bg-zinc-50/90 dark:hover:bg-zinc-900/50 ${p.enabled ? '' : 'opacity-65'}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

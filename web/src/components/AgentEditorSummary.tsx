@@ -101,7 +101,7 @@ export function AgentEditorSummary({
   const showQuotaWarn = wsQuotaKnown && (!wsQuotaMatches || runnerImgMismatch);
 
   return (
-    <div className="flex max-h-[calc(100vh-104px)] flex-col overflow-hidden border border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+    <div className="flex max-h-[calc(100vh-104px)] flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <div className="flex items-center gap-2">
           <Cpu className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />

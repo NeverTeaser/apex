@@ -208,9 +208,9 @@ export function AgentHubPage({
           },
         ];
         return (
-          <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-            <Btn size="xs" title={t('发送消息', 'Send message')} onClick={() => onOpenDebug(name)}><MessageSquare className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('对话', 'Chat')}</Btn>
-            <Btn size="xs" title={t('观测详情', 'Observability')} onClick={() => onOpenDetail(name)}><Activity className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('详情', 'Details')}</Btn>
+          <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+            <Btn variant="ghost" size="xs" title={t('发送消息', 'Send message')} onClick={() => onOpenDebug(name)}><MessageSquare className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('对话', 'Chat')}</Btn>
+            <Btn variant="ghost" size="xs" title={t('观测详情', 'Observability')} onClick={() => onOpenDetail(name)}><Activity className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('详情', 'Details')}</Btn>
             <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name })} />
           </div>
         );
@@ -235,14 +235,14 @@ export function AgentHubPage({
           </>
         )}
       />
-      <div className="flex-1 overflow-y-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2.5">
             <SearchInput value={search} onChange={setSearch} placeholder={t('搜索 ID、名称、模型或运行时', 'Search ID, name, model, or runtime')} className="w-80 max-w-full" />
             {runnerTabs.length > 2 && <Tabs value={runnerFilter} onChange={setRunnerFilter} items={runnerTabs} />}
           </div>
           {activeSelected.length > 0 && onBatchTaskAction ? (
-            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 border border-zinc-300 bg-zinc-50 px-2.5 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+            <div className="apex-popover-in flex flex-wrap items-center gap-1.5 bg-zinc-100/90 px-3 py-1 text-xs dark:bg-zinc-900">
               <span className="font-medium text-zinc-800 dark:text-zinc-200">
                 {t('已选 {n} 个', '{n} selected', { n: activeSelected.length })}
               </span>
@@ -260,7 +260,7 @@ export function AgentHubPage({
               </Btn>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
+            <div className="flex flex-wrap items-center gap-5 font-mono text-[11.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 {t('就绪 {n}', 'Ready {n}', { n: loading && !tasks.length ? '—' : readyCnt })}
@@ -268,15 +268,12 @@ export function AgentHubPage({
               {suspendedCnt > 0 && (
                 <span>{t('休眠 {n}', 'Suspended {n}', { n: suspendedCnt })}</span>
               )}
-              <span className="text-zinc-300 dark:text-zinc-700">/</span>
               <span>{t('产物 {n}', 'Artifacts {n}', { n: loading && !tasks.length ? '—' : artifactCount })}</span>
-              <span className="text-zinc-300 dark:text-zinc-700">/</span>
               <span>{t('支持协作 {n}', 'Team-Enabled {n}', { n: loading && !tasks.length ? '—' : teamEnabledCnt })}</span>
             </div>
           )}
         </div>
         <DataTable
-          flush
           data={visibleTasks}
           columns={columns}
           loading={loading && !tasks.length}

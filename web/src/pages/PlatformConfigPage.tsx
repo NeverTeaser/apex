@@ -437,15 +437,15 @@ export function PlatformConfigPage({
           const canEdit = isAdmin || (Boolean(currentUser?.id) && m.owner_id === currentUser?.id);
           const isTesting = testingID === m.id;
           return (
-            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-              <Btn size="xs" variant="soft" disabled={testingID !== null} onClick={() => void handleTestSavedModel(m)}>
-                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+            <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+              <Btn size="xs" variant="ghost" disabled={testingID !== null} onClick={() => void handleTestSavedModel(m)}>
+                {isTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />}
                 {isTesting ? t('测试中', 'Testing') : t('测试', 'Test')}
               </Btn>
               {canEdit ? (
                 <>
-                  <Btn size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-                  <Btn variant="danger" size="icon" aria-label={t('删除模型 {name}', 'Delete model {name}', { name: m.name })} title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+                  <Btn variant="ghost" size="xs" onClick={() => openModel(m)}><Pencil className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('编辑', 'Edit')}</Btn>
+                  <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" aria-label={t('删除模型 {name}', 'Delete model {name}', { name: m.name })} title={t('删除', 'Delete')} onClick={() => void confirmDel(t('删除模型配置', 'Delete Model Config'), m.id, t('确认删除该模型配置？', 'Delete this model configuration?'), () => hubAPI.deleteModel(m.id), t('已删除模型配置 {id}', 'Deleted model config {id}', { id: m.id }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
                 </>
               ) : (
                 <span className="text-xs text-slate-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>
@@ -527,9 +527,9 @@ export function PlatformConfigPage({
       ...(canManageGW ? [{
         id: 'actions', header: t('操作', 'Actions'), meta: { className: 'w-[128px]' }, enableSorting: false,
         cell: ({ row: { original: g } }) => (
-          <div className="flex flex-nowrap items-center gap-1.5">
-            <Btn size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-            <Btn variant="danger" size="icon" aria-label={t('删除网关 {name}', 'Delete gateway {name}', { name: g.metadata.name })} title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建 Agent 将无法出网。', 'New agents relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
+          <div className="flex flex-nowrap items-center gap-1">
+            <Btn variant="ghost" size="xs" onClick={() => openGW(g)}><Pencil className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('编辑', 'Edit')}</Btn>
+            <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" aria-label={t('删除网关 {name}', 'Delete gateway {name}', { name: g.metadata.name })} title={t('删除网关', 'Delete gateway')} onClick={() => void confirmDel(t('删除出网网关', 'Delete Egress Gateway'), g.metadata.name, t('删除后依赖该网关的新建 Agent 将无法出网。', 'New agents relying on this gateway will lose egress access.'), () => hubAPI.deleteGateway(g.metadata.name), t('已删除网关 {name}', 'Deleted gateway {name}', { name: g.metadata.name }))}><Trash2 className="h-3.5 w-3.5" /></Btn>
           </div>
         ),
       } as ColumnDef<AXGateway, unknown>] : []),
@@ -616,17 +616,16 @@ export function PlatformConfigPage({
         )}
       />
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-8 py-6">
         <div className="w-full">
 
         {tab === 'models' && (
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={modelSearch} onChange={setModelSearch} placeholder={t('搜索模型', 'Search models')} className="w-full max-w-xs" />
               <Btn variant="primary" onClick={() => { setMEditingID(null); setMShowAdv(false); setMTestRes(null); setMF(initModel()); setModelModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增模型', 'Add Model')}</Btn>
             </div>
             <DataTable
-              flush
               data={models}
               columns={modelCols}
               globalFilter={modelSearch}
@@ -756,12 +755,11 @@ export function PlatformConfigPage({
 
         {tab === 'gw' && (
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={gwSearch} onChange={setGwSearch} placeholder={t('搜索网关', 'Search gateways')} className="w-full max-w-xs" />
               {canManageGW ? <Btn variant="primary" onClick={() => { setGF(initGW()); setGwModalTab('config'); setGwModal(true); }}><Plus className="h-3.5 w-3.5" /> {t('新增网关', 'Add Gateway')}</Btn> : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('只读', 'Read-only')}</span>}
             </div>
             <DataTable
-              flush
               data={gateways}
               columns={gwCols}
               globalFilter={gwSearch}

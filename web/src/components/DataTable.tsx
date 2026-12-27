@@ -8,10 +8,10 @@ import { useI18n } from '../lib/i18n';
 import { CLS, Pager } from './ui';
 
 export function DataTable<TData>({
-  data, columns, globalFilter = '', emptyText, emptyNode, pageSize = 10, hidePagination = false, footer, loading = false, tableClassName = '', flush = false,
+  data, columns, globalFilter = '', emptyText, emptyNode, pageSize = 10, hidePagination = false, footer, loading = false, tableClassName = '',
 }: {
   data: TData[]; columns: ColumnDef<TData, unknown>[]; globalFilter?: string; emptyText?: string; emptyNode?: ReactNode;
-  pageSize?: number; hidePagination?: boolean; footer?: ReactNode; loading?: boolean; tableClassName?: string; flush?: boolean;
+  pageSize?: number; hidePagination?: boolean; footer?: ReactNode; loading?: boolean; tableClassName?: string;
 }) {
   const { t } = useI18n();
   const emptyLabel = emptyText ?? t('暂无数据', 'No data');
@@ -27,18 +27,15 @@ export function DataTable<TData>({
   const rows = table.getRowModel().rows, totalFiltered = table.getFilteredRowModel().rows.length;
   const { pageIndex, pageSize: curSize } = table.getState().pagination;
 
-  const edgePad = flush ? 'first:pl-7 last:pr-7' : 'first:pl-4 last:pr-4';
-  const wrapCls = flush
-    ? 'overflow-hidden border-b border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-transparent'
-    : 'overflow-hidden border-y border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-transparent';
+  const edgePad = 'first:pl-2 last:pr-2';
 
   return (
-    <div className={wrapCls}>
+    <div className="w-full">
       <div className="overflow-x-auto">
         <table className={`w-full border-collapse text-left text-[13px] ${tableClassName}`}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id} className="border-b border-zinc-200/90 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-900/40">
+              <tr key={hg.id} className="border-b border-zinc-200/75 dark:border-zinc-800/80">
                 {hg.headers.map((header) => {
                   const canSort = header.column.getCanSort(), sorted = header.column.getIsSorted();
                   const meta = header.column.columnDef.meta as { className?: string; align?: 'left' | 'center' | 'right' } | undefined;
@@ -48,15 +45,15 @@ export function DataTable<TData>({
                   const ariaSort = !canSort ? undefined : sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none';
                   return (
                     <th key={header.id} aria-sort={ariaSort}
-                      className={`whitespace-nowrap px-3 py-2 ${edgePad} text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400 ${alignCls} ${colCls}`}>
+                      className={`whitespace-nowrap px-3.5 py-2.5 ${edgePad} text-[11.5px] font-medium text-zinc-400 dark:text-zinc-500 ${alignCls} ${colCls}`}>
                       {canSort ? (
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
-                          className="inline-flex cursor-pointer select-none items-center gap-1 px-0.5 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:hover:text-zinc-100"
+                          className="inline-flex cursor-pointer select-none items-center gap-1 px-0.5 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:hover:text-zinc-200"
                         >
                           {!header.isPlaceholder && flexRender(header.column.columnDef.header, header.getContext())}
-                          {sorted === 'asc' ? <ArrowUp className="h-3 w-3 text-zinc-900 dark:text-zinc-100" /> : sorted === 'desc' ? <ArrowDown className="h-3 w-3 text-zinc-900 dark:text-zinc-100" /> : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                          {sorted === 'asc' ? <ArrowUp className="h-3 w-3 text-zinc-900 dark:text-zinc-100" /> : sorted === 'desc' ? <ArrowDown className="h-3 w-3 text-zinc-900 dark:text-zinc-100" /> : <ArrowUpDown className="h-3 w-3 opacity-35" />}
                         </button>
                       ) : (
                         <div className="inline-flex items-center gap-1">
@@ -69,25 +66,25 @@ export function DataTable<TData>({
               </tr>
             ))}
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/75">
+          <tbody className="divide-y divide-zinc-100/90 dark:divide-zinc-900">
             {loading && !rows.length ? (
               Array.from({ length: 4 }, (_, idx) => (
                 <tr key={`sk-${idx}`} aria-hidden="true">
                   {columns.map((_, ci) => (
-                    <td key={ci} className={`px-3 py-3 ${edgePad}`}>
-                      <div className="h-4 w-3/4 animate-pulse bg-zinc-200/70 dark:bg-zinc-800" />
+                    <td key={ci} className={`px-3.5 py-3.5 ${edgePad}`}>
+                      <div className="h-4 w-3/4 animate-pulse bg-zinc-100 dark:bg-zinc-900" />
                     </td>
                   ))}
                 </tr>
               ))
             ) : !rows.length ? (
               <tr>
-                <td colSpan={columns.length} className={emptyNode ? 'p-0' : 'px-4 py-10 text-center text-xs text-zinc-500 dark:text-zinc-400'}>
+                <td colSpan={columns.length} className={emptyNode ? 'p-0' : 'px-4 py-12 text-center text-xs text-zinc-500 dark:text-zinc-400'}>
                   {emptyNode ?? emptyLabel}
                 </td>
               </tr>
             ) : rows.map((row) => (
-              <tr key={row.id} className="transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50">
+              <tr key={row.id} className="transition-colors hover:bg-zinc-50/90 dark:hover:bg-zinc-900/55">
                 {row.getVisibleCells().map((cell) => {
                   const meta = cell.column.columnDef.meta as { className?: string; align?: 'left' | 'center' | 'right' } | undefined;
                   const colCls = meta?.className || '';
@@ -97,7 +94,7 @@ export function DataTable<TData>({
                     : align === 'right'
                       ? 'text-right [&>div]:ml-auto [&>div]:justify-end'
                       : '';
-                  return <td key={cell.id} className={`px-3 py-2.5 ${edgePad} align-middle ${alignCls} ${colCls}`}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>;
+                  return <td key={cell.id} className={`px-3.5 py-3.5 ${edgePad} align-middle ${alignCls} ${colCls}`}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>;
                 })}
               </tr>
             ))}
@@ -105,7 +102,7 @@ export function DataTable<TData>({
         </table>
       </div>
       {footer !== undefined ? footer : (!hidePagination && totalFiltered > 0 && (
-        <Pager className={`border-t border-zinc-200/80 bg-[#fafafa] py-2.5 dark:border-zinc-800 dark:bg-zinc-950/40 ${flush ? 'px-7' : 'px-4'}`} page={pageIndex} totalPages={Math.max(1, table.getPageCount())} total={totalFiltered} pageSize={curSize} pageSizes={pageSizes} onPage={(p) => table.setPageIndex(p)} onPageSize={(sz) => table.setPageSize(sz)} />
+        <Pager className="pt-5" page={pageIndex} totalPages={Math.max(1, table.getPageCount())} total={totalFiltered} pageSize={curSize} pageSizes={pageSizes} onPage={(p) => table.setPageIndex(p)} onPageSize={(sz) => table.setPageSize(sz)} />
       ))}
     </div>
   );

@@ -121,7 +121,7 @@ export function AgentDetailPage({
       <div className="flex-1 overflow-y-auto px-7 py-5">
         <div className="w-full space-y-5">
           {task && (
-            <div className="overflow-hidden border border-zinc-200/90 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="overflow-hidden rounded-lg border border-zinc-200/80 bg-[#fafafa] dark:border-zinc-800 dark:bg-zinc-900">
               <dl className="grid grid-cols-2 divide-y divide-zinc-200 text-xs md:grid-cols-3 md:divide-y-0 md:divide-x xl:grid-cols-5 dark:divide-zinc-800">
                 <div className="min-w-0 px-4 py-3">
                   <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{t('生效模型', 'Model')}</dt>

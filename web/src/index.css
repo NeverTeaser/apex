@@ -17,15 +17,13 @@
   --color-blue-800: #1b273a;
   --color-blue-900: #141d2c;
   --color-blue-950: #0c121c;
-  /* Zero-radius architectural sharp geometry (rounded-full preserved for status dots) */
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
+  /* Crisp Linear/Vercel micro-radius scale */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
 }
 
 :root {
@@ -41,9 +39,9 @@
   --accent-primary: #18181b;
   --accent-hover: #27272a;
   --accent-highlight: #52525b;
-  --radius-control: 0px;
-  --radius-surface: 0px;
-  --radius-overlay: 0px;
+  --radius-control: 6px;
+  --radius-surface: 8px;
+  --radius-overlay: 10px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-fast: 140ms;
   --duration-overlay: 180ms;

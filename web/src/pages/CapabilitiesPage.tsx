@@ -132,9 +132,9 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
         )}
       />
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-8 py-6">
         <div className="w-full">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <SearchInput value={search} onChange={setSearch} placeholder={tab === 'skills' ? t('搜索 Skill 名称、描述...', 'Search Skills by name or description...') : t('搜索连接器名称、工具...', 'Search Connectors by name or tool...')} className="w-72" />
             <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
               {tab === 'skills'
@@ -145,7 +145,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
 
           {tab === 'skills' && (
             loading && !skills.length ? (
-              <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div>
+              <CardSkeletonGrid count={4} cols="md:grid-cols-1" />
             ) : !fSkills.length ? (
               <EmptyState
                 icon={<BookOpen className="h-5 w-5" />}
@@ -161,9 +161,9 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                 ) : undefined}
               />
             ) : (
-              <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
                 {fSkills.map((s) => (
-                  <div key={s.id} className="flex flex-col gap-2 px-7 py-3.5 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
+                  <div key={s.id} className="flex flex-col gap-2 px-2 py-4 transition-colors hover:bg-zinc-50/90 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{s.name}</h3>
@@ -192,7 +192,7 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
 
           {tab === 'mcps' && (
             loading && !mcps.length ? (
-              <div className="px-7 py-5"><CardSkeletonGrid count={3} cols="md:grid-cols-1" /></div>
+              <CardSkeletonGrid count={3} cols="md:grid-cols-1" />
             ) : !fMCPs.length ? (
               <EmptyState
                 icon={<Plug className="h-5 w-5" />}
@@ -205,9 +205,9 @@ export function CapabilitiesPage({ gateways, defaultGateway, initialTab, onTabCh
                 ) : undefined}
               />
             ) : (
-              <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
                 {fMCPs.map((m) => (
-                  <div key={m.id} className="px-7 py-4 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50">
+                  <div key={m.id} className="px-2 py-4 transition-colors hover:bg-zinc-50/90 dark:hover:bg-zinc-900/50">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2"><h3 className="text-[13.5px] font-semibold text-zinc-950 dark:text-zinc-100">{m.name}</h3><Badge tone="slate" mono className="uppercase">{m.transport}</Badge>{m.has_secret && <Badge tone="emerald"><KeyRound className="h-2.5 w-2.5" /> {t('密钥已托管', 'Secret Managed')}</Badge>}{!m.enabled && <Badge>{t('已停用', 'Disabled')}</Badge>}</div>

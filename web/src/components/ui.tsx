@@ -66,16 +66,16 @@ export function useDialogA11y(open: boolean, dialogRef: RefObject<HTMLElement | 
 }
 
 export const CLS = {
-  input: 'w-full border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900/15 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/15 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
-  select: 'w-full border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900/15 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-400',
-  textarea: 'w-full border border-zinc-200 bg-white p-2.5 text-xs leading-relaxed text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900/15 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/15',
-  card: 'border border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-zinc-900/50',
-  subcard: 'border border-zinc-200/80 bg-[#fafafa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
-  header: 'shrink-0 border-b border-zinc-200/80 bg-white px-7 py-3.5 dark:border-zinc-800 dark:bg-zinc-950',
+  input: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:border-zinc-700 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10 dark:disabled:bg-zinc-900/60 dark:disabled:text-zinc-500',
+  select: 'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-400',
+  textarea: 'w-full rounded-md border border-zinc-200 bg-white p-2.5 text-xs leading-relaxed text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400 dark:focus:ring-zinc-100/10',
+  card: 'rounded-lg border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900/50',
+  subcard: 'rounded-lg border border-zinc-200/75 bg-[#fafafa] p-4 dark:border-zinc-800 dark:bg-zinc-950/70',
+  header: 'shrink-0 border-b border-zinc-200/60 bg-white px-8 py-3.5 dark:border-zinc-800/70 dark:bg-zinc-950',
   label: 'mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-300',
-  checkbox: 'h-3.5 w-3.5 shrink-0 border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-zinc-100',
-  th: 'px-3.5 py-2.5 text-left text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400',
-  tr: 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40',
+  checkbox: 'h-3.5 w-3.5 shrink-0 rounded-sm border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-zinc-100',
+  th: 'px-3.5 py-2.5 text-left text-[11.5px] font-medium text-zinc-400 dark:text-zinc-500',
+  tr: 'hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40',
 } as const;
 
 export function PageHeader({
@@ -85,7 +85,7 @@ export function PageHeader({
   back?: ReactNode; actions?: ReactNode; tabs?: ReactNode; className?: string;
 }) {
   return (
-    <header className={`shrink-0 border-b border-zinc-200/80 bg-white px-7 dark:border-zinc-800/90 dark:bg-[#09090b] ${tabs ? 'pt-3 pb-0' : ''} ${className}`}>
+    <header className={`shrink-0 border-b border-zinc-200/60 bg-white px-8 dark:border-zinc-800/70 dark:bg-[#09090b] ${tabs ? 'pt-3 pb-0' : ''} ${className}`}>
       <div className={`flex flex-wrap items-center justify-between gap-3 ${tabs ? 'min-h-8' : 'min-h-13 py-2'}`}>
         <div className="flex min-w-0 items-center gap-2.5">
           {back}
@@ -109,32 +109,32 @@ export const toggleItem = <T,>(arr: T[], v: T): T[] => (arr.includes(v) ? arr.fi
 export type Tone = 'slate' | 'blue' | 'emerald' | 'amber' | 'red' | 'violet' | 'indigo';
 
 const BADGE_TONES: Record<Tone, string> = {
-  slate: 'border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300',
-  blue: 'border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200',
-  emerald: 'border-emerald-200/80 bg-emerald-50/60 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400',
-  amber: 'border-amber-200/80 bg-amber-50/60 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400',
-  red: 'border-red-200/80 bg-red-50/60 text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400',
-  violet: 'border-zinc-200 bg-zinc-100/70 text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200',
-  indigo: 'border-zinc-200 bg-zinc-100/70 text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200',
+  slate: 'border-transparent bg-zinc-100/90 text-zinc-600 dark:bg-zinc-800/75 dark:text-zinc-300',
+  blue: 'border-transparent bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200',
+  emerald: 'border-transparent bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400',
+  amber: 'border-transparent bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400',
+  red: 'border-transparent bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-400',
+  violet: 'border-transparent bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200',
+  indigo: 'border-transparent bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200',
 };
 
 export const Badge = ({ tone = 'slate', size = 'sm', mono, className = '', title, children }: { tone?: Tone; size?: 'sm' | 'md'; mono?: boolean; className?: string; title?: string; children: ReactNode }) => (
-  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
+  <span title={title} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 leading-4 font-medium ${size === 'md' ? 'text-xs' : 'text-[11px]'} ${BADGE_TONES[tone]} ${mono ? 'font-mono' : ''} ${className}`}>{children}</span>
 );
 
 const BTN_VARIANTS = {
   primary: 'bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white',
-  secondary: 'border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
+  secondary: 'border border-zinc-200/80 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-800/90 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
   ghost: 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100',
-  soft: 'border border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
+  soft: 'bg-zinc-100/85 text-zinc-800 hover:bg-zinc-200/75 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700/80',
   emerald: 'bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500',
-  emeraldSoft: 'border border-emerald-200/80 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400',
-  amberSoft: 'border border-amber-200/80 bg-amber-50/60 text-amber-700 hover:bg-amber-100/70 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400',
+  emeraldSoft: 'bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:bg-emerald-500/15 dark:text-emerald-400',
+  amberSoft: 'bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:bg-amber-500/15 dark:text-amber-400',
   violet: 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white',
-  danger: 'border border-red-200/80 bg-red-50/50 text-red-700 hover:bg-red-100/70 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400',
+  danger: 'bg-red-500/8 text-red-700 hover:bg-red-500/15 dark:bg-red-500/15 dark:text-red-400',
   dangerSolid: 'bg-red-600 text-white hover:bg-red-700',
 } as const;
-const BTN_SIZES = { xs: 'min-h-6 px-2 py-1 text-[11.5px] leading-4', sm: 'min-h-8 px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 p-1.5 text-xs' } as const;
+const BTN_SIZES = { xs: 'min-h-6 rounded-md px-2 py-1 text-[11.5px] leading-4', sm: 'min-h-8 rounded-md px-3 py-1.5 text-xs', icon: 'min-h-7 min-w-7 rounded-md p-1.5 text-xs' } as const;
 
 export const Btn = ({ variant = 'secondary', size = 'sm', className = '', type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BTN_VARIANTS; size?: keyof typeof BTN_SIZES }) => (
   <button type={type} {...rest} className={`inline-flex shrink-0 items-center justify-center gap-1.5 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 dark:focus-visible:ring-zinc-100/25 dark:focus-visible:ring-offset-zinc-950 ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`} />
@@ -220,7 +220,7 @@ export function ActionMenu({ items, label, align = 'right', size = 'icon' }: {
         aria-expanded={open}
         title={label || t('更多操作', 'More actions')}
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white font-medium text-zinc-600 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 ${BTN_SIZES[size]}`}
+        className={`inline-flex shrink-0 items-center justify-center gap-1 font-medium text-zinc-500 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 ${BTN_SIZES[size]}`}
       >
         <MoreHorizontal className="h-3.5 w-3.5" />
       </button>
@@ -417,11 +417,11 @@ export function Tabs<K extends string>({ items, value, onChange, variant = 'pill
         const active = value === t.id, Icon = t.icon;
         const cls = underline
           ? `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[1.5px] pb-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${active ? 'border-zinc-950 text-zinc-950 dark:border-zinc-100 dark:text-zinc-100' : 'border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'}`
-          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${bar ? 'min-h-7 px-3 py-1' : 'min-h-6 px-2.5 py-1'} ${active ? 'bg-white text-zinc-950 ring-1 ring-zinc-200/80 dark:bg-zinc-800 dark:text-zinc-50 dark:ring-zinc-700/80' : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'}`;
+          : `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${bar ? 'min-h-7 rounded-md px-3 py-1' : 'min-h-6 rounded-sm px-2.5 py-1'} ${active ? 'bg-white text-zinc-950 ring-1 ring-zinc-200/80 dark:bg-zinc-800 dark:text-zinc-50 dark:ring-zinc-700/80' : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'}`;
         return (
           <button key={t.id} type="button" role="tab" aria-selected={active} onClick={() => onChange(t.id)} className={cls}>
             {Icon && <Icon className="h-3.5 w-3.5" />}<span>{t.label}</span>
-            {t.badge !== undefined && t.badge !== '' && <span className={`px-1.5 py-0.2 font-mono text-[10.5px] ${active ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-200' : 'bg-zinc-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'}`}>{t.badge}</span>}
+            {t.badge !== undefined && t.badge !== '' && <span className={`rounded-sm px-1.5 py-0.2 font-mono text-[10.5px] ${active ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-200' : 'bg-zinc-200/70 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'}`}>{t.badge}</span>}
           </button>
         );
       })}
@@ -441,7 +441,7 @@ export function CheckCard({ checked, onClick, title, code, desc, meta, radio, cl
         <div className="flex items-center gap-1.5"><span className="truncate text-xs font-semibold text-zinc-950 dark:text-zinc-100">{title}</span>{code && <code className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{code}</code>}{meta}</div>
         {desc && <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">{desc}</p>}
       </div>
-      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center border ${radio ? 'rounded-full' : ''} ${checked ? box : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'}`}>{checked && <Check className="h-2.5 w-2.5" />}</span>
+      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center border ${radio ? 'rounded-full' : 'rounded-sm'} ${checked ? box : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950'}`}>{checked && <Check className="h-2.5 w-2.5" />}</span>
     </button>
   );
 }
@@ -499,13 +499,13 @@ export function SearchInput({ value, onChange, placeholder, ariaLabel, className
   return (
     <div className={`relative ${className}`}>
       <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={ph} aria-label={ariaLabel ?? ph} className={`${CLS.input} pl-8`} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={ph} aria-label={ariaLabel ?? ph} className="w-full rounded-md border border-transparent bg-zinc-100/80 py-1.5 pr-3 pl-8 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none transition-colors hover:bg-zinc-100 focus:border-zinc-300 focus:bg-white dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:hover:bg-zinc-800/90 dark:focus:border-zinc-700 dark:focus:bg-zinc-950" />
     </div>
   );
 }
 
 export const StatCard = ({ label, value, sub, icon, className = '' }: { label: string; value: ReactNode; sub?: ReactNode; icon?: ReactNode; className?: string }) => (
-  <div className={`border border-zinc-200/90 bg-white px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/50 ${className}`}>
+  <div className={`rounded-lg border border-zinc-200/80 bg-white px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-900/50 ${className}`}>
     <div className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400"><span>{label}</span>{icon}</div>
     <div className="mt-1.5 font-mono text-2xl leading-7 font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">{value}</div>
     {sub && <div className="mt-1 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">{sub}</div>}

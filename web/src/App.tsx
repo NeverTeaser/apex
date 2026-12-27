@@ -681,7 +681,7 @@ export function App() {
       )}
 
       <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-zinc-200/90 bg-white dark:border-zinc-800/90 dark:bg-[#09090b]'}>
+        <main key={activeTenant} className={isStandalone ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-zinc-200/60 bg-white dark:border-zinc-800/70 dark:bg-[#09090b]'}>
           {refreshError && !isStandalone && (
             <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-6 py-2 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-950/60 dark:text-red-200">
               <div className="flex min-w-0 items-center gap-2">

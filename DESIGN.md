@@ -52,9 +52,9 @@ typography:
     lineHeight: 1.35
     letterSpacing: "0.01em"
 rounded:
-  control: "0px"
-  surface: "0px"
-  overlay: "0px"
+  control: "6px"
+  surface: "8px"
+  overlay: "10px"
   pill: "9999px"
 spacing:
   xs: "4px"
@@ -100,7 +100,7 @@ components:
     backgroundColor: "{colors.surface-mist}"
     textColor: "{colors.ink-secondary}"
     typography: "{typography.label}"
-    rounded: "0px"
+    rounded: "4px"
     padding: "2px 6px"
   command-trigger:
     backgroundColor: "{colors.panel-white}"
@@ -122,14 +122,14 @@ components:
 
 **Creative North Star: "Obsidian & Hairline"**
 
-Apex Agent Hub is an engineering operations console for managing autonomous cloud agents, sandbox lifecycles, model gateways, and trace telemetry. The visual language follows razor-sharp architectural minimalism: pure achromatic `zinc` neutrals, crisp `0px` square geometry, 1px hairline dividers, borderless transparent Apex brand logo, cardless flush list views, and monochrome obsidian charcoal primary actions. Color appears only to signal live state or destructive intent—never as decorative chrome.
+Apex Agent Hub is an engineering operations console for managing autonomous cloud agents, sandbox lifecycles, model gateways, and trace telemetry. The visual language follows the restrained architectural minimalism of Linear and Vercel: pure achromatic `zinc` neutrals, crisp `4px` / `6px` / `8px` / `10px` micro-radii, generous `px-8 py-6` whitespace, whisper-light hairlines, borderless transparent Apex brand logo, cardless list views, and monochrome obsidian charcoal primary actions. Color appears only to signal live state or destructive intent—never as decorative chrome.
 
 Every console surface pairs a clean proportional UI sans-serif voice for bilingual navigation and labels with self-hosted `JetBrains Mono` reserved strictly for technical IDs, model slugs, metrics, and code blocks. A full-height `#fafafa` light rail (`#09090b` in dark mode) frames a pure `#ffffff` workspace (`#09090b` in dark mode) and flush `56px` header bar, keeping content dense, calm, and immediately scannable.
 
 **Key Characteristics:**
 - Pure neutral `zinc` palette (`#ffffff`, `#fafafa`, `#f4f4f5`, `#e4e4e7`, `#09090b`) across light and dark modes with zero blue-tinted grays or decorative rainbow icons.
-- Sharp `0px` architectural geometry (`--radius-xs`..`--radius-4xl: 0px`), keeping circular `rounded-full` strictly for `6px` status dots.
-- Cardless full-bleed list views: tables and resource lists sit flush beneath the toolbar separated by `1px` horizontal hairlines with zero floating outer card boxes or top KPI card rows.
+- Crisp Linear/Vercel micro-radius scale: `4px` badges/keycaps, `6px` buttons/inputs/nav pills, `8px` panels/popovers, `10px` modals — never bulky `12px+` pills and never jarring `0px` right angles.
+- Generous `32px × 24px` (`px-8 py-6`) list-page whitespace with borderless tonal controls, ghost row actions, and whisper-light hairlines instead of heavy box cages or top KPI card rows.
 - Thin `1.6px` Lucide stroke weight (`svg.lucide { stroke-width: 1.6; }`) with monochrome neutral icons everywhere.
 - Single primary CTA per view: page-level primary actions use high-contrast obsidian `#09090b` (`#f4f4f5` in dark mode), while table row actions stay quiet hairline secondary buttons.
 - Inline `6px` semantic status dots paired with plain text instead of stacked pill badges.
@@ -171,12 +171,15 @@ Every console surface pairs a clean proportional UI sans-serif voice for bilingu
 ## Layout & Elevation
 
 - Fixed `248px` full-height `#fafafa` (`#09090b` dark) navigation rail separated by a single `1px` vertical hairline from the workspace.
-- Horizontal page padding is `28px` across headers and content bodies.
+- Horizontal page padding is `32px` (`px-8`) across headers and content bodies, with `24px` (`py-6`) vertical breathing room on list views.
 - Drop shadows appear exclusively on transient floating layers (`Select` menus, `ActionMenu` popovers, `Modal`, `ConfirmDialog`, `Drawer`, `CommandPalette`).
 
 ## Shapes
 
-- **All Surfaces, Controls, Badges & Modals**: `0px` (sharp architectural corners).
+- **Badges, Keycaps & Checkboxes**: `4px` (`rounded-sm`).
+- **Buttons, Inputs, Search & Nav Items**: `6px` (`rounded-md`).
+- **Panels & Popovers**: `8px` (`rounded-lg`).
+- **Modals & Command Palette**: `10px` (`rounded-xl`).
 - **Status Dots**: `9999px` (`6px` diameter).
 
 ## Do's and Don'ts

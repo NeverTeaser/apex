@@ -163,11 +163,11 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
     {
       id: 'actions', header: t('操作', 'Actions'), enableSorting: false,
       cell: ({ row: { original: w } }) => (
-        <div className="flex flex-nowrap items-center gap-1.5">
-          <Btn variant="soft" size="xs" title={t('使用此工作环境创建 Agent', 'Create an Agent with this environment')} onClick={() => onDeployWorkspace(w.metadata.name)}><Play className="h-3 w-3" /> {t('创建 Agent', 'Create Agent')}</Btn>
-          <Btn size="xs" title={t('编辑并重建工作环境', 'Edit and rebuild environment')} onClick={() => openEdit(w)}><Pencil className="h-3 w-3" /> {t('编辑', 'Edit')}</Btn>
-          <Btn size="xs" title={t('查看工作环境详情', 'Inspect environment details')} onClick={() => setInspectWS(w)}><Eye className="h-3.5 w-3.5" /> {t('详情', 'Details')}</Btn>
-          <Btn variant="danger" size="icon" aria-label={t('删除工作环境 {name}', 'Delete environment {name}', { name: w.metadata.name })} title={t('删除工作环境', 'Delete environment')} onClick={() => void handleDelete(w.metadata.name)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+        <div className="flex flex-nowrap items-center gap-1">
+          <Btn variant="ghost" size="xs" title={t('使用此工作环境创建 Agent', 'Create an Agent with this environment')} onClick={() => onDeployWorkspace(w.metadata.name)}><Play className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('创建 Agent', 'Create Agent')}</Btn>
+          <Btn variant="ghost" size="xs" title={t('编辑并重建工作环境', 'Edit and rebuild environment')} onClick={() => openEdit(w)}><Pencil className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('编辑', 'Edit')}</Btn>
+          <Btn variant="ghost" size="xs" title={t('查看工作环境详情', 'Inspect environment details')} onClick={() => setInspectWS(w)}><Eye className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" /> {t('详情', 'Details')}</Btn>
+          <Btn variant="ghost" size="icon" className="text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400" aria-label={t('删除工作环境 {name}', 'Delete environment {name}', { name: w.metadata.name })} title={t('删除工作环境', 'Delete environment')} onClick={() => void handleDelete(w.metadata.name)}><Trash2 className="h-3.5 w-3.5" /></Btn>
         </div>
       ),
     },
@@ -188,8 +188,8 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
         />
       )}
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、网关或镜像', 'Search by name, gateway, or image')} className="w-64 max-w-full" />
             <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{t('共 {count} 个工作环境', '{count} environments total', { count: workspaces.length })}</span>
@@ -202,7 +202,6 @@ export function WorkspacesPage({ gateways, workspaces, defaultGateway = 'platfor
           )}
         </div>
         <DataTable
-          flush
           data={workspaces}
           columns={cols}
           globalFilter={search}

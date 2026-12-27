@@ -236,13 +236,13 @@ export function Sidebar({
           type="button"
           onClick={onOpenCommandPalette}
           aria-label={t('打开命令面板', 'Open command palette')}
-          className="flex h-8 w-full shrink-0 items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-500 transition-colors duration-150 hover:border-zinc-300 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+          className="flex h-8 w-full shrink-0 items-center justify-between gap-2 rounded-md bg-zinc-200/50 px-2.5 text-xs text-zinc-500 transition-colors duration-150 hover:bg-zinc-200/80 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
             <span className="truncate">{t('快速跳转...', 'Quick jump...')}</span>
           </span>
-          <kbd className="shrink-0 border border-zinc-200 bg-zinc-50 px-1 py-0.2 font-mono text-[10px] leading-4 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">⌘K</kbd>
+          <kbd className="shrink-0 rounded-sm border border-zinc-200/80 bg-white/80 px-1 py-0.2 font-mono text-[10px] leading-4 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">⌘K</kbd>
         </button>
       )}
 
@@ -310,7 +310,7 @@ export function Sidebar({
         />
       </div>
 
-      <div className="mt-1.5 shrink-0 space-y-1 border-t border-zinc-200/80 pt-2 dark:border-zinc-800/80">
+      <div className="mt-2 shrink-0 space-y-1.5 pt-2">
         {pendingApprovalCount > 0 && onOpenApprovals && (
           <button
             type="button"
@@ -328,7 +328,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenCopilot}
-            className="flex h-8 w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="flex h-8 w-full items-center gap-2 rounded-md bg-zinc-200/50 px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/80 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span className="truncate">
@@ -361,7 +361,7 @@ export function Sidebar({
           <div className="flex items-center justify-between gap-1.5">
             <button type="button" onClick={() => onSelectItem('auth')} title={`${currentUser.display_name || currentUser.username} · @${currentUser.username}`} aria-label={t('账号与 API Key 管理', 'Account & API Keys')}
               className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-zinc-200/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:hover:bg-zinc-900/80">
-              <span className="grid h-5 w-5 shrink-0 place-items-center border border-zinc-200 bg-white text-[10px] font-semibold text-zinc-700 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-sm border border-zinc-200/80 bg-white text-[10px] font-semibold text-zinc-700 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 {(currentUser.display_name || currentUser.username).slice(0, 1)}
               </span>
               <span className="truncate text-[12px] font-medium text-zinc-800 dark:text-zinc-200">{currentUser.display_name || currentUser.username}</span>

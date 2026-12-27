@@ -240,7 +240,7 @@ export function AuthManagePage({
                 {visibleTenants.map((tn) => {
                   const selected = tn.slug === selectedSlug, cur = tn.slug === activeTenant, cnt = tn.member_count ?? 0;
                   return (
-                    <div key={tn.id} className={`border p-4 transition-colors ${selected ? 'border-zinc-900 border-l-2 bg-zinc-50/90 dark:border-zinc-200 dark:bg-zinc-900/90' : 'border-zinc-200/90 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-700'}`}>
+                    <div key={tn.id} className={`rounded-lg border p-4 transition-colors ${selected ? 'border-zinc-900 bg-zinc-50/90 dark:border-zinc-200 dark:bg-zinc-900/90' : 'border-zinc-200/80 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-700'}`}>
                       <button
                         type="button"
                         aria-pressed={selected}

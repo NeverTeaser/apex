@@ -740,8 +740,8 @@ export function CollabPage({
           },
         ];
         return (
-          <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
-            <Btn size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}><MessageSquare className="h-3 w-3 text-zinc-500 dark:text-zinc-400" /> {t('进入对话', 'Open')}</Btn>
+          <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+            <Btn variant="ghost" size="xs" onClick={() => { setActiveSessionID(''); setSelectedID(tm.id); }}><MessageSquare className="h-3 w-3 text-zinc-400 dark:text-zinc-500" /> {t('进入对话', 'Open')}</Btn>
             <ActionMenu items={menuItems} size="xs" label={t('{name} 更多操作', 'More actions for {name}', { name: tm.name })} />
           </div>
         );
@@ -803,8 +803,8 @@ export function CollabPage({
       />
 
       {!activeTeam ? (
-        <div className="flex flex-1 flex-col overflow-y-auto">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+        <div className="flex flex-1 flex-col overflow-y-auto px-8 py-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、ID 或工作环境', 'Search name, ID, or environment')} className="w-64" />
               {(() => {
@@ -820,7 +820,6 @@ export function CollabPage({
             <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">{filteredTeams.length === 1 ? t('共 {count} 个团队', '{count} team', { count: 1 }) : t('共 {count} 个团队', '{count} teams', { count: filteredTeams.length })}</span>
           </div>
           <DataTable
-            flush
             data={filteredTeams}
             columns={teamColumns}
             globalFilter={search}

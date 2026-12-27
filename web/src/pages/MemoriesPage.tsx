@@ -263,7 +263,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
         )}
       />
 
-      <div className="relative flex-1 overflow-y-auto">
+      <div className="relative flex-1 overflow-y-auto px-8 py-6">
         {dragActive && (
           <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center border-2 border-dashed border-zinc-900 bg-zinc-50/95 backdrop-blur-xs dark:border-zinc-200 dark:bg-zinc-950/90">
             <div className="flex flex-col items-center gap-2 text-zinc-900 dark:text-zinc-100">
@@ -275,7 +275,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
 
         <div className="w-full">
         {tab === 'docs' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3 dark:border-zinc-800">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput value={search} onChange={setSearch} placeholder={t('搜索名称、摘要或正文…', 'Search name, summary, or content...')} className="w-64" />
               <Select
@@ -301,7 +301,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
 
         {tab === 'docs' ? (
           loading && !memories.length ? (
-            <div className="px-7 py-5"><CardSkeletonGrid count={4} cols="md:grid-cols-1" /></div>
+            <CardSkeletonGrid count={4} cols="md:grid-cols-1" />
           ) : !filteredMemories.length ? (
             <EmptyState
               icon={<Brain className="h-5 w-5" />}
@@ -315,12 +315,12 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
               ) : undefined}
             />
           ) : (
-            <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
               {filteredMemories.map((m) => {
                 const [cText, cTone] = catLabel(m.category);
                 const editable = canManage && (isAdmin || !m.is_shared);
                 return (
-                  <div key={m.id} className="flex flex-col gap-2 px-7 py-3.5 transition-colors hover:bg-zinc-50/75 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
+                  <div key={m.id} className="flex flex-col gap-2 px-2 py-4 transition-colors hover:bg-zinc-50/90 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-zinc-900/50">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
@@ -369,12 +369,12 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
               ) : undefined}
             />
           ) : (
-            <div className="divide-y divide-zinc-200/80 border-b border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
               {jobs.map((j) => {
                 const statusTone: Tone = j.status === 'completed' ? 'emerald' : j.status === 'failed' ? 'red' : 'slate';
                 const statusText = j.status === 'completed' ? t('已完成', 'Completed') : j.status === 'failed' ? t('失败', 'Failed') : j.status === 'running' ? t('提炼中…', 'Running...') : t('排队中', 'Pending');
                 return (
-                  <div key={j.id} className="flex flex-wrap items-center justify-between gap-3 px-7 py-3 transition-colors hover:bg-zinc-50/75 dark:hover:bg-zinc-900/50">
+                  <div key={j.id} className="flex flex-wrap items-center justify-between gap-3 px-2 py-3.5 transition-colors hover:bg-zinc-50/90 dark:hover:bg-zinc-900/50">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={statusTone}>
