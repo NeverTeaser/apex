@@ -226,3 +226,45 @@ test('TeamRosterEditor generates valid callsigns without -digits suffix and vali
   assert.ok(src.includes('`expert${idx}`'), 'default expert callsign should be expert1/expert2/...');
   assert.ok(src.includes('export function validateExpertCallsign'), 'TeamRosterEditor must export validateExpertCallsign');
 });
+
+test('Artifact download links normalize slash and legacy path under /platform base', async () => {
+  for (const file of [
+    'web/src/components/TraceDrawer.tsx',
+    'web/src/components/TrajectoryView.tsx',
+    'web/src/pages/ArtifactsPage.tsx',
+  ]) {
+    const src = read(file);
+    assert.ok(src.includes('artifactDownloadURL('), `${file} must build artifact download URLs via artifactDownloadURL`);
+    assert.ok(!src.includes('`${APP_BASE}${'), `${file} must not concatenate APP_BASE directly without slash normalization`);
+  }
+  const { transpileModule, ModuleKind, ScriptTarget } = await import('typescript');
+  const apiSrc = read('web/src/lib/api.ts').replace(/import .*from '\.\/i18n';\n/, 'const getLang = () => "zh";\n');
+  const { outputText } = transpileModule(apiSrc, {
+    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
+  });
+  const modURL = 'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64');
+  const prevWindow = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  try {
+    globalThis.localStorage = { getItem: () => 'default', setItem: () => {} };
+    globalThis.window = { location: { pathname: '/platform/', origin: 'https://aca.example.test' } };
+    const mod = await import(`${modURL}#platform`);
+    assert.equal(
+      mod.artifactDownloadURL('rpc/v1/files/artifacts/download?key=a%2Fb.md'),
+      '/platform/rpc/v1/files/artifacts/download?key=a%2Fb.md',
+    );
+    assert.equal(
+      mod.artifactDownloadURL('/rpc/v1/files/artifacts/download?key=a%2Fb.md'),
+      '/platform/rpc/v1/files/artifacts/download?key=a%2Fb.md',
+    );
+    assert.equal(
+      mod.artifactDownloadURL('api/v1/artifacts/download?key=a%2Fb.md', true),
+      '/platform/rpc/v1/files/artifacts/download?key=a%2Fb.md&inline=1',
+    );
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+});

@@ -4,7 +4,7 @@ import {
   Layers, Loader2, Package, Search, Wrench, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { MarkdownView } from './MarkdownView';
-import { APP_BASE } from '../lib/api';
+import { artifactDownloadURL } from '../lib/api';
 import { formatBytes, formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
 import { useI18n, type Lang } from '../lib/i18n';
 import {
@@ -294,9 +294,8 @@ const TrajectoryRow = memo(function TrajectoryRow({
             )}
             {item.kind === 'artifact' && item.downloadPath && (
               <a
-                href={`${APP_BASE}${item.downloadPath}`}
-                target="_blank"
-                rel="noreferrer"
+                href={artifactDownloadURL(item.downloadPath)}
+                download
                 className="inline-flex items-center gap-1 rounded-md border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-700 hover:bg-cyan-100 dark:border-cyan-500/30 dark:bg-cyan-500/15 dark:text-cyan-300"
               >
                 <Package className="h-3 w-3" /> {t('下载文件', 'Download')}

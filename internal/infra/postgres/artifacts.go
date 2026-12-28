@@ -60,7 +60,7 @@ func (s *Store) ListArtifactMeta(ctx context.Context, atespace, taskName string)
 			err := sc.Scan(&a.Key, &a.Atespace, &a.Task, &a.Filename, &a.Size, &a.ContentType, &a.SHA256, &ts)
 			if err == nil {
 				a.LastModified = ts
-				a.DownloadPath = "api/v1/artifacts/download?key=" + url.QueryEscape(a.Key)
+				a.DownloadPath = "/rpc/v1/files/artifacts/download?key=" + url.QueryEscape(a.Key)
 			}
 			return a, err
 		}, atespace, taskName)

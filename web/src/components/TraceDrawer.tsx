@@ -3,7 +3,7 @@ import {
   AlertCircle, Bell, Box, Brain, CheckCircle2, ChevronDown, ChevronRight,
   Clock, Coins, Copy, GitBranch, Loader2, MessageSquare, Minimize2, Sparkles, Wrench, XCircle,
 } from 'lucide-react';
-import { APP_BASE, hubAPI } from '../lib/api';
+import { artifactDownloadURL, hubAPI } from '../lib/api';
 import { formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
 import { getLang, useI18n, type Lang } from '../lib/i18n';
 import type { RunTraceDetail, TraceRunNode, TraceSpan } from '../types/api';
@@ -201,7 +201,7 @@ export function RunNodeCard({ node, depth, focusRunID, onCopy, onOpenAgent }: {
             {r.artifacts?.length ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{t('产出文件:', 'Artifacts:')}</span>
-                {Array.from(new Map(r.artifacts.map((art) => [art.key || art.download_path || art.filename, art])).values()).map((art) => <a key={art.key || art.download_path || art.filename} href={`${APP_BASE}${art.download_path}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"><Box className="h-3 w-3" />{art.filename}</a>)}
+                {Array.from(new Map(r.artifacts.map((art) => [art.key || art.download_path || art.filename, art])).values()).map((art) => <a key={art.key || art.download_path || art.filename} href={artifactDownloadURL(art.download_path)} download className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"><Box className="h-3 w-3" />{art.filename}</a>)}
               </div>
             ) : null}
 

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
-	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -112,7 +112,11 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	if r.URL.Query().Get("inline") == "1" {
 		w.Header().Set("Content-Security-Policy", "sandbox") // INV-27
 	} else {
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", path.Base(key)))
+		cd := mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(key)})
+		if cd == "" {
+			cd = "attachment"
+		}
+		w.Header().Set("Content-Disposition", cd)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data) //nolint:gosec // artifact download protected by nosniff + attachment or CSP sandbox

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { DataTable } from '../components/DataTable';
 import { Badge, Btn, CLS, EmptyState, PageHeader, SearchInput, Tabs } from '../components/ui';
-import { APP_BASE, artifactDownloadURL } from '../lib/api';
+import { artifactDownloadURL } from '../lib/api';
 import { formatBytes, formatTime, getTaskStatusInfo } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { AXTask, ArtifactInfo } from '../types/api';
@@ -239,7 +239,7 @@ export function ArtifactsPage({
   }, []);
 
   const renderActions = useCallback((a: ArtifactInfo) => {
-    const absURL = `${window.location.origin}${APP_BASE}/${String(a.download_path ?? '').replace(/^\/+/, '')}`;
+    const absURL = `${window.location.origin}${artifactDownloadURL(a.download_path)}`;
     return (
       <div className="flex w-max items-center gap-1.5 whitespace-nowrap">
         <button type="button" aria-label={t('预览', 'Preview')} title={t('预览', 'Preview')} className={ACTION_BTN}

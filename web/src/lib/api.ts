@@ -56,8 +56,14 @@ export function setActiveTenant(slug: string): void {
 
 const tenantHeaders = (): Record<string, string> => ({ 'X-Tenant-ID': getActiveTenant() });
 const enc = encodeURIComponent;
-export const artifactDownloadURL = (downloadPath: string, inline = false) =>
-  `${APP_BASE}/${downloadPath.replace(/^\/+/, '')}${inline ? '&inline=1' : ''}`;
+export const artifactDownloadURL = (downloadPath: string, inline = false) => {
+  const normalized = String(downloadPath ?? '')
+    .trim()
+    .replace(/^\/+/, '')
+    .replace(/^api\/v1\/artifacts\/download(?=[/?#]|$)/, 'rpc/v1/files/artifacts/download');
+  const sep = normalized.includes('?') ? '&' : '?';
+  return `${APP_BASE}/${normalized}${inline ? `${sep}inline=1` : ''}`;
+};
 
 const SYS_WS = new Set(['platform-go-ws', 'platform-omp-ws', 'platform-pi-ws', 'platform-ai-client']);
 const SYS_WS_PREFIXES = ['platform-go-ws-', 'platform-omp-ws-', 'platform-pi-ws-', 'ws-tpl-'];

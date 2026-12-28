@@ -3,10 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/rand"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -199,5 +201,28 @@ func TestProp_BUG33_DocsRedirectAndScalarEncoding(t *testing.T) {
 	h.ServeHTTP(rPlain, httptest.NewRequest("GET", "/rpc/v1/docs/scalar.js", nil))
 	if !bytes.Equal(unpacked, rPlain.Body.Bytes()) || len(unpacked) == 0 {
 		t.Fatalf("scalar.js gzip vs plain mismatch")
+	}
+}
+
+func TestArtifactDownloadPathAndUTF8Filename(t *testing.T) {
+	obj := testutil.NewMemObj()
+	svc := service.NewHubService(config.Config{DefaultAtespace: "default"}, testutil.NewMemAX(), nil, obj, service.NewSessionHub(), nil, "")
+	filename := "report-中文归因报告.md"
+	art, err := svc.StoreArtifact(context.Background(), "team-a", "demo-agent", "", filename, "text/markdown", []byte("# report"))
+	if err != nil {
+		t.Fatalf("StoreArtifact: %v", err)
+	}
+	if !strings.HasPrefix(art.DownloadPath, "/rpc/v1/files/artifacts/download?key=") {
+		t.Fatalf("expected leading-slash DownloadPath, got %q", art.DownloadPath)
+	}
+	h := quietServer(svc)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/platform"+art.DownloadPath, nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "# report" {
+		t.Fatalf("download failed: status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	disp, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+	if err != nil || disp != "attachment" || params["filename"] != filename {
+		t.Fatalf("unexpected Content-Disposition %q: disp=%q params=%v err=%v", rec.Header().Get("Content-Disposition"), disp, params, err)
 	}
 }

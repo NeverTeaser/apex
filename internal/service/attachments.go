@@ -289,7 +289,7 @@ func (s *HubService) PrepareTurnAttachments(ctx context.Context, ns, taskName st
 			userArts = append(userArts, protocol.ArtifactInfo{
 				Key: cleanKey, Task: taskName, Atespace: ns, Filename: path.Base(fname),
 				Size: int64(len(data)), ContentType: mimeType,
-				DownloadPath: "rpc/v1/files/artifacts/download?key=" + url.QueryEscape(cleanKey),
+				DownloadPath: "/rpc/v1/files/artifacts/download?key=" + url.QueryEscape(cleanKey),
 			})
 			addInputKey(cleanKey)
 			continue

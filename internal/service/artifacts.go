@@ -31,7 +31,7 @@ func (s *HubService) StoreArtifact(ctx context.Context, atespace, task, reqID, f
 	} else if err := s.store.PutObject(ctx, key, contentType, data); err != nil {
 		return protocol.ArtifactInfo{}, errUp(err)
 	}
-	art := protocol.ArtifactInfo{Key: key, Task: task, Atespace: ns, Filename: cleanFile, Size: int64(len(data)), ContentType: contentType, SHA256: hex.EncodeToString(sum[:]), DownloadPath: "rpc/v1/files/artifacts/download?key=" + url.QueryEscape(key), LastModified: time.Now().UTC()}
+	art := protocol.ArtifactInfo{Key: key, Task: task, Atespace: ns, Filename: cleanFile, Size: int64(len(data)), ContentType: contentType, SHA256: hex.EncodeToString(sum[:]), DownloadPath: "/rpc/v1/files/artifacts/download?key=" + url.QueryEscape(key), LastModified: time.Now().UTC()}
 	if am, ok := s.meta.(artifactMetaStore); ok {
 		s.warnErr("upsert artifact metadata failed", am.UpsertArtifactMeta(ctx, art), "key", key)
 	}
@@ -63,7 +63,7 @@ func (s *HubService) ListArtifacts(ctx context.Context, atespace, task string) (
 			if parts := strings.SplitN(o.Key, "/", 3); len(parts) == 3 {
 				objNS, tname, fname = parts[0], parts[1], parts[2]
 			}
-			appendIf(&arts, !hasP || domain.PrincipalAllowsAgent(p, tname), protocol.ArtifactInfo{Key: o.Key, Atespace: objNS, Task: tname, Filename: fname, Size: o.Size, DownloadPath: "rpc/v1/files/artifacts/download?key=" + url.QueryEscape(o.Key), LastModified: o.LastModified})
+			appendIf(&arts, !hasP || domain.PrincipalAllowsAgent(p, tname), protocol.ArtifactInfo{Key: o.Key, Atespace: objNS, Task: tname, Filename: fname, Size: o.Size, DownloadPath: "/rpc/v1/files/artifacts/download?key=" + url.QueryEscape(o.Key), LastModified: o.LastModified})
 		}
 		return s.store.Bucket(), arts, nil
 	}
