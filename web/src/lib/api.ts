@@ -119,13 +119,21 @@ async function consumeSSE(res: Response, onEvent: SSEHandler): Promise<void> {
     const chunks = buf.split('\n\n');
     buf = chunks.pop() ?? '';
     for (const chunk of chunks) {
-      let evType = 'message', dataStr = '';
+      let evType = 'message', dataStr = '', evID = '';
       for (const line of chunk.split('\n')) {
-        if (line.startsWith('event:')) evType = line.slice(6).trim();
+        if (line.startsWith('id:')) evID = line.slice(3).trim();
+        else if (line.startsWith('event:')) evType = line.slice(6).trim();
         else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
       }
       if (!dataStr) continue;
-      try { onEvent(evType, JSON.parse(dataStr) as T.BridgeSSEEvent); } catch { /* ignore keepalive */ }
+      try {
+        const parsed = JSON.parse(dataStr) as T.BridgeSSEEvent;
+        if (evID && parsed && typeof parsed === 'object' && parsed.seq == null) {
+          const n = Number(evID);
+          if (Number.isFinite(n) && n > 0) parsed.seq = n;
+        }
+        onEvent(evType, parsed);
+      } catch { /* ignore keepalive */ }
     }
   }
 }
@@ -394,7 +402,8 @@ export const hubAPI = {
         onEvent(evType, payload);
         return;
       }
-      if (typeof payload.meta?.seq === 'number' && payload.meta.seq > lastSeq) lastSeq = payload.meta.seq;
+      const evSeq = typeof payload.seq === 'number' ? payload.seq : payload.meta?.seq;
+      if (typeof evSeq === 'number' && evSeq > lastSeq) lastSeq = evSeq;
       if (evType === 'done' || evType === 'error') finished = true;
       onEvent(evType, payload);
     };

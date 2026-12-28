@@ -311,7 +311,12 @@ func (m *MemMeta) GetLatestRunningRun(_ cx, ns, task, sid string) (*domain.Agent
 func (m *MemMeta) AppendRunEvent(_ cx, runID string, ev protocol.BridgeEvent) (int, error) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
-	seq := len(m.Events[runID]) + 1
+	nextSeq := 1
+	if n := len(m.Events[runID]); n > 0 {
+		nextSeq = m.Events[runID][n-1].Seq + 1
+	}
+	seq := max(nextSeq, ev.Seq)
+	ev.Seq = seq
 	m.Events[runID] = append(m.Events[runID], evRec{RunID: runID, Seq: seq, EventType: ev.Type, Event: ev, CreatedAt: time.Now().UTC()})
 	return seq, nil
 }
@@ -343,6 +348,14 @@ func (m *MemMeta) FinishRun(_ cx, runID, status, runner, sid, content string, st
 	now := time.Now().UTC()
 	r.FinishedAt, r.DurationMs = &now, max(int64(0), now.Sub(r.CreatedAt).Milliseconds())
 	return true, nil
+}
+func (m *MemMeta) SaveRunMessages(_ cx, runID string, messages []domain.TurnMessage) error {
+	m.Mu.Lock()
+	if r, ok := m.Runs[runID]; ok {
+		r.Messages = append([]domain.TurnMessage(nil), messages...)
+	}
+	m.Mu.Unlock()
+	return nil
 }
 func (m *MemMeta) UpdateRunMetrics(_ cx, runID string, mt domain.RunFinishMetrics) error {
 	m.Mu.Lock()

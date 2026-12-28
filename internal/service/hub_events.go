@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -283,4 +284,25 @@ func (h *SessionHub) GetRunProgress(runID string) (RunProgress, bool) {
 		return RunProgress{}, false
 	}
 	return p.snapshot(), true
+}
+
+// SetBridgeActiveJobs records the latest background shell job count reported by a sandbox bridge.
+func (h *SessionHub) SetBridgeActiveJobs(atespace, task string, count int) {
+	if h == nil || strings.TrimSpace(task) == "" {
+		return
+	}
+	key := sessionKey(atespace, task)
+	h.mu.Lock()
+	if h.activeJobs == nil {
+		h.activeJobs = map[string]int{}
+	}
+	if count > 0 {
+		h.activeJobs[key] = count
+		if sess := h.bridges[key]; sess != nil {
+			sess.touchNow()
+		}
+	} else {
+		delete(h.activeJobs, key)
+	}
+	h.mu.Unlock()
 }

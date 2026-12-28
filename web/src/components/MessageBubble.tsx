@@ -241,6 +241,10 @@ export const MessageBubble = memo(function MessageBubble({
 }: MessageBubbleProps) {
   const { lang, t } = useI18n();
   const blocks = useMemo(() => groupTurnSteps(m.steps ?? []), [m.steps]);
+  const progressMessages = useMemo(
+    () => (m.messages ?? []).filter((msg) => msg && msg.kind === 'progress' && msg.content?.trim()),
+    [m.messages],
+  );
   const uniqueArtifacts = useMemo(() => {
     const seen = new Map<string, ArtifactInfo>();
     for (const a of m.artifacts ?? []) {
@@ -327,6 +331,12 @@ export const MessageBubble = memo(function MessageBubble({
         )}
       </div>
       <div className="ml-7 min-w-0 space-y-2.5 rounded-xl border border-zinc-200/85 bg-white p-4 dark:border-zinc-800/90 dark:bg-[#151822]">
+        {progressMessages.map((pm) => (
+          <div key={pm.id || pm.content} className="rounded-lg border border-zinc-200/75 bg-[#F7F8FB] px-3 py-2 text-[13px] text-zinc-800 dark:border-zinc-800 dark:bg-[#12151E] dark:text-zinc-200">
+            <MarkdownView content={pm.content} onCopy={onCopy} />
+          </div>
+        ))}
+
         <StepBlocksSection
           blocks={blocks}
           isStreamingLast={isStreamingLast}

@@ -11,7 +11,7 @@ import {
   buildTrajectoryItems, computeSwimlaneLayout, computeTrajectoryStats, formatPrettyPayload, singleLinePreview,
   type TrajectoryItem, type TrajectoryKind, type TrajectoryLane, type TrajectoryStats,
 } from '../lib/trajectory';
-import type { AgentRunRecord, ArtifactInfo, TraceRunNode, TranscriptStep } from '../types/api';
+import type { AgentRunRecord, ArtifactInfo, TraceRunNode, TranscriptStep, TurnMessage } from '../types/api';
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.5, 2, 3, 5, 8] as const;
 
@@ -399,6 +399,7 @@ export interface LiveTrajectoryTurn {
   statusLabel: string;
   elapsedSec: string;
   runner?: string;
+  messages?: TurnMessage[];
   steps: TranscriptStep[];
   content: string;
   artifacts: ArtifactInfo[];
@@ -410,6 +411,7 @@ interface PairedLiveStep {
   key: string;
   kind: 'thinking' | 'tool';
   tool?: string;
+  toolCallId?: string;
   input?: string;
   output?: string;
   summary?: string;
@@ -434,34 +436,52 @@ function pairLiveSteps(steps: TranscriptStep[], streaming: boolean, hasContent: 
       });
     } else if (st.kind === 'tool_call') {
       out.push({
-        key: `tool-${i}`,
+        key: st.tool_call_id ? `tool-${st.tool_call_id}` : `tool-${i}`,
         kind: 'tool',
         tool: st.tool || 'tool',
+        toolCallId: st.tool_call_id,
         input: st.input || '',
         summary: st.summary,
         running: Boolean(streaming),
       });
     } else if (st.kind === 'tool_result') {
       let matched = false;
-      for (let j = out.length - 1; j >= 0; j--) {
-        if (out[j].kind === 'tool' && out[j].running && (!st.tool || out[j].tool === st.tool)) {
-          out[j] = {
-            ...out[j],
+      if (st.tool_call_id) {
+        const idx = out.findIndex((item) => item.kind === 'tool' && item.toolCallId === st.tool_call_id);
+        if (idx >= 0) {
+          out[idx] = {
+            ...out[idx],
             output: st.content || '',
-            summary: st.summary || out[j].summary,
+            summary: st.summary || out[idx].summary,
             exitCode: st.exit_code,
             durationMs: st.duration_ms,
             running: false,
           };
           matched = true;
-          break;
+        }
+      }
+      if (!matched) {
+        for (let j = out.length - 1; j >= 0; j--) {
+          if (out[j].kind === 'tool' && out[j].running && (!st.tool || out[j].tool === st.tool)) {
+            out[j] = {
+              ...out[j],
+              output: st.content || '',
+              summary: st.summary || out[j].summary,
+              exitCode: st.exit_code,
+              durationMs: st.duration_ms,
+              running: false,
+            };
+            matched = true;
+            break;
+          }
         }
       }
       if (!matched) {
         out.push({
-          key: `toolres-${i}`,
+          key: st.tool_call_id ? `toolres-${st.tool_call_id}` : `toolres-${i}`,
           kind: 'tool',
           tool: st.tool || 'tool',
+          toolCallId: st.tool_call_id,
           output: st.content || '',
           summary: st.summary,
           exitCode: st.exit_code,
@@ -1374,6 +1394,25 @@ export function TrajectoryView({
                           {liveTurn.prompt || t('无输入内容', 'Empty prompt')}
                         </span>
                       </div>
+
+                      {/* Live Progress Messages (visible normal assistant bubbles before/between tool calls) */}
+                      {(liveTurn.messages ?? [])
+                        .filter((pm) => pm && pm.kind === 'progress' && pm.content?.trim())
+                        .map((pm) => (
+                          <div key={pm.id || pm.content} className="pt-1">
+                            <div className="flex items-start gap-2.5">
+                              <span className="relative z-10 flex h-5 w-4 shrink-0 items-center justify-center">
+                                <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                              </span>
+                              <span className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] leading-4 font-medium ${KIND_STYLE.assistant.pill}`}>
+                                {kindLabel('assistant', lang)}
+                              </span>
+                              <div className="min-w-0 flex-1 rounded-lg border border-zinc-200/80 bg-[#F7F8FB] px-3.5 py-2 text-[13px] dark:border-zinc-800 dark:bg-[#0D1017]">
+                                <MarkdownView content={pm.content} onCopy={onCopy} />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
 
                       {/* Live Paired Steps */}
                       {pairedLiveSteps.map((st) => {

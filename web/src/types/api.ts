@@ -110,15 +110,23 @@ export interface ResponseFormat {
   type: 'text' | 'json_object' | 'json_schema' | string;
   json_schema?: { name?: string; description?: string; schema?: Record<string, unknown>; strict?: boolean };
 }
-export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; step?: number; tool?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number; child_run_id?: string }
+export interface TurnMessage {
+  id: string;
+  kind: 'progress' | 'final' | string;
+  content: string;
+  step?: number;
+  timestamp?: string;
+}
+export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; step?: number; tool?: string; tool_call_id?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number; child_run_id?: string }
 export interface TranscriptMessage {
   role: 'user' | 'assistant'; runner?: string; run_id?: string; trace_id?: string; source?: string; model?: string;
   first_token_ms?: number; duration_ms?: number; input_tokens?: number; output_tokens?: number; estimated_cost?: number; cost_currency?: string;
-  content: string; current_step?: string; step_summary?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
+  content: string; messages?: TurnMessage[]; current_step?: string; step_summary?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
 }
 export interface TaskSessionSummary {
   session_id: string; title?: string; end_user_id?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string;
   snapshot_key?: string; snapshot_size?: number; snapshot_updated_at?: string;
+  sandbox_lease_gen?: number; sandbox_startup_done?: boolean; sandbox_recovery_state?: string; sandbox_recovery_error?: string;
   memory_ids?: string[]; env_profile_ids?: string[];
   extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
   system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
@@ -127,8 +135,9 @@ export interface TaskSessionSummary {
   max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
 }
 export interface BridgeSSEEvent {
-  task?: string; req_id?: string; run_id?: string; type?: string; step?: number; phase?: string; summary?: string; duration_ms?: number;
-  content?: string; tool?: string; tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
+  task?: string; req_id?: string; run_id?: string; type?: string; seq?: number; step?: number; phase?: string; summary?: string; duration_ms?: number;
+  message_id?: string; message_kind?: string;
+  content?: string; tool?: string; tool_call_id?: string; tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
   approval_id?: string; artifact?: ArtifactInfo;
   meta?: {
     seq?: number; step_summary?: string; stream?: string; proposal?: CopilotAgentProposal;
@@ -338,7 +347,7 @@ export interface AgentRunRecord {
   source?: 'ui_chat' | 'api_invoke' | 'a2a' | 'team' | 'collab' | string; caller_type?: string; caller_id?: string; caller_name?: string;
   runner?: string; model?: string; model_config_id?: string; prompt: string;
   status: 'running' | 'completed' | 'failed' | 'canceled' | string; current_phase?: string; current_step?: string; step_count?: number; step_summary?: string;
-  content?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
+  content?: string; messages?: TurnMessage[]; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
   session_id?: string; error_message?: string; callback_url?: string; created_at: string; finished_at?: string;
   duration_ms?: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   cache_read_tokens?: number; cache_write_tokens?: number; estimated_cost?: number; cost_currency?: string; tool_call_count?: number;

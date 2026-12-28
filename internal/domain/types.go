@@ -325,10 +325,18 @@ type TaskSessionSummary struct {
 	LastMessage         string            `json:"last_message,omitempty"`
 	LastUpdatedAt       time.Time         `json:"last_updated_at"`
 }
+type TurnMessage struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // progress | final
+	Content   string    `json:"content"`
+	Step      int       `json:"step,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitempty"`
+}
 type TranscriptStep struct {
 	Kind       string `json:"kind"`
 	Step       int    `json:"step,omitempty"`
 	Tool       string `json:"tool,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
 	Summary    string `json:"summary,omitempty"`
 	Input      string `json:"input,omitempty"`
 	Content    string `json:"content,omitempty"`
@@ -349,6 +357,7 @@ type TranscriptMessage struct {
 	EstimatedCost float64                 `json:"estimated_cost,omitempty"`
 	CostCurrency  string                  `json:"cost_currency,omitempty"`
 	Content       string                  `json:"content,omitempty"`
+	Messages      []TurnMessage           `json:"messages,omitempty"`
 	CurrentStep   string                  `json:"current_step,omitempty"`
 	StepSummary   string                  `json:"step_summary,omitempty"`
 	Steps         []TranscriptStep        `json:"steps,omitempty"`
@@ -367,6 +376,7 @@ type InvokeResult struct {
 	SessionID     string                  `json:"session_id"`
 	EndUserID     string                  `json:"end_user_id,omitempty"`
 	Content       string                  `json:"content"`
+	Messages      []TurnMessage           `json:"messages,omitempty"`
 	CurrentPhase  string                  `json:"current_phase,omitempty"`
 	CurrentStep   string                  `json:"current_step,omitempty"`
 	StepCount     int                     `json:"step_count,omitempty"`

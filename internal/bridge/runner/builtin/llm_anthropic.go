@@ -307,7 +307,7 @@ func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID strin
 	var fullText, fullThink strings.Builder
 	var st runtime.WireUsage
 	stepModel, fl, toolMap, serverToolMap, thinkMap := "", runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}, map[int]*blockAcc{}, map[int]*blockAcc{}
-	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
+	gate := newPreToolTextGate(shouldGatePreToolText(opts), fl)
 	emitServerToolCall := func(st *blockAcc) {
 		if st == nil || st.emitted {
 			return
@@ -316,7 +316,7 @@ func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID strin
 		gate.DemotePending()
 		fl.FlushAll()
 		emit(protocol.BridgeEvent{
-			ReqID: reqID, Type: protocol.EventToolCall, Tool: cmp.Or(st.typ, "web_search"),
+			ReqID: reqID, Type: protocol.EventToolCall, Tool: cmp.Or(st.typ, "web_search"), ToolCallID: st.id,
 			ToolInput: cmp.Or(strings.TrimSpace(st.b.String()), "{}"), SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}
@@ -377,7 +377,7 @@ func (c *llmClient) callAnthropicMessagesStream(ctx context.Context, reqID strin
 			fl.FlushAll()
 			body, code := formatAnthropicWebSearchResult(cb.Content)
 			emit(protocol.BridgeEvent{
-				ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search",
+				ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", ToolCallID: cb.ToolUseID,
 				Content: body, ExitCode: &code, SessionID: opts.sessionID, Runner: c.runner(),
 			})
 		}

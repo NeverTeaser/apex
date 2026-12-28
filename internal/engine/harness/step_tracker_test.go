@@ -44,19 +44,31 @@ func TestRunTurnEmitsStepNumbersAndLLMStepEvents(t *testing.T) {
 	}
 
 	var llmSteps []protocol.BridgeEvent
+	var commits []protocol.BridgeEvent
 	var toolStep int
+	var toolCallID, toolResultID string
 	var doneEv *protocol.BridgeEvent
-	var deltas strings.Builder
+	var progressIdx, toolCallIdx = -1, -1
 	for i := range events {
 		ev := events[i]
 		if ev.Type == protocol.EventStatus && ev.Phase == "llm_step" {
 			llmSteps = append(llmSteps, ev)
 		}
+		if ev.Type == protocol.EventMessageCommit {
+			commits = append(commits, ev)
+			if ev.MessageKind == "progress" && progressIdx < 0 {
+				progressIdx = i
+			}
+		}
 		if ev.Type == protocol.EventToolCall {
 			toolStep = ev.Step
+			toolCallID = ev.ToolCallID
+			if toolCallIdx < 0 {
+				toolCallIdx = i
+			}
 		}
-		if ev.Type == protocol.EventDelta {
-			deltas.WriteString(ev.Content)
+		if ev.Type == protocol.EventToolResult {
+			toolResultID = ev.ToolCallID
 		}
 		if ev.Type == protocol.EventDone {
 			e := ev
@@ -69,17 +81,24 @@ func TestRunTurnEmitsStepNumbersAndLLMStepEvents(t *testing.T) {
 	if llmSteps[1].Meta["thinking_preview"] != "核对 SKU 列表后总结" || llmSteps[1].Meta["response_preview"] != "一共 5 款车型" || llmSteps[1].Meta["thinking_start_at"] == nil || llmSteps[1].Meta["response_start_at"] == nil {
 		t.Fatalf("expected step 2 phase previews and timestamps, got %+v", llmSteps[1].Meta)
 	}
-	if toolStep != 1 {
-		t.Fatalf("expected tool_call stamped with step=1, got %d", toolStep)
+	if toolStep != 1 || toolCallID != "call_1" || toolResultID != "call_1" {
+		t.Fatalf("expected tool_call & tool_result stamped with step=1 and tool_call_id=call_1, got step=%d call=%q res=%q", toolStep, toolCallID, toolResultID)
 	}
-	if deltas.String() != "一共 5 款车型" {
-		t.Fatalf("expected pre-tool narration suppressed and final delta preserved, got %q", deltas.String())
+	if len(commits) != 2 || commits[0].MessageKind != "progress" || commits[0].Content != "先看下技能" || commits[1].MessageKind != "final" || commits[1].Content != "一共 5 款车型" {
+		t.Fatalf("expected progress commit followed by final commit, got %+v", commits)
+	}
+	if progressIdx < 0 || toolCallIdx < 0 || progressIdx >= toolCallIdx {
+		t.Fatalf("expected progress message committed BEFORE tool_call dispatch (progress=%d tool=%d)", progressIdx, toolCallIdx)
 	}
 	if doneEv == nil || doneEv.Step != 2 || doneEv.Meta["step_count"] != 2 {
 		t.Fatalf("expected done event with step=2 and step_count=2, got %+v", doneEv)
 	}
 	prompt := buildSystemPrompt(TurnRequest{BrandName: "Apex", TaskName: "sku-bot"}, []SkillDoc{{Name: "sku", Content: "body"}}, nil, false)
-	if !strings.Contains(prompt, "Tool execution discipline") {
-		t.Fatalf("expected tool execution discipline hint in system prompt, got %q", prompt)
+	if !strings.Contains(prompt, "Progress communication") {
+		t.Fatalf("expected progress communication hint in system prompt, got %q", prompt)
+	}
+	structuredPrompt := buildSystemPrompt(TurnRequest{BrandName: "Apex", TaskName: "sku-bot", ResponseFormat: &protocol.ResponseFormat{Type: "json_object"}}, []SkillDoc{{Name: "sku", Content: "body"}}, nil, false)
+	if !strings.Contains(structuredPrompt, "Tool execution discipline") {
+		t.Fatalf("expected structured-output silence hint when response_format is set, got %q", structuredPrompt)
 	}
 }

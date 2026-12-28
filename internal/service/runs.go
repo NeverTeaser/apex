@@ -135,6 +135,7 @@ func (s *HubService) emitRunEvent(ev protocol.BridgeEvent, seq int, ts time.Time
 	}
 }
 func attachEventSeq(ev *protocol.BridgeEvent, seq int) {
+	ev.Seq = seq
 	meta := maps.Clone(ev.Meta)
 	if meta == nil {
 		meta = map[string]any{}
@@ -144,6 +145,12 @@ func attachEventSeq(ev *protocol.BridgeEvent, seq int) {
 }
 func (s *HubService) RecordBridgeEvent(ctx context.Context, ev protocol.BridgeEvent) {
 	now, seq := time.Now().UTC(), 0
+	if ev.ActiveJobs != nil && ev.Task != "" {
+		s.recordBridgeActiveJobs(ctx, ev.Atespace, ev.Task, *ev.ActiveJobs)
+	}
+	if ev.Type == protocol.EventStatus && ev.Phase == "bridge_heartbeat" {
+		return
+	}
 	if isInternalToolExecEvent(ev) {
 		s.emitRunEvent(ev, 0, now)
 		return
@@ -237,6 +244,7 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 		sp.onFinished()
 	}
 	s.hub.MarkRunTerminal(run.ID, sp.status)
+	s.saveRunMessagesIfSupported(ctx, run.ID, turn.Messages)
 	s.cancelPendingApprovalsForRun(ctx, run.ID, defaultStr(sp.errMsg, "run "+sp.status))
 	s.activeTurnCache.Delete(run.ID)
 	durationMs, metrics := max(int64(0), now.Sub(run.CreatedAt).Milliseconds()), domain.RunFinishMetrics{}
@@ -265,7 +273,7 @@ func (s *HubService) completeRun(ctx context.Context, run *domain.AgentRun, even
 		s.emitRunEvent(*sp.syntheticEv, synthSeq, now)
 	}
 	finalRun := *run
-	finalRun.Status, finalRun.Runner, finalRun.SessionID, finalRun.Content, finalRun.ErrorMessage, finalRun.Steps, finalRun.Artifacts, finalRun.FinishedAt, finalRun.DurationMs = sp.status, turn.Runner, sid, turn.Content, sp.errMsg, steps, arts, &now, durationMs
+	finalRun.Status, finalRun.Runner, finalRun.SessionID, finalRun.Content, finalRun.Messages, finalRun.ErrorMessage, finalRun.Steps, finalRun.Artifacts, finalRun.FinishedAt, finalRun.DurationMs = sp.status, turn.Runner, sid, turn.Content, turn.Messages, sp.errMsg, steps, arts, &now, durationMs
 	if sp.withMetrics {
 		finalRun.Model, finalRun.ModelConfigID, finalRun.FirstTokenMs, finalRun.InputTokens, finalRun.OutputTokens, finalRun.CacheReadTokens, finalRun.CacheWriteTokens, finalRun.EstimatedCost, finalRun.CostCurrency, finalRun.ToolCallCount = metrics.Model, metrics.ModelConfigID, metrics.FirstTokenMs, metrics.InputTokens, metrics.OutputTokens, metrics.CacheReadTokens, metrics.CacheWriteTokens, metrics.EstimatedCost, metrics.CostCurrency, metrics.ToolCallCount
 	}
@@ -288,29 +296,6 @@ func (s *HubService) finalizePersistedRun(ctx context.Context, terminal protocol
 			_, _, _ = s.completeRun(ctx, run, events, finishRunSpec{status: status, errMsg: errMsg, withMetrics: true, appendTranscript: true})
 		}
 	}
-}
-func (s *HubService) postTeamBoardForTerminalRun(ctx context.Context, run *domain.AgentRun, status, content string, arts []protocol.ArtifactInfo, errMsg string) {
-	if run == nil || run.TeamID == "" {
-		return
-	}
-	team := s.findTeam(ctx, run.TeamID)
-	if team == nil {
-		return
-	}
-	isLeader := run.Source != domain.RunSourceCollab && team.LeaderTask == run.TaskName
-	to := "user"
-	if !isLeader {
-		to = defaultStr(run.CallerName, team.LeaderTask)
-	}
-	boardSID := strings.TrimSpace(run.SessionID)
-	if !isLeader {
-		boardSID = s.resolveBoardSessionID(ctx, run.ParentRunID, boardSID)
-	}
-	msg := domain.TeamBoardMessage{SessionID: boardSID, Kind: pick(isLeader, "summary", "result"), From: run.TaskName, To: to, Template: pick(isLeader, "", run.Runner), Content: defaultStr(content, "(无文本输出)"), Artifacts: arts, DurationMs: pick(run.DurationMs > 0, run.DurationMs, max(int64(0), time.Since(run.CreatedAt).Milliseconds()))}
-	if status != "completed" {
-		msg.Kind, msg.Content, msg.Artifacts = "error", pick(isLeader, "协作执行失败: ", "子 Agent 执行失败: ")+errMsg, nil
-	}
-	_, _ = s.PostTeamBoard(ctx, run.TeamID, msg)
 }
 func (s *HubService) GetRun(ctx context.Context, runID string) (*domain.AgentRun, error) {
 	if err := s.requireMeta("PostgreSQL run store not enabled"); err != nil {
@@ -436,6 +421,7 @@ func (s *HubService) GetActiveSessionRun(ctx context.Context, atespace, taskName
 		entry.tb.Apply(rec.Event)
 		entry.lastSeq, entry.lastActivity = max(entry.lastSeq, rec.Seq), nonZeroTime(rec.CreatedAt, entry.lastActivity)
 	}
+	s.hydrateActiveTurnFromLiveSnapshot(ctx, run.ID, entry)
 	if s.isRunStale(run, entry.lastActivity) {
 		allEvents, canFinalize := delta, true
 		if entry.lastSeq > len(delta) {
@@ -461,6 +447,7 @@ func (s *HubService) ListRunEvents(ctx context.Context, runID string, afterSeq i
 	if err != nil {
 		return nil, err
 	}
+	events = s.mergeRunEventsWithRedisStream(ctx, id, afterSeq, events)
 	if run.Status == "running" && afterSeq == 0 {
 		if extra := s.liveCatchupEvents(ctx, id); len(extra) > 0 {
 			events = append(events, extra...)

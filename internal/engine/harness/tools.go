@@ -216,7 +216,7 @@ func executeHarnessTool(
 	memoryMap map[string]protocol.BridgeRuntimeMemory,
 	mcpSess *mcpclient.TurnSession,
 	allowedSandbox map[string]bool,
-	name, rawArgs string,
+	name, toolCallID, rawArgs string,
 	emit runtime.EmitFunc,
 ) (string, int, []protocol.ArtifactInfo) {
 	if mcpSess != nil && mcpSess.HasTool(name) {
@@ -243,7 +243,7 @@ func executeHarnessTool(
 		}
 		return req.SandboxExec.ExecuteTool(ctx, SandboxToolCall{
 			ReqID: req.ReqID, Atespace: req.Atespace, TaskName: req.TaskName, SessionID: sid,
-			ToolName: name, ToolArgs: rawArgs, Skills: req.Skills, Env: req.SessionEnv,
+			ToolName: name, ToolCallID: toolCallID, ToolArgs: rawArgs, Skills: req.Skills, Env: req.SessionEnv,
 			InputArtifacts: req.InputArtifacts,
 			OnStatus: func(msg string) {
 				emit(protocol.BridgeEvent{ReqID: req.ReqID, Type: protocol.EventStatus, SessionID: sid, Runner: RunnerName, Content: msg})
@@ -258,7 +258,7 @@ func executeHarnessTool(
 				}
 				emit(protocol.BridgeEvent{
 					ReqID: req.ReqID, Type: protocol.EventToolOutput, SessionID: sid,
-					Runner: RunnerName, Tool: name, Content: chunk,
+					Runner: RunnerName, Tool: name, ToolCallID: toolCallID, Content: chunk,
 					Meta: map[string]any{"stream": stream},
 				})
 			},

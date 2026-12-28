@@ -176,7 +176,7 @@ func (c *llmClient) callOpenAIResponsesStream(ctx context.Context, reqID string,
 
 	var fullText, fullThink strings.Builder
 	fl, toolMap := runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}
-	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
+	gate := newPreToolTextGate(shouldGatePreToolText(opts), fl)
 	wsStarted, wsFinished := map[string]bool{}, map[string]bool{}
 	wsKey := func(idx int, item *respOutputItem) string {
 		if item != nil && item.ID != "" {
@@ -193,7 +193,7 @@ func (c *llmClient) callOpenAIResponsesStream(ctx context.Context, reqID string,
 		gate.DemotePending()
 		fl.FlushAll()
 		emit(protocol.BridgeEvent{
-			ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search",
+			ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search", ToolCallID: k,
 			ToolInput: formatRespWebSearchInput(item.Action), SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}
@@ -209,7 +209,7 @@ func (c *llmClient) callOpenAIResponsesStream(ctx context.Context, reqID string,
 		fl.FlushAll()
 		body, code := formatRespWebSearchResult(item)
 		emit(protocol.BridgeEvent{
-			ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search",
+			ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", ToolCallID: k,
 			Content: body, ExitCode: &code, SessionID: opts.sessionID, Runner: c.runner(),
 		})
 	}

@@ -52,15 +52,19 @@ export interface ArtifactInfo {
   size?: number; content_type?: string; download_path?: string; last_modified?: string;
 }
 
+export interface TurnMessage {
+  id: string; kind: 'progress' | 'final' | string; content: string; step?: number; timestamp?: string;
+}
+
 export interface TranscriptStep {
-  kind: string; tool?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number;
+  kind: string; step?: number; tool?: string; tool_call_id?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number;
 }
 
 export interface TranscriptMessage {
   role: string; runner?: string; run_id?: string; trace_id?: string; source?: string; model?: string;
   duration_ms?: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   estimated_cost?: number; cost_currency?: string;
-  content?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
+  content?: string; messages?: TurnMessage[]; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
 }
 
 export interface InvokeResult {
@@ -68,15 +72,16 @@ export interface InvokeResult {
   status?: 'running' | 'completed' | 'failed' | 'canceled' | string;
   runner: string; model?: string; session_id: string; end_user_id?: string;
   current_step?: string; step_summary?: string;
-  content: string; steps: TranscriptStep[]; artifacts: ArtifactInfo[];
+  content: string; messages?: TurnMessage[]; steps: TranscriptStep[]; artifacts: ArtifactInfo[];
   duration_ms: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   estimated_cost?: number; cost_currency?: string; callback_url?: string; error?: string;
 }
 
 export interface StreamEvent {
-  id?: string; event: string; type?: string; phase?: string; summary?: string; duration_ms?: number; run_id?: string; req_id?: string; trace_id?: string;
+  id?: string; event: string; type?: string; seq?: number; step?: number; phase?: string; summary?: string; duration_ms?: number;
+  message_id?: string; message_kind?: string; run_id?: string; req_id?: string; trace_id?: string;
   task?: string; session_id?: string; end_user_id?: string; content?: string; message?: string;
-  tool?: string; tool_input?: string; approval_id?: string; exit_code?: number; artifact?: ArtifactInfo;
+  tool?: string; tool_call_id?: string; tool_input?: string; approval_id?: string; exit_code?: number; artifact?: ArtifactInfo;
   error?: string; meta?: Record<string, unknown>;
 }
 

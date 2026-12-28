@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/domain"
@@ -82,7 +84,13 @@ func (s *Server) streamChatSSE(w http.ResponseWriter, r *http.Request, p chatStr
 			if p.transformEv != nil {
 				out = p.transformEv(ev)
 			}
-			sendSSE(w, flusher, ev.Type, out)
+			if out.Seq > 0 {
+				b, _ := json.Marshal(out)
+				fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", out.Seq, ev.Type, b)
+				flusher.Flush()
+			} else {
+				sendSSE(w, flusher, ev.Type, out)
+			}
 			if ev.Type == protocol.EventDone || ev.Type == protocol.EventError {
 				if tb != nil {
 					s.svc.SaveTurnBackground(p.atespace, p.taskName, p.mappedSID, p.message, started, tb.Build(time.Now().UTC()))
@@ -95,6 +103,11 @@ func (s *Server) streamChatSSE(w http.ResponseWriter, r *http.Request, p chatStr
 
 func (s *Server) streamRunEvents(w http.ResponseWriter, r *http.Request, runID string, afterSeq int) {
 	afterSeq = max(0, afterSeq)
+	if hdr := strings.TrimSpace(r.Header.Get("Last-Event-ID")); hdr != "" {
+		if parsed, err := strconv.Atoi(hdr); err == nil && parsed > afterSeq {
+			afterSeq = parsed
+		}
+	}
 	run, err := s.svc.GetRun(r.Context(), runID)
 	if err != nil {
 		writeRPCDomainError(w, err)
@@ -115,6 +128,7 @@ func (s *Server) streamRunEvents(w http.ResponseWriter, r *http.Request, runID s
 			return false
 		}
 		ev := rec.Event
+		ev.Seq = rec.Seq
 		meta := maps.Clone(ev.Meta)
 		if meta == nil {
 			meta = map[string]any{}

@@ -49,12 +49,13 @@ func (s *Store) DeleteTaskSession(ctx context.Context, atespace, taskName, sessi
 		atespace, taskName, sessionID)
 }
 func (s *Store) ListTranscript(ctx context.Context, atespace, taskName, sessionID string, limit int) ([]domain.TranscriptMessage, error) {
-	return queryAll(ctx, s.db, `SELECT role, runner, content, steps_json, artifacts_json, created_at FROM (SELECT id, role, runner, content, steps_json, artifacts_json, created_at FROM task_transcripts WHERE atespace=$1 AND task_name=$2 AND session_id=$3 ORDER BY id DESC LIMIT $4) sub ORDER BY id ASC`,
+	return queryAll(ctx, s.db, `SELECT role, runner, content, messages_json, steps_json, artifacts_json, created_at FROM (SELECT id, role, runner, content, messages_json, steps_json, artifacts_json, created_at FROM task_transcripts WHERE atespace=$1 AND task_name=$2 AND session_id=$3 ORDER BY id DESC LIMIT $4) sub ORDER BY id ASC`,
 		func(sc rowScanner) (domain.TranscriptMessage, error) {
 			var m domain.TranscriptMessage
-			var stepsRaw, artsRaw []byte
-			err := sc.Scan(&m.Role, &m.Runner, &m.Content, &stepsRaw, &artsRaw, &m.Timestamp)
+			var msgsRaw, stepsRaw, artsRaw []byte
+			err := sc.Scan(&m.Role, &m.Runner, &m.Content, &msgsRaw, &stepsRaw, &artsRaw, &m.Timestamp)
 			if err == nil {
+				unmarshalJSON(msgsRaw, &m.Messages)
 				unmarshalJSON(stepsRaw, &m.Steps)
 				unmarshalJSON(artsRaw, &m.Artifacts)
 			}
@@ -62,10 +63,10 @@ func (s *Store) ListTranscript(ctx context.Context, atespace, taskName, sessionI
 		}, atespace, taskName, defaultStr(sessionID, "default"), clampLimit(limit, 100, 200))
 }
 func (s *Store) AppendTranscriptTurn(ctx context.Context, atespace, taskName, sessionID string, userMsg, assistantMsg domain.TranscriptMessage) error {
-	return s.exec(ctx, `INSERT INTO task_transcripts (atespace, task_name, session_id, role, runner, content, steps_json, artifacts_json, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9), ($1,$2,$3,$10,$11,$12,$13,$14,$15)`,
+	return s.exec(ctx, `INSERT INTO task_transcripts (atespace, task_name, session_id, role, runner, content, messages_json, steps_json, artifacts_json, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10), ($1,$2,$3,$11,$12,$13,$14,$15,$16,$17)`,
 		atespace, taskName, defaultStr(sessionID, "default"),
-		userMsg.Role, userMsg.Runner, sanitizePGText(userMsg.Content), mustJSONSlice(userMsg.Steps), mustJSONSlice(userMsg.Artifacts), utcOrNow(userMsg.Timestamp),
-		assistantMsg.Role, assistantMsg.Runner, sanitizePGText(assistantMsg.Content), mustJSONSlice(assistantMsg.Steps), mustJSONSlice(assistantMsg.Artifacts), utcOrNow(assistantMsg.Timestamp))
+		userMsg.Role, userMsg.Runner, sanitizePGText(userMsg.Content), mustJSONSlice(userMsg.Messages), mustJSONSlice(userMsg.Steps), mustJSONSlice(userMsg.Artifacts), utcOrNow(userMsg.Timestamp),
+		assistantMsg.Role, assistantMsg.Runner, sanitizePGText(assistantMsg.Content), mustJSONSlice(assistantMsg.Messages), mustJSONSlice(assistantMsg.Steps), mustJSONSlice(assistantMsg.Artifacts), utcOrNow(assistantMsg.Timestamp))
 }
 func (s *Store) ClearTranscript(ctx context.Context, atespace, taskName, sessionID string) error {
 	return s.exec(ctx, `DELETE FROM task_transcripts WHERE atespace=$1 AND task_name=$2 AND session_id=$3`, atespace, taskName, defaultStr(sessionID, "default"))
@@ -75,7 +76,7 @@ func (s *Store) ClearTranscript(ctx context.Context, atespace, taskName, session
 
 const (
 	runIdentityCols    = "id, trace_id, parent_run_id, atespace, task_name"
-	runDetailCols      = `team_id, source, caller_type, caller_id, caller_name, end_user_id, runner, model, model_config_id, prompt, status, content, steps_json, artifacts_json, session_id, error_message, callback_url, callback_secret, callback_headers_json, first_token_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, estimated_cost, cost_currency, tool_call_count, created_at, finished_at`
+	runDetailCols      = `team_id, source, caller_type, caller_id, caller_name, end_user_id, runner, model, model_config_id, prompt, status, content, messages_json, steps_json, artifacts_json, session_id, error_message, callback_url, callback_secret, callback_headers_json, first_token_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, estimated_cost, cost_currency, tool_call_count, created_at, finished_at`
 	agentRunSelectCols = runIdentityCols + ", " + runDetailCols
 )
 
@@ -85,12 +86,13 @@ func (s *Store) CreateRun(ctx context.Context, run domain.AgentRun) error {
 }
 func scanAgentRun(sc rowScanner) (domain.AgentRun, error) {
 	var r domain.AgentRun
-	var stepsRaw, artsRaw, cbHeadersRaw []byte
-	err := sc.Scan(&r.ID, &r.TraceID, &r.ParentRunID, &r.Atespace, &r.TaskName, &r.TeamID, &r.Source, &r.CallerType, &r.CallerID, &r.CallerName, &r.EndUserID, &r.Runner, &r.Model, &r.ModelConfigID, &r.Prompt, &r.Status, &r.Content, &stepsRaw, &artsRaw, &r.SessionID, &r.ErrorMessage, &r.CallbackURL, &r.CallbackSecret, &cbHeadersRaw, &r.FirstTokenMs, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens, &r.CacheWriteTokens, &r.EstimatedCost, &r.CostCurrency, &r.ToolCallCount, &r.CreatedAt, &r.FinishedAt)
+	var msgsRaw, stepsRaw, artsRaw, cbHeadersRaw []byte
+	err := sc.Scan(&r.ID, &r.TraceID, &r.ParentRunID, &r.Atespace, &r.TaskName, &r.TeamID, &r.Source, &r.CallerType, &r.CallerID, &r.CallerName, &r.EndUserID, &r.Runner, &r.Model, &r.ModelConfigID, &r.Prompt, &r.Status, &r.Content, &msgsRaw, &stepsRaw, &artsRaw, &r.SessionID, &r.ErrorMessage, &r.CallbackURL, &r.CallbackSecret, &cbHeadersRaw, &r.FirstTokenMs, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens, &r.CacheWriteTokens, &r.EstimatedCost, &r.CostCurrency, &r.ToolCallCount, &r.CreatedAt, &r.FinishedAt)
 	if err != nil {
 		return r, err
 	}
 	r.TraceID, r.Source, r.CostCurrency = defaultStr(r.TraceID, r.ID), defaultStr(r.Source, domain.RunSourceUIChat), defaultStr(r.CostCurrency, "CNY")
+	unmarshalJSON(msgsRaw, &r.Messages)
 	unmarshalJSON(stepsRaw, &r.Steps)
 	unmarshalJSON(artsRaw, &r.Artifacts)
 	unmarshalJSON(cbHeadersRaw, &r.CallbackHeaders)
@@ -119,8 +121,17 @@ func (s *Store) AppendRunEventsBatch(ctx context.Context, runID string, events [
 	if len(events) == 0 {
 		return []int{}, nil
 	}
-	types, payloads := make([]string, len(events)), make([]string, len(events))
+	reqSeqs, types, payloads := make([]int32, len(events)), make([]string, len(events)), make([]string, len(events))
+	prevReq := 0
 	for i, ev := range events {
+		reqSeq := ev.Seq
+		if prevReq > 0 && reqSeq <= prevReq {
+			reqSeq = prevReq + 1
+		}
+		if reqSeq > 0 {
+			prevReq = reqSeq
+		}
+		reqSeqs[i] = int32(reqSeq)
 		b, err := json.Marshal(ev)
 		if err != nil {
 			return nil, err
@@ -137,10 +148,15 @@ func (s *Store) AppendRunEventsBatch(ctx context.Context, runID string, events [
 		return nil, err
 	}
 	const q = `INSERT INTO run_events (run_id, seq, event_type, payload, created_at)
-		SELECT $1, COALESCE((SELECT MAX(seq) FROM run_events WHERE run_id=$1), 0) + u.ord::int, u.event_type, u.payload::jsonb, NOW()
-		FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(event_type, payload, ord)
+		SELECT $1,
+			CASE WHEN u.req_seq > 0
+				THEN GREATEST(u.req_seq, COALESCE((SELECT MAX(seq) FROM run_events WHERE run_id=$1), 0) + u.ord::int)
+				ELSE COALESCE((SELECT MAX(seq) FROM run_events WHERE run_id=$1), 0) + u.ord::int
+			END,
+			u.event_type, u.payload::jsonb, NOW()
+		FROM unnest($2::int[], $3::text[], $4::text[]) WITH ORDINALITY AS u(req_seq, event_type, payload, ord)
 		ORDER BY u.ord RETURNING seq`
-	rows, err := tx.QueryContext(ctx, q, runID, types, payloads)
+	rows, err := tx.QueryContext(ctx, q, runID, reqSeqs, types, payloads)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +190,9 @@ func (s *Store) ListRunEvents(ctx context.Context, runID string, afterSeq int) (
 func (s *Store) FinishRun(ctx context.Context, runID, status, runner, sessionID, content string, steps []domain.TranscriptStep, artifacts []protocol.ArtifactInfo, errMsg string) (bool, error) {
 	return s.execAffected(ctx, `UPDATE agent_runs SET status=$2, runner=CASE WHEN $3<>'' THEN $3 ELSE runner END, session_id=CASE WHEN $4<>'' THEN $4 ELSE session_id END, content=$5, steps_json=$6, artifacts_json=$7, error_message=$8, finished_at=NOW() WHERE id=$1 AND status='running'`,
 		runID, status, runner, sessionID, sanitizePGText(content), mustJSONSlice(steps), mustJSONSlice(artifacts), sanitizePGText(errMsg))
+}
+func (s *Store) SaveRunMessages(ctx context.Context, runID string, messages []domain.TurnMessage) error {
+	return s.exec(ctx, `UPDATE agent_runs SET messages_json=$2 WHERE id=$1`, runID, mustJSONSlice(messages))
 }
 func (s *Store) UpdateRunMetrics(ctx context.Context, runID string, m domain.RunFinishMetrics) error {
 	return s.exec(ctx, `UPDATE agent_runs SET model=CASE WHEN $2<>'' THEN $2 ELSE model END, model_config_id=CASE WHEN $3<>'' THEN $3 ELSE model_config_id END, first_token_ms=$4, input_tokens=$5, output_tokens=$6, cache_read_tokens=$7, cache_write_tokens=$8, estimated_cost=$9, cost_currency=$10, tool_call_count=$11 WHERE id=$1`,

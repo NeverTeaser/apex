@@ -9,7 +9,7 @@ import (
 	"github.com/NeverTeaser/apex/internal/domain"
 )
 
-const harnessAgentCols = `id, atespace, name, description, model_config_id, model, system_prompt, gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled, collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, mcp_bindings_json, mcp_json, approval_tools_json, tool_permissions_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at, max_steps, context_max_turns, config_version, owner_id, owner_username, reasoning_effort, created_at, updated_at`
+const harnessAgentCols = `id, atespace, name, description, model_config_id, model, system_prompt, gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled, collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, mcp_bindings_json, mcp_json, approval_tools_json, tool_permissions_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at, sandbox_lease_gen, sandbox_active_refs, sandbox_active_jobs, sandbox_startup_done, sandbox_recovery_state, sandbox_recovery_error, max_steps, context_max_turns, config_version, owner_id, owner_username, reasoning_effort, created_at, updated_at`
 
 func scanHarnessAgent(sc rowScanner) (domain.HarnessAgent, error) {
 	var a domain.HarnessAgent
@@ -19,7 +19,9 @@ func scanHarnessAgent(sc rowScanner) (domain.HarnessAgent, error) {
 		&a.ID, &a.Atespace, &a.Name, &a.Description, &a.ModelConfigID, &a.Model, &a.SystemPrompt,
 		&a.GatewayName, &a.WorkspaceName, &a.CPU, &a.Memory, &a.Image, &a.WebSearch, &a.CollabEnabled,
 		&collabRaw, &a.ToolMode, &toolsRaw, &skillsRaw, &mcpsRaw, &a.MCPJSON, &apprRaw, &permRaw, &envRaw,
-		&a.SandboxTaskName, &a.SandboxState, &lastUsed, &a.MaxSteps, &a.ContextMaxTurns, &a.ConfigVersion,
+		&a.SandboxTaskName, &a.SandboxState, &lastUsed,
+		&a.SandboxLeaseGen, &a.SandboxActiveRefs, &a.SandboxActiveJobs, &a.SandboxStartupDone, &a.SandboxRecoveryState, &a.SandboxRecoveryError,
+		&a.MaxSteps, &a.ContextMaxTurns, &a.ConfigVersion,
 		&a.OwnerID, &a.OwnerUsername, &a.ReasoningEffort, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if err == nil {
@@ -115,13 +117,21 @@ func (s *Store) DeleteHarnessAgent(ctx context.Context, atespace, name string) (
 }
 
 func (s *Store) UpdateHarnessSandboxState(ctx context.Context, atespace, name, sandboxTask, state string, lastUsed *time.Time) error {
-	return s.exec(ctx, `UPDATE harness_agents SET sandbox_task_name=$3, sandbox_state=$4, sandbox_last_used_at=$5, updated_at=NOW() WHERE atespace=$1 AND name=$2`,
+	return s.exec(ctx, `UPDATE harness_agents
+		SET sandbox_lease_gen = CASE WHEN sandbox_task_name <> $3 THEN sandbox_lease_gen + 1 ELSE sandbox_lease_gen END,
+			sandbox_startup_done = CASE WHEN sandbox_task_name <> $3 THEN FALSE ELSE sandbox_startup_done END,
+			sandbox_active_refs = CASE WHEN sandbox_task_name <> $3 THEN 0 ELSE sandbox_active_refs END,
+			sandbox_active_jobs = CASE WHEN sandbox_task_name <> $3 THEN 0 ELSE sandbox_active_jobs END,
+			sandbox_task_name=$3, sandbox_state=$4, sandbox_last_used_at=$5, updated_at=NOW()
+		WHERE atespace=$1 AND name=$2`,
 		defaultStr(atespace, "default"), name, sandboxTask, defaultStr(state, "none"), lastUsed)
 }
 
 func (s *Store) ListIdleHarnessSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.HarnessAgent, error) {
 	return queryAll(ctx, s.db, `SELECT `+harnessAgentCols+` FROM harness_agents
-		WHERE sandbox_task_name <> '' AND sandbox_state IN ('starting','running') AND sandbox_last_used_at IS NOT NULL AND sandbox_last_used_at < $1
+		WHERE sandbox_task_name <> '' AND sandbox_state IN ('starting','running')
+			AND sandbox_active_refs = 0 AND sandbox_active_jobs = 0
+			AND sandbox_last_used_at IS NOT NULL AND sandbox_last_used_at < $1
 		ORDER BY sandbox_last_used_at ASC LIMIT $2`,
 		scanHarnessAgent, idleBefore.UTC(), clampLimit(limit, 50, 200))
 }
@@ -137,9 +147,13 @@ func (s *Store) GetSessionSandbox(ctx context.Context, atespace, taskName, sessi
 }
 
 func (s *Store) UpdateSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, lastUsed *time.Time) error {
-	return s.exec(ctx, `INSERT INTO task_sessions (atespace, task_name, session_id, sandbox_task_name, sandbox_last_used_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,NOW(),NOW())
+	return s.exec(ctx, `INSERT INTO task_sessions (atespace, task_name, session_id, sandbox_task_name, sandbox_last_used_at, sandbox_lease_gen, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,CASE WHEN $4 <> '' THEN 1 ELSE 0 END,NOW(),NOW())
 		ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
+			sandbox_lease_gen = CASE WHEN task_sessions.sandbox_task_name <> EXCLUDED.sandbox_task_name THEN task_sessions.sandbox_lease_gen + 1 ELSE task_sessions.sandbox_lease_gen END,
+			sandbox_startup_done = CASE WHEN task_sessions.sandbox_task_name <> EXCLUDED.sandbox_task_name THEN FALSE ELSE task_sessions.sandbox_startup_done END,
+			sandbox_active_refs = CASE WHEN task_sessions.sandbox_task_name <> EXCLUDED.sandbox_task_name THEN 0 ELSE task_sessions.sandbox_active_refs END,
+			sandbox_active_jobs = CASE WHEN task_sessions.sandbox_task_name <> EXCLUDED.sandbox_task_name THEN 0 ELSE task_sessions.sandbox_active_jobs END,
 			sandbox_task_name=EXCLUDED.sandbox_task_name,
 			sandbox_last_used_at=EXCLUDED.sandbox_last_used_at,
 			updated_at=NOW()`,
@@ -147,13 +161,13 @@ func (s *Store) UpdateSessionSandbox(ctx context.Context, atespace, taskName, se
 }
 
 func (s *Store) ListIdleSessionSandboxes(ctx context.Context, idleBefore time.Time, limit int) ([]domain.SessionSandboxLease, error) {
-	return queryAll(ctx, s.db, `SELECT atespace, task_name, session_id, sandbox_task_name, COALESCE(workspace_name,''), COALESCE(sandbox_isolation,'shared'), COALESCE(snapshot_key,''), COALESCE(snapshot_dirty,FALSE), COALESCE(sandbox_last_used_at, updated_at)
+	return queryAll(ctx, s.db, `SELECT atespace, task_name, session_id, sandbox_task_name, COALESCE(workspace_name,''), COALESCE(sandbox_isolation,'shared'), COALESCE(snapshot_key,''), COALESCE(snapshot_dirty,FALSE), COALESCE(sandbox_last_used_at, updated_at), COALESCE(sandbox_lease_gen,0), COALESCE(sandbox_active_refs,0), COALESCE(sandbox_active_jobs,0), COALESCE(sandbox_startup_done,FALSE), COALESCE(sandbox_recovery_state,''), COALESCE(sandbox_recovery_error,'')
 		FROM task_sessions
-		WHERE sandbox_task_name <> '' AND COALESCE(sandbox_last_used_at, updated_at) < $1
+		WHERE sandbox_task_name <> '' AND sandbox_active_refs = 0 AND sandbox_active_jobs = 0 AND COALESCE(sandbox_last_used_at, updated_at) < $1
 		ORDER BY sandbox_last_used_at ASC LIMIT $2`,
 		func(sc rowScanner) (domain.SessionSandboxLease, error) {
 			var l domain.SessionSandboxLease
-			err := sc.Scan(&l.Atespace, &l.TaskName, &l.SessionID, &l.SandboxTaskName, &l.WorkspaceName, &l.SandboxIsolation, &l.SnapshotKey, &l.SnapshotDirty, &l.SandboxLastUsedAt)
+			err := sc.Scan(&l.Atespace, &l.TaskName, &l.SessionID, &l.SandboxTaskName, &l.WorkspaceName, &l.SandboxIsolation, &l.SnapshotKey, &l.SnapshotDirty, &l.SandboxLastUsedAt, &l.SandboxLeaseGen, &l.SandboxActiveRefs, &l.SandboxActiveJobs, &l.SandboxStartupDone, &l.SandboxRecoveryState, &l.SandboxRecoveryError)
 			return l, err
 		}, idleBefore.UTC(), clampLimit(limit, 50, 200))
 }
@@ -180,20 +194,99 @@ func (s *Store) SaveSessionSnapshotMeta(ctx context.Context, atespace, taskName,
 
 func (s *Store) ClaimIdleHarnessSandbox(ctx context.Context, atespace, name, sandboxTask string, idleBefore time.Time) (bool, error) {
 	return s.execAffected(ctx, `UPDATE harness_agents
-		SET sandbox_state='suspending', updated_at=NOW()
+		SET sandbox_state='suspending', sandbox_lease_gen=sandbox_lease_gen+1, updated_at=NOW()
 		WHERE atespace=$1 AND name=$2 AND sandbox_task_name=$3
 			AND sandbox_state IN ('starting','running')
+			AND sandbox_active_refs = 0 AND sandbox_active_jobs = 0
 			AND sandbox_last_used_at IS NOT NULL AND sandbox_last_used_at < $4`,
 		defaultStr(atespace, "default"), name, sandboxTask, idleBefore.UTC())
 }
 
 func (s *Store) ClaimIdleSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, idleBefore time.Time) (bool, error) {
 	return s.execAffected(ctx, `UPDATE task_sessions
-		SET sandbox_task_name='', sandbox_last_used_at=NULL, updated_at=NOW()
+		SET sandbox_task_name='', sandbox_last_used_at=NULL, sandbox_lease_gen=sandbox_lease_gen+1, sandbox_startup_done=FALSE, sandbox_active_refs=0, sandbox_active_jobs=0, updated_at=NOW()
 		WHERE atespace=$1 AND task_name=$2 AND session_id=$3
 			AND sandbox_task_name=$4
+			AND sandbox_active_refs = 0 AND sandbox_active_jobs = 0
 			AND COALESCE(sandbox_last_used_at, updated_at) < $5`,
 		defaultStr(atespace, "default"), taskName, defaultStr(sessionID, "default"), sandboxTask, idleBefore.UTC())
+}
+
+func (s *Store) ClaimPersistentSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, idleBefore time.Time) (bool, error) {
+	return s.execAffected(ctx, `UPDATE task_sessions
+		SET sandbox_lease_gen=sandbox_lease_gen+1, updated_at=NOW()
+		WHERE atespace=$1 AND task_name=$2 AND session_id=$3
+			AND sandbox_task_name=$4
+			AND sandbox_active_refs = 0 AND sandbox_active_jobs = 0
+			AND COALESCE(sandbox_last_used_at, updated_at) < $5`,
+		defaultStr(atespace, "default"), taskName, defaultStr(sessionID, "default"), sandboxTask, idleBefore.UTC())
+}
+
+func (s *Store) AcquireSandboxLeaseRef(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, sharedAgent bool) (int64, error) {
+	ns := defaultStr(atespace, "default")
+	var gen int64
+	if sharedAgent {
+		err := s.db.QueryRowContext(ctx, `UPDATE harness_agents
+			SET sandbox_active_refs=sandbox_active_refs+1, sandbox_last_used_at=NOW(), updated_at=NOW()
+			WHERE atespace=$1 AND name=$2 AND sandbox_task_name=$3
+			RETURNING sandbox_lease_gen`, ns, taskName, sandboxTask).Scan(&gen)
+		if err == sql.ErrNoRows {
+			return 0, nil
+		}
+		return gen, err
+	}
+	err := s.db.QueryRowContext(ctx, `UPDATE task_sessions
+		SET sandbox_active_refs=sandbox_active_refs+1, sandbox_last_used_at=NOW(), updated_at=NOW()
+		WHERE atespace=$1 AND task_name=$2 AND session_id=$3 AND sandbox_task_name=$4
+		RETURNING sandbox_lease_gen`, ns, taskName, defaultStr(sessionID, "default"), sandboxTask).Scan(&gen)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return gen, err
+}
+
+func (s *Store) ReleaseSandboxLeaseRef(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, sharedAgent bool) error {
+	ns := defaultStr(atespace, "default")
+	if sharedAgent {
+		return s.exec(ctx, `UPDATE harness_agents
+			SET sandbox_active_refs=GREATEST(0, sandbox_active_refs-1), sandbox_last_used_at=NOW(), updated_at=NOW()
+			WHERE atespace=$1 AND name=$2 AND sandbox_task_name=$3`, ns, taskName, sandboxTask)
+	}
+	return s.exec(ctx, `UPDATE task_sessions
+		SET sandbox_active_refs=GREATEST(0, sandbox_active_refs-1), sandbox_last_used_at=NOW(), updated_at=NOW()
+		WHERE atespace=$1 AND task_name=$2 AND session_id=$3 AND sandbox_task_name=$4`, ns, taskName, defaultStr(sessionID, "default"), sandboxTask)
+}
+
+func (s *Store) UpdateSandboxActiveJobs(ctx context.Context, atespace, sandboxTask string, activeJobs int) error {
+	ns := defaultStr(atespace, "default")
+	n := max(activeJobs, 0)
+	_ = s.exec(ctx, `UPDATE harness_agents
+		SET sandbox_active_jobs=$3, sandbox_last_used_at=CASE WHEN $3>0 THEN NOW() ELSE sandbox_last_used_at END, updated_at=NOW()
+		WHERE atespace=$1 AND sandbox_task_name=$2`, ns, sandboxTask, n)
+	return s.exec(ctx, `UPDATE task_sessions
+		SET sandbox_active_jobs=$3, sandbox_last_used_at=CASE WHEN $3>0 THEN NOW() ELSE sandbox_last_used_at END, updated_at=NOW()
+		WHERE atespace=$1 AND sandbox_task_name=$2`, ns, sandboxTask, n)
+}
+
+func (s *Store) MarkSandboxStartupDone(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, sharedAgent, done bool) error {
+	ns := defaultStr(atespace, "default")
+	if sharedAgent {
+		return s.exec(ctx, `UPDATE harness_agents SET sandbox_startup_done=$4, updated_at=NOW() WHERE atespace=$1 AND name=$2 AND sandbox_task_name=$3`, ns, taskName, sandboxTask, done)
+	}
+	return s.exec(ctx, `UPDATE task_sessions SET sandbox_startup_done=$5, updated_at=NOW() WHERE atespace=$1 AND task_name=$2 AND session_id=$3 AND sandbox_task_name=$4`, ns, taskName, defaultStr(sessionID, "default"), sandboxTask, done)
+}
+
+func (s *Store) SetSandboxRecoveryState(ctx context.Context, atespace, taskName, sessionID, state, errMsg string, sharedAgent bool) error {
+	ns := defaultStr(atespace, "default")
+	if sharedAgent {
+		return s.exec(ctx, `UPDATE harness_agents SET sandbox_recovery_state=$3, sandbox_recovery_error=$4, updated_at=NOW() WHERE atespace=$1 AND name=$2`, ns, taskName, state, sanitizePGText(errMsg))
+	}
+	return s.exec(ctx, `INSERT INTO task_sessions (atespace, task_name, session_id, sandbox_recovery_state, sandbox_recovery_error, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,NOW(),NOW())
+		ON CONFLICT (atespace, task_name, session_id) DO UPDATE SET
+			sandbox_recovery_state=EXCLUDED.sandbox_recovery_state,
+			sandbox_recovery_error=EXCLUDED.sandbox_recovery_error,
+			updated_at=NOW()`, ns, taskName, defaultStr(sessionID, "default"), state, sanitizePGText(errMsg))
 }
 
 func (s *Store) RenewSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, lastUsed time.Time) (bool, error) {

@@ -38,6 +38,11 @@ func (c *miniSubConn) subCount() int {
 	return len(c.channels) + len(c.patterns)
 }
 
+type miniStreamEntry struct {
+	id     string
+	fields []string
+}
+
 // miniRedis is a minimal in-process RESP2 TCP server for testing real go-redis/v9 clients
 // with zero external dependencies.
 type miniRedis struct {
@@ -45,7 +50,7 @@ type miniRedis struct {
 	mu      sync.Mutex
 	kv      map[string]miniEntry
 	lists   map[string][]string
-	streams map[string][]string
+	streams map[string][]miniStreamEntry
 	subs    map[*miniSubConn]struct{}
 	conns   map[net.Conn]struct{}
 	seq     int64
@@ -62,7 +67,7 @@ func startMiniRedis(t *testing.T) *miniRedis {
 		ln:      ln,
 		kv:      map[string]miniEntry{},
 		lists:   map[string][]string{},
-		streams: map[string][]string{},
+		streams: map[string][]miniStreamEntry{},
 		subs:    map[*miniSubConn]struct{}{},
 		conns:   map[net.Conn]struct{}{},
 	}
@@ -370,12 +375,57 @@ func (m *miniRedis) exec(sc *miniSubConn, cmd string, args []string) (string, bo
 		if len(args) < 2 {
 			return "-ERR wrong args\r\n", false
 		}
+		key := args[0]
+		idx := 1
+		// Skip optional MAXLEN [~] <count>
+		for idx < len(args) && strings.EqualFold(args[idx], "MAXLEN") {
+			idx++
+			if idx < len(args) && (args[idx] == "~" || args[idx] == "=") {
+				idx++
+			}
+			idx++
+		}
+		id := "*"
+		if idx < len(args) {
+			id = args[idx]
+			idx++
+		}
+		fields := append([]string(nil), args[idx:]...)
 		m.mu.Lock()
 		m.seq++
-		id := fmt.Sprintf("%d-%d", time.Now().UnixMilli(), m.seq)
-		m.streams[args[0]] = append(m.streams[args[0]], id)
+		if id == "*" {
+			id = fmt.Sprintf("%d-%d", time.Now().UnixMilli(), m.seq)
+		}
+		m.streams[key] = append(m.streams[key], miniStreamEntry{id: id, fields: fields})
 		m.mu.Unlock()
 		return respBulk(id), false
+	case "XRANGE":
+		if len(args) < 3 {
+			return "-ERR wrong args\r\n", false
+		}
+		key := args[0]
+		limit := 0
+		for i := 3; i+1 < len(args); i++ {
+			if strings.EqualFold(args[i], "COUNT") {
+				limit, _ = strconv.Atoi(args[i+1])
+				break
+			}
+		}
+		m.mu.Lock()
+		entries := append([]miniStreamEntry(nil), m.streams[key]...)
+		m.mu.Unlock()
+		if limit > 0 && len(entries) > limit {
+			entries = entries[:limit]
+		}
+		items := make([]string, 0, len(entries))
+		for _, e := range entries {
+			fItems := make([]string, 0, len(e.fields))
+			for _, f := range e.fields {
+				fItems = append(fItems, respBulk(f))
+			}
+			items = append(items, respArray(respBulk(e.id), respArray(fItems...)))
+		}
+		return respArray(items...), false
 	case "SUBSCRIBE":
 		m.mu.Lock()
 		m.subs[sc] = struct{}{}

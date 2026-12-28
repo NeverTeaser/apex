@@ -123,6 +123,15 @@ func newShellJobID() string {
 	return "job-" + hex.EncodeToString(b[:])
 }
 
+func (m *shellJobManager) ActiveCount() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.runningJobIDsLocked()) + m.pendingStarts
+}
+
 func (m *shellJobManager) runningJobIDsLocked() []string {
 	var running []string
 	for _, id := range m.order {

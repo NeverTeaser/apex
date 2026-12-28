@@ -54,6 +54,14 @@ func transcriptToWireMessages(items []domain.TranscriptMessage) []builtin.LLMMes
 	for _, m := range items {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		content := strings.TrimSpace(m.Content)
+		if role == "assistant" && content == "" && len(m.Messages) > 0 {
+			for i := len(m.Messages) - 1; i >= 0; i-- {
+				if c := strings.TrimSpace(m.Messages[i].Content); c != "" {
+					content = c
+					break
+				}
+			}
+		}
 		if role == "user" && len(m.Artifacts) > 0 {
 			names := make([]string, 0, len(m.Artifacts))
 			for _, a := range m.Artifacts {
@@ -71,7 +79,12 @@ func transcriptToWireMessages(items []domain.TranscriptMessage) []builtin.LLMMes
 			}
 		}
 		if (role == "user" || role == "assistant") && content != "" {
-			msgs = append(msgs, builtin.LLMMessage{Role: role, Content: content})
+			// Guard against consecutive same-role assistant rows breaking strict provider role alternation.
+			if role == "assistant" && len(msgs) > 0 && msgs[len(msgs)-1].Role == "assistant" {
+				msgs[len(msgs)-1].Content += "\n\n" + content
+			} else {
+				msgs = append(msgs, builtin.LLMMessage{Role: role, Content: content})
+			}
 		}
 	}
 	return msgs

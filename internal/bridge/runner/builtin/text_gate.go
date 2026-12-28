@@ -14,9 +14,9 @@ const (
 	preToolGateMaxWait  = 1500 * time.Millisecond
 )
 
-// preToolTextGate holds early assistant text during tool-enabled LLM turns so short
-// pre-tool narration (common when reasoning is disabled) never leaks as EventDelta
-// before tool calls execute.
+// preToolTextGate buffers early assistant text only when structured output (response_format)
+// requires suppressing non-JSON pre-tool prose. For normal conversational turns (enabled=false),
+// text deltas stream immediately so users see live progress replies with zero buffering delay.
 type preToolTextGate struct {
 	enabled      bool
 	fl           *runtime.StreamCoalescer
@@ -25,6 +25,14 @@ type preToolTextGate struct {
 	firstAt      time.Time
 	released     bool
 	sawTool      bool
+}
+
+func shouldGatePreToolText(opts *llmTurnOpts) bool {
+	if opts == nil || len(opts.openAITools) == 0 || opts.responseFormat == nil {
+		return false
+	}
+	t := strings.ToLower(strings.TrimSpace(opts.responseFormat.Type))
+	return t != "" && t != "text"
 }
 
 func newPreToolTextGate(enabled bool, fl *runtime.StreamCoalescer) *preToolTextGate {
@@ -60,16 +68,24 @@ func (g *preToolTextGate) PushText(p []byte, allowEarlyRelease bool) {
 	}
 }
 
-// MarkToolCall records that this LLM step emitted a client-side tool call, demoting any
-// buffered text (and subsequent text in the same step) to thinking instead of final delta.
+// MarkToolCall records that this LLM step emitted a client-side tool call.
+// When gating is enabled (structured output mode), buffered text is demoted to thinking;
+// otherwise pending deltas are flushed immediately so pre-tool progress text stays visible.
 func (g *preToolTextGate) MarkToolCall() {
 	g.sawTool = true
+	if !g.enabled {
+		g.fl.FlushAll()
+		return
+	}
 	g.DemotePending()
 }
 
-// DemotePending routes buffered pre-tool text to thinking without locking out final answer
-// text emitted after server-side tools such as native web_search finish.
+// DemotePending flushes buffered pre-tool text before server-side tools (e.g. web_search).
 func (g *preToolTextGate) DemotePending() {
+	if !g.enabled {
+		g.fl.FlushAll()
+		return
+	}
 	if g.pending.Len() == 0 {
 		return
 	}

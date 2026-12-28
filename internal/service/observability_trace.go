@@ -226,15 +226,25 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		case protocol.EventDelta:
 			flushBurst(&think, "think", "thinking", false)
 			addBurst(&delta, ev.Step, ts, ev.Content)
+		case protocol.EventMessageCommit:
+			flushBurst(&think, "think", "thinking", false)
+			if delta.start.IsZero() && strings.TrimSpace(ev.Content) != "" {
+				addBurst(&delta, ev.Step, ts, ev.Content)
+			}
+			flushBurst(&delta, "resp", "response", true)
 		case protocol.EventToolCall:
 			flushAll()
 			tName := defaultStr(ev.Tool, "tool")
-			openTools = append(openTools, openToolSpan{len(spans), ev.Step, tName, ts})
-			addSpan("tool", "tool_call", tName, "running", ev.Step, ts, ts, 0, ev.ToolInput, "", nil)
+			openTools = append(openTools, openToolSpan{len(spans), ev.Step, tName, ev.ToolCallID, ts})
+			meta := map[string]any(nil)
+			if ev.ToolCallID != "" {
+				meta = map[string]any{"tool_call_id": ev.ToolCallID}
+			}
+			addSpan("tool", "tool_call", tName, "running", ev.Step, ts, ts, 0, ev.ToolInput, "", meta)
 		case protocol.EventToolResult:
 			flushAll()
-			// INV-34b: Prefer same-step FIFO matching so a missing tool_result never shifts later steps.
-			if m := matchOpenToolSpan(openTools, ev.Step, ev.Tool); m >= 0 || len(openTools) > 0 {
+			// Prefer exact ToolCallID matching for parallel tool calls, falling back to same-step FIFO.
+			if m := matchOpenToolSpan(openTools, ev.Step, ev.Tool, ev.ToolCallID); m >= 0 || len(openTools) > 0 {
 				m = max(0, m)
 				ot := openTools[m]
 				openTools = slices.Delete(openTools, m, m+1)

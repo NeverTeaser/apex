@@ -165,7 +165,7 @@ func (s *HubService) invokeTask(ctx context.Context, o invokeOpts) (domain.Invok
 					stepCnt = sc
 				}
 				statusStr := pick(ev.Type == protocol.EventError, "failed", "completed")
-				res := domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: statusStr, Error: ev.Error, Runner: turnMsg.Runner, SessionID: pick(endUserID != "", cleanSID, sessionID), EndUserID: endUserID, Content: turnMsg.Content, CurrentPhase: statusStr, CurrentStep: turnMsg.CurrentStep, StepCount: stepCnt, StepSummary: stepSum, Steps: nonNil(turnMsg.Steps), Artifacts: nonNil(turnMsg.Artifacts), DurationMs: durMs, CallbackURL: cbURL}
+				res := domain.InvokeResult{Task: o.taskName, Atespace: ns, ReqID: reqID, RunID: reqID, TraceID: traceID, Status: statusStr, Error: ev.Error, Runner: turnMsg.Runner, SessionID: pick(endUserID != "", cleanSID, sessionID), EndUserID: endUserID, Content: turnMsg.Content, Messages: turnMsg.Messages, CurrentPhase: statusStr, CurrentStep: turnMsg.CurrentStep, StepCount: stepCnt, StepSummary: stepSum, Steps: nonNil(turnMsg.Steps), Artifacts: nonNil(turnMsg.Artifacts), DurationMs: durMs, CallbackURL: cbURL}
 				if s.meta != nil {
 					if p, gerr := s.meta.GetRun(ctx, reqID); gerr == nil && p != nil {
 						res.Model, res.FirstTokenMs, res.InputTokens, res.OutputTokens, res.EstimatedCost, res.CostCurrency = p.Model, p.FirstTokenMs, p.InputTokens, p.OutputTokens, p.EstimatedCost, p.CostCurrency

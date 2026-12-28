@@ -28,6 +28,7 @@ type AgentRun struct {
 	StepCount        int                     `json:"step_count,omitempty"`
 	StepSummary      string                  `json:"step_summary,omitempty"`
 	Content          string                  `json:"content,omitempty"`
+	Messages         []TurnMessage           `json:"messages,omitempty"`
 	Steps            []TranscriptStep        `json:"steps,omitempty"`
 	Artifacts        []protocol.ArtifactInfo `json:"artifacts,omitempty"`
 	SessionID        string                  `json:"session_id,omitempty"`

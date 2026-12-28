@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -334,4 +335,45 @@ func (c *Client) AppendRunStream(ctx context.Context, runID string, seq int, pay
 	pipe.Expire(ctx, key, ttl)
 	_, err := pipe.Exec(ctx)
 	return err
+}
+
+// ReadRunStream reads hot run event payloads from Redis Stream with seq > afterSeq.
+func (c *Client) ReadRunStream(ctx context.Context, runID string, afterSeq, limit int) ([][]byte, error) {
+	if c == nil || c.rdb == nil || strings.TrimSpace(runID) == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 2048 {
+		limit = 2048
+	}
+	key := keyPrefixStream + strings.TrimSpace(runID)
+	msgs, err := c.rdb.XRangeN(ctx, key, "-", "+", int64(limit)).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]byte, 0, len(msgs))
+	for _, m := range msgs {
+		seq := 0
+		switch v := m.Values["seq"].(type) {
+		case string:
+			seq, _ = strconv.Atoi(strings.TrimSpace(v))
+		case int64:
+			seq = int(v)
+		case int:
+			seq = v
+		}
+		if seq <= afterSeq {
+			continue
+		}
+		switch p := m.Values["p"].(type) {
+		case string:
+			if p != "" {
+				out = append(out, []byte(p))
+			}
+		case []byte:
+			if len(p) > 0 {
+				out = append(out, p)
+			}
+		}
+	}
+	return out, nil
 }

@@ -13,12 +13,14 @@ import (
 )
 
 type runLiveSnapshot struct {
-	Runner    string    `json:"runner,omitempty"`
-	Content   string    `json:"content,omitempty"`
-	Thinking  string    `json:"thinking,omitempty"`
-	Step      int       `json:"step,omitempty"`
-	LastSeq   int       `json:"last_seq,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Runner    string               `json:"runner,omitempty"`
+	MessageID string               `json:"message_id,omitempty"`
+	Content   string               `json:"content,omitempty"`
+	Messages  []domain.TurnMessage `json:"messages,omitempty"`
+	Thinking  string               `json:"thinking,omitempty"`
+	Step      int                  `json:"step,omitempty"`
+	LastSeq   int                  `json:"last_seq,omitempty"`
+	UpdatedAt time.Time            `json:"updated_at"`
 }
 
 func runLiveRedisKey(runID string) string {
@@ -35,11 +37,11 @@ func buildLiveRunSnapshot(snap domain.TranscriptMessage, seq int, now time.Time)
 			break
 		}
 	}
-	if strings.TrimSpace(content) == "" && thinking == "" {
+	if strings.TrimSpace(content) == "" && thinking == "" && len(snap.Messages) == 0 {
 		return nil
 	}
 	return &runLiveSnapshot{
-		Runner: snap.Runner, Content: content, Thinking: thinking,
+		Runner: snap.Runner, Content: content, Messages: slices.Clone(snap.Messages), Thinking: thinking,
 		Step: step, LastSeq: seq, UpdatedAt: now,
 	}
 }
@@ -104,10 +106,16 @@ func (s *HubService) liveCatchupEvents(ctx context.Context, runID string) []doma
 			Event: protocol.BridgeEvent{Type: protocol.EventThinking, ReqID: runID, Step: live.Step, Content: live.Thinking, Timestamp: ts},
 		})
 	}
+	for _, msg := range live.Messages {
+		out = append(out, domain.RunEventRecord{
+			Seq: 0, RunID: runID, EventType: protocol.EventMessageCommit, CreatedAt: nonZeroTime(msg.Timestamp, ts),
+			Event: protocol.BridgeEvent{Type: protocol.EventMessageCommit, ReqID: runID, Step: msg.Step, MessageID: msg.ID, MessageKind: msg.Kind, Content: msg.Content, Timestamp: nonZeroTime(msg.Timestamp, ts)},
+		})
+	}
 	if strings.TrimSpace(live.Content) != "" {
 		out = append(out, domain.RunEventRecord{
 			Seq: 0, RunID: runID, EventType: protocol.EventDelta, CreatedAt: ts,
-			Event: protocol.BridgeEvent{Type: protocol.EventDelta, ReqID: runID, Content: live.Content, Timestamp: ts},
+			Event: protocol.BridgeEvent{Type: protocol.EventDelta, ReqID: runID, MessageID: live.MessageID, Content: live.Content, Timestamp: ts},
 		})
 	}
 	return out
@@ -179,12 +187,20 @@ func (s *HubService) notifyParentSubAgentStarted(ns, parentRunID, childRunID, wo
 }
 
 type openToolSpan struct {
-	idx, step int
-	name      string
-	startAt   time.Time
+	idx, step  int
+	name       string
+	toolCallID string
+	startAt    time.Time
 }
 
-func matchOpenToolSpan(open []openToolSpan, step int, tool string) int {
+func matchOpenToolSpan(open []openToolSpan, step int, tool, toolCallID string) int {
+	if toolCallID != "" {
+		if m := slices.IndexFunc(open, func(ot openToolSpan) bool {
+			return ot.toolCallID == toolCallID
+		}); m >= 0 {
+			return m
+		}
+	}
 	if step > 0 {
 		if m := slices.IndexFunc(open, func(ot openToolSpan) bool {
 			return ot.step == step && (ot.name == tool || tool == "")

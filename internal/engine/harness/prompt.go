@@ -38,7 +38,9 @@ const harnessDirectWebSearchHint = "Native server-side web search is enabled on 
 
 const harnessSandboxEfficiencyHint = "Sandbox tool efficiency: combine related lookups, filters, aggregations, edge-case checks, and sample rows into a single shell command or script instead of running many tiny sequential probes. Once you have the verified facts needed to answer accurately, stop calling tools and respond directly."
 
-const harnessToolDisciplineHint = "Tool execution discipline: when invoking tools, emit the tool calls directly without writing preamble, progress commentary, or partial answers before tool execution finishes. Write the final response only after all required tool calls complete."
+const harnessProgressReplyHint = "Progress communication: for simple questions that need no tools, answer directly. When a task requires tools, write one brief, natural sentence in the user's language stating your immediate next action before your first tool call, and add concise progress notes only at meaningful stage transitions on long tasks (never narrate every minor read or repeat tool names mechanically)."
+
+const harnessStructuredToolHint = "Tool execution discipline: when invoking tools while structured output is required, emit the tool calls directly without writing preamble, progress commentary, or partial answers before tool execution finishes."
 
 func normalizeSkills(in []SkillDoc) []SkillDoc {
 	if len(in) == 0 {
@@ -121,7 +123,11 @@ func buildSystemPrompt(req TurnRequest, skills []SkillDoc, memories []protocol.B
 		parts = append(parts, harnessSandboxEfficiencyHint)
 	}
 	if hasSandboxTools || len(skills) > 0 || len(memories) > 0 || len(req.MCPServers) > 0 || len(req.CollabTools) > 0 {
-		parts = append(parts, harnessToolDisciplineHint)
+		if req.ResponseFormat != nil && strings.TrimSpace(req.ResponseFormat.Type) != "" && !strings.EqualFold(strings.TrimSpace(req.ResponseFormat.Type), "text") {
+			parts = append(parts, harnessStructuredToolHint)
+		} else if !req.SuppressProgressPrompt {
+			parts = append(parts, harnessProgressReplyHint)
+		}
 	}
 	for i := range parts {
 		parts[i] = strings.TrimSpace(parts[i])

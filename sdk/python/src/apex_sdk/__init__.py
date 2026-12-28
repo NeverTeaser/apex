@@ -32,6 +32,7 @@ from .types import (
     ToolApproval,
     TranscriptMessage,
     TranscriptStep,
+    TurnMessage,
     UpsertWebhookRequest,
     Webhook,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "ResponseFormat",
     "TranscriptStep",
     "TranscriptMessage",
+    "TurnMessage",
     "InvokeResult",
     "StreamEvent",
     "TaskSessionSummary",

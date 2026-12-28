@@ -111,29 +111,33 @@ type MemoryDreamJob struct {
 
 // SessionConfig holds per-session configuration for reused-instance sessions (environment, memories, env overrides, tools, step budget).
 type SessionConfig struct {
-	Title               string            `json:"title,omitempty"`
-	WorkspaceName       string            `json:"workspace_name,omitempty"`
-	SandboxIsolation    string            `json:"sandbox_isolation,omitempty"`
-	MemoryIDs           []string          `json:"memory_ids,omitempty"`
-	EnvProfileIDs       []string          `json:"env_profile_ids,omitempty"`
-	ExtraEnv            map[string]string `json:"extra_env,omitempty"`
-	SkillIDs            []string          `json:"skill_ids,omitempty"`
-	MCPBindings         []MCPBinding      `json:"mcp_bindings,omitempty"`
-	SystemPrompt        string            `json:"system_prompt,omitempty"`
-	SystemPromptMode    string            `json:"system_prompt_mode,omitempty"`
-	CollabEnabled       *bool             `json:"collab_enabled,omitempty"`
-	CollabAllowedAgents []string          `json:"collab_allowed_agents,omitempty"`
-	ModelConfigID       string            `json:"model_config_id,omitempty"`
-	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
-	MaxSteps            int               `json:"max_steps,omitempty"`
-	SnapshotKey         string            `json:"snapshot_key,omitempty"`
-	SnapshotSize        int64             `json:"snapshot_size,omitempty"`
-	SnapshotSHA256      string            `json:"snapshot_sha256,omitempty"`
-	SnapshotDirty       bool              `json:"snapshot_dirty,omitempty"`
-	SnapshotUpdatedAt   *time.Time        `json:"snapshot_updated_at,omitempty"`
-	CompactionSummary   string            `json:"compaction_summary,omitempty"`
-	CompactedBefore     *time.Time        `json:"compacted_before,omitempty"`
-	CompactionCount     int               `json:"compaction_count,omitempty"`
+	Title                string            `json:"title,omitempty"`
+	WorkspaceName        string            `json:"workspace_name,omitempty"`
+	SandboxIsolation     string            `json:"sandbox_isolation,omitempty"`
+	MemoryIDs            []string          `json:"memory_ids,omitempty"`
+	EnvProfileIDs        []string          `json:"env_profile_ids,omitempty"`
+	ExtraEnv             map[string]string `json:"extra_env,omitempty"`
+	SkillIDs             []string          `json:"skill_ids,omitempty"`
+	MCPBindings          []MCPBinding      `json:"mcp_bindings,omitempty"`
+	SystemPrompt         string            `json:"system_prompt,omitempty"`
+	SystemPromptMode     string            `json:"system_prompt_mode,omitempty"`
+	CollabEnabled        *bool             `json:"collab_enabled,omitempty"`
+	CollabAllowedAgents  []string          `json:"collab_allowed_agents,omitempty"`
+	ModelConfigID        string            `json:"model_config_id,omitempty"`
+	ReasoningEffort      string            `json:"reasoning_effort,omitempty"`
+	MaxSteps             int               `json:"max_steps,omitempty"`
+	SnapshotKey          string            `json:"snapshot_key,omitempty"`
+	SnapshotSize         int64             `json:"snapshot_size,omitempty"`
+	SnapshotSHA256       string            `json:"snapshot_sha256,omitempty"`
+	SnapshotDirty        bool              `json:"snapshot_dirty,omitempty"`
+	SnapshotUpdatedAt    *time.Time        `json:"snapshot_updated_at,omitempty"`
+	SandboxLeaseGen      int64             `json:"sandbox_lease_gen,omitempty"`
+	SandboxStartupDone   bool              `json:"sandbox_startup_done,omitempty"`
+	SandboxRecoveryState string            `json:"sandbox_recovery_state,omitempty"`
+	SandboxRecoveryError string            `json:"sandbox_recovery_error,omitempty"`
+	CompactionSummary    string            `json:"compaction_summary,omitempty"`
+	CompactedBefore      *time.Time        `json:"compacted_before,omitempty"`
+	CompactionCount      int               `json:"compaction_count,omitempty"`
 }
 
 // SessionSnapshotResult summarizes a session workspace snapshot save and optional sandbox suspension.
