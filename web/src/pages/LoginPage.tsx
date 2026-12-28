@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
-  AlertCircle, ArrowRight, BookOpen, Cpu, Eye, EyeOff, GitBranch,
-  Languages, Loader2, Lock, Moon, ShieldCheck, Sun, User as UserIcon,
+  AlertCircle, ArrowRight, BookOpen, Eye, EyeOff,
+  Languages, Loader2, Lock, Moon, Sun, User as UserIcon,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { hubAPI } from '../lib/api';
@@ -48,95 +48,30 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
     }
   };
 
-  const capabilities = [
-    {
-      icon: Cpu,
-      tag: 'RUNTIME',
-      title: t('隔离沙箱运行时', 'Isolated Sandbox Runtimes'),
-      detail: t('内置 ReAct、OMP、Pi、ACP 与自定义 CLI-JSON 运行时，支持热快照秒级唤醒', 'Built-in ReAct, OMP, Pi, ACP, and CLI-JSON runtimes with warm snapshot wake'),
-    },
-    {
-      icon: ShieldCheck,
-      tag: 'EGRESS',
-      title: t('出网网关与零密钥泄露', 'Policy Egress & Credential Isolation'),
-      detail: t('统一域名白名单与凭证代注入，高危工具执行触发实时人工审批拦截', 'Domain allowlists, proxy credential injection, and real-time HITL tool approvals'),
-    },
-    {
-      icon: GitBranch,
-      tag: 'OBSERVE',
-      title: t('三泳道轨迹与多智能体协同', '3-Lane Trajectories & Swarm Teams'),
-      detail: t('逐帧追踪模型推理、工具调用与成本消耗，原生支持多 Agent 并行编排', 'Inspect reasoning, tool spans, and token cost per run alongside multi-agent swarms'),
-    },
-  ];
-
   return (
     <div className="flex min-h-screen w-screen overflow-hidden bg-white text-zinc-900 dark:bg-[#12151E] dark:text-zinc-100">
       {/* Left Architectural Obsidian Brand Panel */}
       <section
-        className="relative hidden flex-1 flex-col justify-between overflow-hidden bg-[#090B10] p-12 text-zinc-100 lg:flex xl:p-16"
+        className="relative hidden flex-1 flex-col justify-center overflow-hidden bg-[#090B10] px-14 py-12 text-zinc-100 lg:flex xl:px-20"
         style={{
-          backgroundImage: 'radial-gradient(680px circle at 18% 16%, rgba(99, 102, 241, 0.16), transparent 62%), radial-gradient(520px circle at 86% 84%, rgba(79, 70, 229, 0.10), transparent 60%)',
+          backgroundImage: 'radial-gradient(640px circle at 18% 46%, rgba(99, 102, 241, 0.14), transparent 62%)',
         }}
       >
-        <div className="relative z-10 flex items-center gap-2.5">
-          <BrandMark className="h-[20px] w-auto shrink-0 text-white" />
-          <span className="text-[15px] font-semibold tracking-[-0.02em] text-white">{brandName}</span>
-        </div>
+        <BrandMark className="pointer-events-none absolute -right-24 -bottom-24 h-[400px] w-auto text-white/[0.03]" />
 
-        <div className="relative z-10 my-auto max-w-xl space-y-8">
-          <div className="space-y-3.5">
-            <h2 className="text-[36px] leading-[1.12] font-semibold tracking-[-0.035em] text-white">
-              {t('自主智能体的云端执行控制面', 'Cloud Execution Control Plane for Autonomous Agents')}
-            </h2>
-            <p className="max-w-lg text-[14.5px] leading-relaxed text-[#A5ACBC]">
-              {t(
-                '统一编排模型、隔离沙箱、连接器、记忆与多智能体团队，用工程级可观测性交付生产可用 AI Agent。',
-                'Orchestrate models, isolated sandboxes, connectors, memories, and multi-agent teams with production-grade observability.',
-              )}
-            </p>
-          </div>
-
-          {/* Product-Native Architecture Panel */}
-          <div className="overflow-hidden rounded-xl border border-white/[0.09] bg-[#11141E]/95">
-            <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-2.5 font-mono text-[11.5px] text-[#9EA6B8]">
-              <span className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                <span>control-plane.pipeline</span>
-              </span>
-              <span className="text-indigo-300">v1.0 · Ready</span>
-            </div>
-            <div className="divide-y divide-white/[0.06]">
-              {capabilities.map((cap) => {
-                const Icon = cap.icon;
-                return (
-                  <div key={cap.tag} className="flex items-start gap-3.5 px-4 py-3.5">
-                    <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-indigo-400/20 bg-indigo-500/12 text-indigo-300">
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13.5px] font-medium text-zinc-100">{cap.title}</span>
-                        <span className="rounded-sm border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.2 font-mono text-[10.5px] text-[#A5ACBC]">
-                          {cap.tag}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[12.5px] leading-relaxed text-[#9EA6B8]">{cap.detail}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex items-center justify-between font-mono text-[11.5px] text-[#939BAC]">
-          <span>Action JSON-RPC v1 · A2A v1.0 · OpenAI API</span>
-          <span>Agent Control Plane</span>
+        <div className="relative z-10 max-w-md">
+          <BrandMark className="h-9 w-auto text-white" />
+          <h2 className="mt-7 text-[36px] leading-[1.12] font-semibold tracking-[-0.03em] text-white">
+            {brandName}
+          </h2>
+          <p className="mt-3 text-[15px] leading-relaxed text-[#A5ACBC]">
+            {t('智能体执行平台', 'Agent Execution Platform')}
+          </p>
         </div>
       </section>
 
       {/* Right Sign-In Column */}
-      <section className="relative flex min-h-screen w-full shrink-0 flex-col justify-between border-l border-zinc-200/80 bg-white px-6 py-6 sm:px-10 lg:w-[460px] xl:w-[500px] dark:border-white/[0.08] dark:bg-[#12151E]">
+      <section className="relative flex min-h-screen w-full shrink-0 flex-col border-l border-zinc-200/80 bg-white px-6 py-6 sm:px-10 lg:w-[460px] xl:w-[500px] dark:border-white/[0.08] dark:bg-[#12151E]">
         <div className="flex items-center justify-between lg:justify-end">
           <div className="flex items-center gap-2.5 lg:hidden">
             <BrandMark className="h-[18px] w-auto shrink-0 text-zinc-950 dark:text-zinc-50" />
@@ -175,15 +110,10 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
           </div>
         </div>
 
-        <div className="mx-auto my-auto w-full max-w-[348px] py-10">
-          <div className="mb-8">
-            <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.025em] text-zinc-950 dark:text-zinc-50">
-              {t('登录控制台', 'Sign in to console')}
-            </h1>
-            <p className="mt-2 text-[13.5px] text-zinc-500 dark:text-zinc-400">
-              {t('输入工作区账号密码以继续访问', 'Enter your workspace credentials to continue')}
-            </p>
-          </div>
+        <div className="mx-auto flex w-full max-w-[348px] flex-1 flex-col justify-center pb-10">
+          <h1 className="mb-7 text-[24px] leading-tight font-semibold tracking-[-0.025em] text-zinc-950 dark:text-zinc-50">
+            {t('登录控制台', 'Sign in')}
+          </h1>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -253,17 +183,12 @@ export function LoginPage({ brandName = 'Apex', theme, onToggleTheme, onOpenDocs
                 </>
               ) : (
                 <>
-                  <span>{t('登录', 'Sign In')}</span>
+                  <span>{t('登录', 'Sign in')}</span>
                   <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </>
               )}
             </button>
           </form>
-        </div>
-
-        <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-          <span>{t('受租户隔离与 RBAC 保护', 'Protected by tenant isolation & RBAC')}</span>
-          <span className="font-mono">HTTPS / Bearer</span>
         </div>
       </section>
     </div>
