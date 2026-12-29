@@ -308,6 +308,7 @@ func (s *HubService) deleteHarnessAgent(ctx context.Context, ns, name string) (b
 		s.hub.DisconnectBridge(ns, a.SandboxTaskName)
 		_ = s.ax.DeleteTask(ctx, ns, a.SandboxTaskName)
 	}
+	s.deleteSessionSnapshotObject(ctx, ns, name, sharedAgentSnapshotSessionID)
 	if ls, ok := s.lazySandboxStore(); ok && s.ax != nil {
 		if leases, lerr := ls.ListSessionSandboxesForTask(ctx, ns, name); lerr == nil {
 			for _, l := range leases {

@@ -224,4 +224,14 @@ func TestTurnMessagesAndSandboxFencingIntegration(t *testing.T) {
 	cfg2, err := s.GetSessionConfig(ctx, "default", "agent-a", "s1")
 	h.noErr(err)
 	h.chk(cfg2 != nil && cfg2.SandboxLeaseGen == 2 && cfg2.SandboxStartupDone, "cfg2=%+v", cfg2)
+
+	// Shared harness agent snapshot dirty/meta roundtrip.
+	h.noErr(s.MarkHarnessSnapshotDirty(ctx, "default", "agent-a"))
+	ha1, err := s.GetHarnessAgent(ctx, "default", "agent-a")
+	h.noErr(err)
+	h.chk(ha1 != nil && ha1.SnapshotDirty, "expected ha1.SnapshotDirty=true, got %+v", ha1)
+	h.noErr(s.SaveHarnessSnapshotMeta(ctx, "default", "agent-a", "_session_snapshots/default/agent-a/shared.tar.gz", time.Now().UTC()))
+	ha2, err := s.GetHarnessAgent(ctx, "default", "agent-a")
+	h.noErr(err)
+	h.chk(ha2 != nil && !ha2.SnapshotDirty && ha2.SnapshotKey == "_session_snapshots/default/agent-a/shared.tar.gz" && ha2.SnapshotUpdatedAt != nil, "ha2=%+v", ha2)
 }

@@ -56,6 +56,16 @@ type lazySandboxExecutor struct {
 	mu          sync.Mutex
 	boundTask   string
 	boundShared bool
+	mutated     bool
+}
+
+func (e *lazySandboxExecutor) checkpointTarget() (sbTask string, shared bool, mutated bool) {
+	if e == nil {
+		return "", false, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.boundTask, e.boundShared, e.mutated
 }
 
 const sandboxTouchCacheTTL = 20 * time.Second
@@ -196,9 +206,16 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 				continue
 			}
 			e.svc.touchLazySandbox(ctx, e.ha, req.SessionID, sbTask, sharedAgent)
-			if !sharedAgent && isWorkspaceMutatingTool(req.ToolName) {
-				if ss, ok := e.svc.meta.(sessionSnapshotStore); ok {
-					_ = ss.MarkSessionSnapshotDirty(ctx, e.ha.Atespace, e.ha.Name, defaultStr(req.SessionID, "default"))
+			if isWorkspaceMutatingTool(req.ToolName) {
+				e.mu.Lock()
+				e.mutated = true
+				e.mu.Unlock()
+				if !sharedAgent {
+					if ss, ok := e.svc.meta.(sessionSnapshotStore); ok {
+						_ = ss.MarkSessionSnapshotDirty(ctx, e.ha.Atespace, e.ha.Name, defaultStr(req.SessionID, "default"))
+					}
+				} else {
+					e.svc.markHarnessSnapshotDirty(ctx, ns, e.ha.Name)
 				}
 			}
 			code := 0
@@ -236,12 +253,14 @@ func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAg
 	now := time.Now().UTC()
 
 	sessWS, isolation, snapKey := "", "", ""
+	var sessSnapAt *time.Time
 	sessStartupDone := false
 	if scStore, ok := s.meta.(sessionConfigStore); ok {
 		if sc, err := scStore.GetSessionConfig(ctx, ns, ha.Name, sid); err == nil && sc != nil {
 			sessWS = strings.TrimSpace(sc.WorkspaceName)
 			isolation = strings.TrimSpace(sc.SandboxIsolation)
 			snapKey = strings.TrimSpace(sc.SnapshotKey)
+			sessSnapAt = sc.SnapshotUpdatedAt
 			sessStartupDone = sc.SandboxStartupDone
 		}
 	}
@@ -253,7 +272,7 @@ func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAg
 	sameAsAgentWS := sessWS == "" || sessWS == agentWS
 	useSharedAgentSandbox := !hasEndUser && !differentPlatformUser && sameAsAgentWS && isolation != "session" && isolation != "persistent"
 	if useSharedAgentSandbox {
-		sbTask, err := s.acquirePersistentAgentSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, now, onStatus)
+		sbTask, err := s.acquirePersistentAgentSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, sessSnapAt, now, onStatus)
 		return sbTask, true, err
 	}
 	persistentSession := isolation == "persistent" || (!hasEndUser && !differentPlatformUser && isolation != "session" && sessWS != "")
@@ -261,7 +280,21 @@ func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAg
 	return sbTask, false, err
 }
 
-func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, now time.Time, onStatus func(string)) (string, error) {
+func pickSharedRestoreSnapshot(sid, sessKey string, sessAt *time.Time, agentKey string, agentAt *time.Time) (key, sourceSID string) {
+	sessKey, agentKey = strings.TrimSpace(sessKey), strings.TrimSpace(agentKey)
+	if sessKey == "" {
+		return agentKey, sharedAgentSnapshotSessionID
+	}
+	if agentKey == "" {
+		return sessKey, sid
+	}
+	if agentAt != nil && (sessAt == nil || agentAt.After(*sessAt)) {
+		return agentKey, sharedAgentSnapshotSessionID
+	}
+	return sessKey, sid
+}
+
+func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, sessSnapAt *time.Time, now time.Time, onStatus func(string)) (string, error) {
 	unlock := s.lazyAcquireLocks.Lock("agent:" + ns + ":" + ha.Name)
 	defer unlock()
 
@@ -269,13 +302,16 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 	sbTask := strings.TrimSpace(ha.SandboxTaskName)
 	sbState := strings.TrimSpace(ha.SandboxState)
 	startupDone := ha.SandboxStartupDone
+	agentSnapKey, agentSnapAt := strings.TrimSpace(ha.SnapshotKey), ha.SnapshotUpdatedAt
 	if hasStore {
 		if fresh, err := ls.GetHarnessAgent(ctx, ns, ha.Name); err == nil && fresh != nil {
 			sbTask = strings.TrimSpace(fresh.SandboxTaskName)
 			sbState = strings.TrimSpace(fresh.SandboxState)
 			startupDone = fresh.SandboxStartupDone
+			agentSnapKey, agentSnapAt = strings.TrimSpace(fresh.SnapshotKey), fresh.SnapshotUpdatedAt
 		}
 	}
+	restoreKey, restoreSID := pickSharedRestoreSnapshot(sid, snapKey, sessSnapAt, agentSnapKey, agentSnapAt)
 	if sbTask != "" && sbState != "suspending" {
 		if online, _, _ := s.hub.IsOnline(ns, sbTask); online {
 			if hasStore {
@@ -297,7 +333,7 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 					s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 				}
 				s.markSandboxTouched(ns, sbTask)
-				if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", true, startupDone, onStatus); rerr != nil {
+				if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", "", true, startupDone, onStatus); rerr != nil {
 					return "", rerr
 				}
 				return sbTask, nil
@@ -311,7 +347,7 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 				s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 			}
 			s.markSandboxTouched(ns, warmTask)
-			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, true, false, onStatus); rerr != nil {
+			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, restoreKey, restoreSID, true, false, onStatus); rerr != nil {
 				return "", rerr
 			}
 			return warmTask, nil
@@ -340,7 +376,7 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 		s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 	}
 	s.markSandboxTouched(ns, sbTask)
-	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, true, false, onStatus); rerr != nil {
+	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, restoreKey, restoreSID, true, false, onStatus); rerr != nil {
 		return "", rerr
 	}
 	return sbTask, nil
@@ -382,7 +418,7 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 					}
 					if renewed, rerr := ls.RenewSessionSandbox(ctx, ns, ha.Name, sid, sbTask, now); rerr == nil && renewed {
 						s.markSandboxTouched(ns, sbTask)
-						if serr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", false, startupDone, onStatus); serr != nil {
+						if serr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", "", false, startupDone, onStatus); serr != nil {
 							return "", serr
 						}
 						return sbTask, nil
@@ -402,7 +438,7 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 				}
 			}
 			s.markSandboxTouched(ns, warmTask)
-			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, false, false, onStatus); rerr != nil {
+			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, sid, false, false, onStatus); rerr != nil {
 				return "", rerr
 			}
 			return warmTask, nil
@@ -427,7 +463,7 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 		}
 	}
 	s.markSandboxTouched(ns, sbTask)
-	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, false, false, onStatus); rerr != nil {
+	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, sid, false, false, onStatus); rerr != nil {
 		return "", rerr
 	}
 	return sbTask, nil
