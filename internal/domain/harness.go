@@ -40,6 +40,9 @@ type HarnessAgent struct {
 	SandboxStartupDone   bool              `json:"sandbox_startup_done,omitempty"`
 	SandboxRecoveryState string            `json:"sandbox_recovery_state,omitempty"`
 	SandboxRecoveryError string            `json:"sandbox_recovery_error,omitempty"`
+	SnapshotKey          string            `json:"snapshot_key,omitempty"`
+	SnapshotDirty        bool              `json:"snapshot_dirty,omitempty"`
+	SnapshotUpdatedAt    *time.Time        `json:"snapshot_updated_at,omitempty"`
 	MaxSteps             int               `json:"max_steps,omitempty"`
 	ContextMaxTurns      int               `json:"context_max_turns,omitempty"`
 	ConfigVersion        int64             `json:"config_version"`

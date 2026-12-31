@@ -5,8 +5,37 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NeverTeaser/apex/internal/bridge/runner/builtin"
 	"github.com/NeverTeaser/apex/internal/domain"
 )
+
+type harnessSnapshotStore interface {
+	MarkHarnessSnapshotDirty(ctx context.Context, atespace, name string) error
+	SaveHarnessSnapshotMeta(ctx context.Context, atespace, name, key string, updatedAt time.Time) error
+}
+
+func (e *lazySandboxExecutor) checkpointTarget() (sbTask string, shared, mutated bool) {
+	if e == nil {
+		return "", false, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.boundTask, e.boundShared, e.mutated
+}
+
+func pickSharedRestoreSnapshot(sid, sessKey string, sessAt *time.Time, agentKey string, agentAt *time.Time) (key, sourceSID string) {
+	sessKey, agentKey = strings.TrimSpace(sessKey), strings.TrimSpace(agentKey)
+	if sessKey == "" {
+		return agentKey, sharedAgentSnapshotSessionID
+	}
+	if agentKey == "" {
+		return sessKey, sid
+	}
+	if agentAt != nil && (sessAt == nil || agentAt.After(*sessAt)) {
+		return agentKey, sharedAgentSnapshotSessionID
+	}
+	return sessKey, sid
+}
 
 type sandboxLeaseFencingStore interface {
 	ClaimPersistentSessionSandbox(ctx context.Context, atespace, taskName, sessionID, sandboxTask string, idleBefore time.Time) (bool, error)
@@ -108,7 +137,7 @@ func (s *HubService) rollbackUnrestoredSandbox(ctx context.Context, ns, taskName
 	}
 }
 
-func (s *HubService) verifySandboxRecoveryReady(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey, recoveryState, recoveryErr string, sharedAgent, startupDone bool, onStatus func(string)) error {
+func (s *HubService) verifySandboxRecoveryReady(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey, snapSID, recoveryState, recoveryErr string, sharedAgent, startupDone bool, onStatus func(string)) error {
 	switch strings.TrimSpace(recoveryState) {
 	case "":
 		return nil
@@ -118,7 +147,7 @@ func (s *HubService) verifySandboxRecoveryReady(ctx context.Context, ns string, 
 		if strings.TrimSpace(snapKey) == "" {
 			return errUnavail("上次工作区快照恢复失败，无法确认数据一致: %s", defaultStr(strings.TrimSpace(recoveryErr), "restore_failed"))
 		}
-		return s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, sharedAgent, startupDone, onStatus)
+		return s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, snapSID, sharedAgent, startupDone, onStatus)
 	default:
 		return nil
 	}
@@ -174,6 +203,61 @@ func (s *HubService) claimPersistentSessionSandbox(ctx context.Context, ns, task
 	return err == nil && claimed
 }
 
+func (s *HubService) markHarnessSnapshotDirty(ctx context.Context, ns, name string) {
+	if hs, ok := s.meta.(harnessSnapshotStore); ok && name != "" {
+		_ = hs.MarkHarnessSnapshotDirty(ctx, ns, name)
+		s.invalidateHarnessAgentCache(ctx, ns, name)
+	}
+}
+
+func (s *HubService) saveSharedAgentSnapshotBestEffort(ctx context.Context, ns, taskName, sbTask string) bool {
+	if s.store == nil || sbTask == "" {
+		return true
+	}
+	ns = s.normalizeAtespace(ns)
+	if online, _, _ := s.hub.IsOnline(ns, sbTask); !online {
+		return false
+	}
+	unlock := s.lazyAcquireLocks.Lock("snap:" + ns + ":" + sbTask)
+	defer unlock()
+	if online, _, _ := s.hub.IsOnline(ns, sbTask); !online {
+		return false
+	}
+	sctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	out, code, err := s.dispatchInternalToolExec(sctx, ns, sbTask, taskName, sharedAgentSnapshotSessionID, builtin.InternalToolSnapshotSave, s.signedSnapshotToolArgs("put", ns, taskName, sharedAgentSnapshotSessionID), nil, 20)
+	if err != nil || code != 0 {
+		s.log.Warn("save shared agent snapshot failed", "atespace", ns, "task", taskName, "sandbox", sbTask, "code", code, "err", err, "out", out)
+		return false
+	}
+	return true
+}
+
+func (s *HubService) scheduleTurnSandboxCheckpoint(ns, taskName, sid, sbTask string, sharedAgent bool) {
+	if s.store == nil || sbTask == "" {
+		return
+	}
+	ns = s.normalizeAtespace(ns)
+	sid = defaultStr(strings.TrimSpace(sid), "default")
+	s.goBackground(func() {
+		ctx, cancel := s.backgroundContext(25 * time.Second)
+		defer cancel()
+		if sharedAgent {
+			_ = s.saveSharedAgentSnapshotBestEffort(ctx, ns, taskName, sbTask)
+			return
+		}
+		if online, _, _ := s.hub.IsOnline(ns, sbTask); !online {
+			return
+		}
+		unlock := s.lazyAcquireLocks.Lock("snap:" + ns + ":" + sbTask)
+		defer unlock()
+		if online, _, _ := s.hub.IsOnline(ns, sbTask); !online {
+			return
+		}
+		_, _, _ = s.dispatchInternalToolExec(ctx, ns, sbTask, taskName, sid, builtin.InternalToolSnapshotSave, s.signedSnapshotToolArgs("put", ns, taskName, sid), nil, 20)
+	})
+}
+
 // ReapIdleLazySandboxesOnce suspends idle persistent agent sandboxes and destroys idle ephemeral session sandboxes.
 // It honors tiered idle thresholds (persistent vs ephemeral), per-tenant policies, active cross-replica refs, and pinned background jobs.
 func (s *HubService) ReapIdleLazySandboxesOnce(ctx context.Context) (suspended, deleted int) {
@@ -222,6 +306,9 @@ func (s *HubService) ReapIdleLazySandboxesOnce(ctx context.Context) (suspended, 
 				if s.hub.HasActiveRun(a.Atespace, a.SandboxTaskName) {
 					_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, a.SandboxTaskName, "running", a.SandboxLastUsedAt)
 					continue
+				}
+				if a.SnapshotDirty {
+					_ = s.saveSharedAgentSnapshotBestEffort(ctx, a.Atespace, a.Name, a.SandboxTaskName)
 				}
 				if _, serr := s.ax.SuspendTask(ctx, a.Atespace, a.SandboxTaskName); serr == nil || isNotFoundError(serr) {
 					s.hub.DisconnectBridge(a.Atespace, a.SandboxTaskName)

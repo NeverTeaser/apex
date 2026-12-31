@@ -348,6 +348,98 @@ func TestToolExecutorRejectsStaleLeaseGeneration(t *testing.T) {
 	}
 }
 
+func TestSharedAgentAutomaticSnapshotFallbackAndRecovery(t *testing.T) {
+	adminCtx := testAdminCtx(context.Background())
+	hub := NewSessionHub()
+	meta := testutil.NewMemMeta()
+	store := testutil.NewMemObj()
+	axFake := newLazyMockAX()
+	svc := NewHubService(config.Config{
+		DefaultAtespace: "default", DefaultGatewayName: "platform-ai-gw",
+		PlatformHost: "ax-platform.local", PlatformPort: 8080,
+		LazySandboxIdleSeconds: 60,
+	}, axFake, nil, store, hub, nil, "").WithMetadataStore(meta)
+
+	old := time.Now().UTC().Add(-2 * time.Hour)
+	ha, err := meta.UpsertHarnessAgent(adminCtx, domain.HarnessAgent{
+		ID: "ha-shd", Atespace: "default", Name: "shared-bot",
+		SandboxTaskName: "sb-shared-bot-1234", SandboxState: "running", SandboxLastUsedAt: &old,
+	})
+	if err != nil {
+		t.Fatalf("upsert harness agent: %v", err)
+	}
+	axFake.tasks["default/"+ha.SandboxTaskName] = map[string]any{"metadata": map[string]any{"name": ha.SandboxTaskName}}
+
+	svc.markHarnessSnapshotDirty(adminCtx, "default", ha.Name)
+	fresh, _ := meta.GetHarnessAgent(adminCtx, "default", ha.Name)
+	if fresh == nil || !fresh.SnapshotDirty {
+		t.Fatalf("expected SnapshotDirty=true, got %+v", fresh)
+	}
+
+	sb, unreg := hub.RegisterBridge("default", ha.SandboxTaskName, builtin.ToolExecRunnerName)
+	defer unreg()
+	savedArgsCh := make(chan string, 1)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case dl, ok := <-sb.Downlink:
+				if !ok {
+					return
+				}
+				if dl.ToolName == builtin.InternalToolSnapshotSave {
+					savedArgsCh <- dl.ToolArgs
+					_, _ = svc.PutSessionSnapshot(adminCtx, "default", ha.Name, sharedAgentSnapshotSessionID, []byte("fake-gzip-shared-v1"))
+					code := 0
+					svc.RecordBridgeEvent(context.Background(), protocol.BridgeEvent{
+						Atespace: "default", Task: ha.SandboxTaskName, ReqID: dl.ReqID, ExecID: dl.ExecID,
+						Type: protocol.EventToolExecDone, Tool: dl.ToolName, ExitCode: &code, Content: `{"saved":true,"size":19}`,
+					})
+				}
+			}
+		}
+	}()
+
+	susp, del := svc.ReapIdleLazySandboxesOnce(adminCtx)
+	if susp != 1 || del != 0 {
+		t.Fatalf("expected shared agent suspended=1 deleted=0, got susp=%d del=%d", susp, del)
+	}
+	select {
+	case savedArgs := <-savedArgsCh:
+		if !strings.Contains(savedArgs, sharedAgentSnapshotSessionID) {
+			t.Fatalf("expected shared agent snapshot URL with %q, got %q", sharedAgentSnapshotSessionID, savedArgs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for automatic shared agent snapshot save")
+	}
+
+	// Verify zero synthetic task_sessions row was created for shared agent snapshots.
+	if sc, _ := meta.GetSessionConfig(adminCtx, "default", ha.Name, sharedAgentSnapshotSessionID); sc != nil {
+		t.Fatalf("shared agent snapshot must not pollute task_sessions: %+v", sc)
+	}
+	after, _ := meta.GetHarnessAgent(adminCtx, "default", ha.Name)
+	if after == nil || after.SnapshotKey == "" || after.SnapshotDirty {
+		t.Fatalf("expected harness agent snapshot persisted and clean, got %+v", after)
+	}
+	raw, _, err := svc.GetSessionSnapshot(adminCtx, "default", ha.Name, sharedAgentSnapshotSessionID)
+	if err != nil || string(raw) != "fake-gzip-shared-v1" {
+		t.Fatalf("GetSessionSnapshot(shared) got %q err=%v", string(raw), err)
+	}
+
+	// Verify pickSharedRestoreSnapshot prefers the newer snapshot when both exist.
+	t1 := time.Now().UTC().Add(-time.Minute)
+	t2 := time.Now().UTC()
+	if k, src := pickSharedRestoreSnapshot("s1", "sess-k", &t1, "agent-k", &t2); k != "agent-k" || src != sharedAgentSnapshotSessionID {
+		t.Fatalf("expected newer agent snapshot, got key=%q src=%q", k, src)
+	}
+	if k, src := pickSharedRestoreSnapshot("s1", "sess-k", &t2, "agent-k", &t1); k != "sess-k" || src != "s1" {
+		t.Fatalf("expected newer session snapshot, got key=%q src=%q", k, src)
+	}
+}
+
 func TestPhase0PersistentSaveFailureBlocksSuspendAndLeaseRefRejectsZeroGen(t *testing.T) {
 	adminCtx := testAdminCtx(context.Background())
 	hub := NewSessionHub()

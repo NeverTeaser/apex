@@ -433,8 +433,10 @@ func (m *MemMeta) SaveSessionSnapshotMeta(_ cx, ns, task, sid, key string, size 
 		sid = "default"
 	}
 	k := ns + "/" + task + "/" + sid
+	activeRefs := 0
 	if l, ok := m.SessionSandboxes[k]; ok {
-		l.SnapshotKey, l.SnapshotDirty = key, false
+		activeRefs = l.SandboxActiveRefs
+		l.SnapshotKey, l.SnapshotDirty = key, activeRefs > 0
 		m.SessionSandboxes[k] = l
 	}
 	if m.SessionConfigs == nil {
@@ -442,7 +444,36 @@ func (m *MemMeta) SaveSessionSnapshotMeta(_ cx, ns, task, sid, key string, size 
 	}
 	cfg := m.SessionConfigs[k]
 	ts := updatedAt.UTC()
-	cfg.SnapshotKey, cfg.SnapshotSize, cfg.SnapshotSHA256, cfg.SnapshotDirty, cfg.SnapshotUpdatedAt = key, size, sha, false, &ts
+	cfg.SnapshotKey, cfg.SnapshotSize, cfg.SnapshotSHA256, cfg.SnapshotDirty, cfg.SnapshotUpdatedAt = key, size, sha, activeRefs > 0, &ts
 	m.SessionConfigs[k] = cfg
+	return nil
+}
+func (m *MemMeta) MarkHarnessSnapshotDirty(_ cx, ns, name string) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	k := ns + "/" + name
+	if a, ok := m.HarnessAgents[k]; ok {
+		a.SnapshotDirty = true
+		m.HarnessAgents[k] = a
+	}
+	return nil
+}
+func (m *MemMeta) SaveHarnessSnapshotMeta(_ cx, ns, name, key string, updatedAt time.Time) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	k := ns + "/" + name
+	if a, ok := m.HarnessAgents[k]; ok {
+		ts := updatedAt.UTC()
+		a.SnapshotKey = key
+		a.SnapshotDirty = a.SandboxActiveRefs > 0
+		a.SnapshotUpdatedAt = &ts
+		m.HarnessAgents[k] = a
+	}
 	return nil
 }

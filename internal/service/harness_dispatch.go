@@ -430,4 +430,9 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 			Meta:      meta,
 		})
 	}
+	if le, ok := sbExec.(*lazySandboxExecutor); ok {
+		if sbTask, shared, mutated := le.checkpointTarget(); mutated && sbTask != "" {
+			s.scheduleTurnSandboxCheckpoint(ns, ha.Name, sid, sbTask, shared)
+		}
+	}
 }

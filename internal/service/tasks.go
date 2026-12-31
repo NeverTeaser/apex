@@ -371,6 +371,9 @@ func (s *HubService) SuspendTask(ctx context.Context, atespace, name string) (ma
 			if ha, err := s.getHarnessAgent(ctx, ns, name); err == nil && ha != nil {
 				s.AbortRunningRunsForTask(ctx, ns, name, "实例已休眠")
 				if ha.SandboxTaskName != "" && s.ax != nil {
+					if ha.SnapshotDirty {
+						_ = s.saveSharedAgentSnapshotBestEffort(ctx, ns, name, ha.SandboxTaskName)
+					}
 					s.hub.DisconnectBridge(ns, ha.SandboxTaskName)
 					_, _ = s.ax.SuspendTask(ctx, ns, ha.SandboxTaskName)
 					if hs, ok := s.harnessStore(); ok {

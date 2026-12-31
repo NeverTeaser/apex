@@ -9,18 +9,19 @@ import (
 	"github.com/NeverTeaser/apex/internal/domain"
 )
 
-const harnessAgentCols = `id, atespace, name, description, model_config_id, model, system_prompt, gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled, collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, memory_ids_json, mcp_bindings_json, mcp_json, approval_tools_json, tool_permissions_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at, sandbox_lease_gen, sandbox_active_refs, sandbox_active_jobs, sandbox_startup_done, sandbox_recovery_state, sandbox_recovery_error, max_steps, context_max_turns, config_version, owner_id, owner_username, reasoning_effort, created_at, updated_at`
+const harnessAgentCols = `id, atespace, name, description, model_config_id, model, system_prompt, gateway_name, workspace_name, cpu, memory, image, web_search, collab_enabled, collab_targets_json, tool_mode, enabled_tools_json, skill_ids_json, memory_ids_json, mcp_bindings_json, mcp_json, approval_tools_json, tool_permissions_json, env_json, sandbox_task_name, sandbox_state, sandbox_last_used_at, sandbox_lease_gen, sandbox_active_refs, sandbox_active_jobs, sandbox_startup_done, sandbox_recovery_state, sandbox_recovery_error, COALESCE(snapshot_key,''), COALESCE(snapshot_dirty,FALSE), snapshot_updated_at, max_steps, context_max_turns, config_version, owner_id, owner_username, reasoning_effort, created_at, updated_at`
 
 func scanHarnessAgent(sc rowScanner) (domain.HarnessAgent, error) {
 	var a domain.HarnessAgent
 	var collabRaw, toolsRaw, skillsRaw, memsRaw, mcpsRaw, apprRaw, permRaw, envRaw []byte
-	var lastUsed sql.NullTime
+	var lastUsed, snapUpdated sql.NullTime
 	err := sc.Scan(
 		&a.ID, &a.Atespace, &a.Name, &a.Description, &a.ModelConfigID, &a.Model, &a.SystemPrompt,
 		&a.GatewayName, &a.WorkspaceName, &a.CPU, &a.Memory, &a.Image, &a.WebSearch, &a.CollabEnabled,
 		&collabRaw, &a.ToolMode, &toolsRaw, &skillsRaw, &memsRaw, &mcpsRaw, &a.MCPJSON, &apprRaw, &permRaw, &envRaw,
 		&a.SandboxTaskName, &a.SandboxState, &lastUsed,
 		&a.SandboxLeaseGen, &a.SandboxActiveRefs, &a.SandboxActiveJobs, &a.SandboxStartupDone, &a.SandboxRecoveryState, &a.SandboxRecoveryError,
+		&a.SnapshotKey, &a.SnapshotDirty, &snapUpdated,
 		&a.MaxSteps, &a.ContextMaxTurns, &a.ConfigVersion,
 		&a.OwnerID, &a.OwnerUsername, &a.ReasoningEffort, &a.CreatedAt, &a.UpdatedAt,
 	)
@@ -36,6 +37,10 @@ func scanHarnessAgent(sc rowScanner) (domain.HarnessAgent, error) {
 		if lastUsed.Valid {
 			t := lastUsed.Time.UTC()
 			a.SandboxLastUsedAt = &t
+		}
+		if snapUpdated.Valid {
+			t := snapUpdated.Time.UTC()
+			a.SnapshotUpdatedAt = &t
 		}
 	}
 	return a, err
@@ -196,10 +201,25 @@ func (s *Store) SaveSessionSnapshotMeta(ctx context.Context, atespace, taskName,
 			snapshot_key=EXCLUDED.snapshot_key,
 			snapshot_size=EXCLUDED.snapshot_size,
 			snapshot_sha256=EXCLUDED.snapshot_sha256,
-			snapshot_dirty=FALSE,
+			snapshot_dirty=CASE WHEN task_sessions.sandbox_active_refs > 0 THEN TRUE ELSE FALSE END,
 			snapshot_updated_at=EXCLUDED.snapshot_updated_at,
 			updated_at=NOW()`,
 		defaultStr(atespace, "default"), taskName, defaultStr(sessionID, "default"), key, size, sha, updatedAt.UTC())
+}
+
+func (s *Store) MarkHarnessSnapshotDirty(ctx context.Context, atespace, name string) error {
+	return s.exec(ctx, `UPDATE harness_agents SET snapshot_dirty=TRUE, updated_at=NOW() WHERE atespace=$1 AND name=$2`,
+		defaultStr(atespace, "default"), name)
+}
+
+func (s *Store) SaveHarnessSnapshotMeta(ctx context.Context, atespace, name, key string, updatedAt time.Time) error {
+	return s.exec(ctx, `UPDATE harness_agents
+		SET snapshot_key=$3,
+			snapshot_dirty=CASE WHEN sandbox_active_refs > 0 THEN TRUE ELSE FALSE END,
+			snapshot_updated_at=$4,
+			updated_at=NOW()
+		WHERE atespace=$1 AND name=$2`,
+		defaultStr(atespace, "default"), name, key, updatedAt.UTC())
 }
 
 func (s *Store) ClaimIdleHarnessSandbox(ctx context.Context, atespace, name, sandboxTask string, idleBefore time.Time) (bool, error) {

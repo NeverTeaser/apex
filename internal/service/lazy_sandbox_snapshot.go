@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	sessionSnapshotPrefix   = "_session_snapshots/"
-	MaxSessionSnapshotBytes = 256 << 20
+	sessionSnapshotPrefix        = "_session_snapshots/"
+	sharedAgentSnapshotSessionID = "__shared_agent__"
+	MaxSessionSnapshotBytes      = 256 << 20
 )
 
 type sessionSnapshotStore interface {
@@ -92,7 +93,14 @@ func (s *HubService) PutSessionSnapshot(ctx context.Context, atespace, taskName,
 	if err := s.store.PutObject(ctx, key, "application/gzip", data); err != nil {
 		return domain.SessionSnapshotResult{}, errUp(err)
 	}
-	if ss, ok := s.meta.(sessionSnapshotStore); ok {
+	if sid == sharedAgentSnapshotSessionID {
+		if hs, ok := s.meta.(harnessSnapshotStore); ok {
+			if err := hs.SaveHarnessSnapshotMeta(ctx, ns, taskName, key, now); err != nil {
+				return domain.SessionSnapshotResult{}, errUp(err)
+			}
+			s.invalidateHarnessAgentCache(ctx, ns, taskName)
+		}
+	} else if ss, ok := s.meta.(sessionSnapshotStore); ok {
 		if err := ss.SaveSessionSnapshotMeta(ctx, ns, taskName, sid, key, int64(len(data)), shaHex, now); err != nil {
 			return domain.SessionSnapshotResult{}, errUp(err)
 		}
@@ -114,7 +122,13 @@ func (s *HubService) GetSessionSnapshot(ctx context.Context, atespace, taskName,
 	ns := s.normalizeAtespace(atespace)
 	sid := defaultStr(strings.TrimSpace(sessionID), "default")
 	key := SessionSnapshotObjectKey(ns, taskName, sid)
-	if scStore, ok := s.meta.(sessionConfigStore); ok {
+	if sid == sharedAgentSnapshotSessionID {
+		if ls, ok := s.lazySandboxStore(); ok {
+			if ha, err := ls.GetHarnessAgent(ctx, ns, taskName); err == nil && ha != nil && strings.TrimSpace(ha.SnapshotKey) != "" {
+				key = strings.TrimSpace(ha.SnapshotKey)
+			}
+		}
+	} else if scStore, ok := s.meta.(sessionConfigStore); ok {
 		if cfg, err := scStore.GetSessionConfig(ctx, ns, taskName, sid); err == nil && cfg != nil && strings.TrimSpace(cfg.SnapshotKey) != "" {
 			key = strings.TrimSpace(cfg.SnapshotKey)
 		}
@@ -183,13 +197,14 @@ func (s *HubService) dispatchInternalToolExecWithLease(ctx context.Context, ns, 
 	}
 }
 
-func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey string, sharedAgent, startupDone bool, onStatus func(string)) error {
+func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey, snapSID string, sharedAgent, startupDone bool, onStatus func(string)) error {
 	if snapKey != "" && s.store != nil {
 		if onStatus != nil {
 			onStatus("正在恢复会话工作区快照…")
 		}
+		sourceSID := cmp.Or(strings.TrimSpace(snapSID), sid)
 		rctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		out, code, err := s.dispatchInternalToolExec(rctx, ns, sbTask, ha.Name, sid, builtin.InternalToolSnapshotRestore, s.signedSnapshotToolArgs("get", ns, ha.Name, sid), nil, 40)
+		out, code, err := s.dispatchInternalToolExec(rctx, ns, sbTask, ha.Name, sid, builtin.InternalToolSnapshotRestore, s.signedSnapshotToolArgs("get", ns, ha.Name, sourceSID), nil, 40)
 		cancel()
 		if err != nil || code != 0 {
 			detail := fmt.Sprintf("restore session snapshot failed (code=%d): %v %s", code, err, strings.TrimSpace(out))
