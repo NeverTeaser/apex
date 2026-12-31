@@ -74,28 +74,9 @@ func copilotToolSchemas(canCreateAgent bool) []map[string]any {
 			"web_search":            boolProp("Whether to enable native web search."),
 			"enable_collab":         boolProp("Whether to enable multi-agent delegation."),
 			"collab_allowed_agents": strArrProp("Optional allowed collaborator agent names when enable_collab is true."),
-		}, "name", "goal"))
+		}, "name", "goal"), copilotProposeTeamToolSchema())
 	}
 	return tools
-}
-
-func copilotJSON(v any, maxLen int) string {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprintf(`{"error":%q}`, err.Error())
-	}
-	if maxLen > 0 && len(raw) > maxLen {
-		return string(raw[:maxLen]) + "...(truncated)"
-	}
-	return string(raw)
-}
-
-func truncCopilotStr(s string, maxRunes int) string {
-	r := []rune(strings.TrimSpace(s))
-	if len(r) <= maxRunes {
-		return string(r)
-	}
-	return string(r[:maxRunes]) + "..."
 }
 
 func summarizeTraceNode(n domain.TraceRunNode, depth int) map[string]any {
@@ -151,6 +132,7 @@ func (s *HubService) executeCopilotTool(
 	ns string,
 	canCreateAgent bool,
 	onProposal func(domain.CopilotAgentProposal),
+	onTeamProposal func(domain.CopilotTeamProposal),
 	name, rawArgs string,
 ) (string, int) {
 	switch name {
@@ -285,6 +267,12 @@ func (s *HubService) executeCopilotTool(
 			return "forbidden: developer or admin role is required in this tenant to create agents", 1
 		}
 		return s.copilotProposeAgent(ctx, ns, rawArgs, onProposal)
+
+	case "platform_propose_team":
+		if !canCreateAgent {
+			return "forbidden: developer or admin role is required in this tenant to create teams", 1
+		}
+		return s.copilotProposeTeam(ctx, ns, rawArgs, onTeamProposal)
 
 	default:
 		return fmt.Sprintf("unknown platform tool %q", name), 1

@@ -64,7 +64,7 @@ func TestEnsureTenantCredentialPolicyPreservesExistingAndIdempotent(t *testing.T
 	if parsed.Policies[1].Atespace != "ai-infra" || parsed.Policies[1].SecretSelector.MatchLabels[LabelTenantScope] != "ai-infra" {
 		t.Fatalf("unexpected tenant policy: %+v", parsed.Policies[1])
 	}
-	if parsed.Policies[2].Atespace != "ai-infra" || parsed.Policies[2].SecretSelector.MatchLabels[LabelSharedCredential] != "true" {
+	if parsed.Policies[2].Atespace != "ai-infra" || parsed.Policies[2].SecretSelector.MatchLabels[LabelSharedScope] != "true" {
 		t.Fatalf("unexpected shared policy: %+v", parsed.Policies[2])
 	}
 
@@ -121,7 +121,7 @@ func TestScopedCredentialSecretAndLabelPatch(t *testing.T) {
 	if err := cli.UpsertScopedCredentialSecret(context.Background(), "default", "model-ai-infra-ds-creds", "api-key", "sk-1", "ai-infra"); err != nil {
 		t.Fatalf("UpsertScopedCredentialSecret err: %v", err)
 	}
-	if got := secrets["model-ai-infra-ds-creds"]; got[LabelAXCredential] != "true" || got[LabelTenantScope] != "ai-infra" {
+	if got := secrets["model-ai-infra-ds-creds"]; got[LabelAXProvider] != "true" || got[LabelTenantScope] != "ai-infra" {
 		t.Fatalf("unexpected tenant secret labels: %+v", got)
 	}
 
@@ -140,11 +140,11 @@ func TestScopedCredentialSecretAndLabelPatch(t *testing.T) {
 	}
 
 	// Legacy unlabeled secret gets patched to shared cleanly.
-	secrets["platform-ai-creds"] = map[string]string{LabelAXCredential: "true"}
+	secrets["platform-ai-creds"] = map[string]string{LabelAXProvider: "true"}
 	if err := cli.EnsureCredentialSecretLabel(context.Background(), "default", "platform-ai-creds", ScopeShared); err != nil {
 		t.Fatalf("EnsureCredentialSecretLabel shared err: %v", err)
 	}
-	if secrets["platform-ai-creds"][LabelSharedCredential] != "true" {
+	if secrets["platform-ai-creds"][LabelSharedScope] != "true" {
 		t.Fatalf("expected shared label patched, got %+v", secrets["platform-ai-creds"])
 	}
 	// Overwriting a platform-shared secret with a tenant scope must fail.

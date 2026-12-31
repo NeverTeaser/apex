@@ -122,7 +122,17 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	_, _ = w.Write(data) //nolint:gosec // artifact download protected by nosniff + attachment or CSP sandbox
 }
 func (s *Server) handleBridgeUploadArtifact(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	atespace := strings.TrimSpace(q.Get("atespace"))
+	task := strings.TrimSpace(q.Get("task"))
+	rawReqID := strings.TrimSpace(q.Get("req_id"))
+	filename := strings.TrimSpace(q.Get("filename"))
+	if err := s.svc.AuthorizeBridgeArtifactUpload(r.Context(), claims, atespace, task, rawReqID, filename, q.Get("exp"), q.Get("sig")); err != nil {
+		writeDomainError(w, err)
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, 33*1024*1024))
@@ -130,12 +140,10 @@ func (s *Server) handleBridgeUploadArtifact(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	q := r.URL.Query()
-	task := strings.TrimSpace(q.Get("task"))
-	emitReqID := strings.TrimSpace(q.Get("req_id"))
-	if q.Get("emit") == "0" || (emitReqID != "" && s.svc.IsHarnessAgent(r.Context(), q.Get("atespace"), task)) {
+	emitReqID := rawReqID
+	if q.Get("emit") == "0" || (emitReqID != "" && s.svc.IsHarnessAgent(r.Context(), atespace, task)) {
 		emitReqID = ""
 	}
-	art, err := s.svc.StoreArtifact(r.Context(), q.Get("atespace"), task, emitReqID, q.Get("filename"), r.Header.Get("Content-Type"), data)
+	art, err := s.svc.StoreArtifact(r.Context(), atespace, task, emitReqID, filename, r.Header.Get("Content-Type"), data)
 	respond(w, art, err)
 }

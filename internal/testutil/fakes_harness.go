@@ -67,14 +67,22 @@ func (m *MemMeta) UpdateHarnessSandboxState(_ cx, ns, name, sandboxTask, state s
 	}
 	k := ns + "/" + name
 	if a, ok := m.HarnessAgents[k]; ok {
+		if a.SandboxTaskName != sandboxTask {
+			a.SandboxLeaseGen++
+			a.SandboxStartupDone = false
+			a.SandboxActiveRefs = 0
+			a.SandboxActiveJobs = 0
+		}
 		a.SandboxTaskName, a.SandboxState, a.SandboxLastUsedAt, a.UpdatedAt = sandboxTask, state, lastUsed, time.Now().UTC()
 		m.HarnessAgents[k] = a
 	}
 	return nil
 }
 func (m *MemMeta) ListIdleHarnessSandboxes(_ cx, idleBefore time.Time, limit int) ([]domain.HarnessAgent, error) {
+	now := time.Now().UTC()
 	list, _ := gList(&m.Mu, m.HarnessAgents, func(a domain.HarnessAgent) bool {
-		return a.SandboxTaskName != "" && (a.SandboxState == "starting" || a.SandboxState == "running") && a.SandboxLastUsedAt != nil && a.SandboxLastUsedAt.Before(idleBefore)
+		stateOK := a.SandboxState == "starting" || a.SandboxState == "running" || (a.SandboxState == "suspending" && memSuspendingStale(a.SandboxState, a.UpdatedAt, now))
+		return a.SandboxTaskName != "" && stateOK && memRefExpired(a.SandboxActiveRefs, a.SandboxRefUpdatedAt, a.SandboxLastUsedAt, a.UpdatedAt, now) && a.SandboxActiveJobs == 0 && a.SandboxLastUsedAt != nil && a.SandboxLastUsedAt.Before(idleBefore)
 	})
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
@@ -117,21 +125,37 @@ func (m *MemMeta) UpdateSessionSandbox(_ cx, ns, task, sid, sandboxTask string, 
 		ts = *lastUsed
 	}
 	prev := m.SessionSandboxes[k]
-	prev.Atespace, prev.TaskName, prev.SessionID, prev.SandboxTaskName, prev.SandboxLastUsedAt = ns, task, sid, sandboxTask, ts
+	if prev.SandboxTaskName != sandboxTask {
+		prev.SandboxLeaseGen++
+		prev.SandboxStartupDone = false
+		prev.SandboxActiveRefs = 0
+		prev.SandboxRefUpdatedAt = nil
+		prev.SandboxActiveJobs = 0
+	}
+	prev.Atespace, prev.TaskName, prev.SessionID, prev.SandboxTaskName, prev.SandboxState, prev.SandboxLastUsedAt, prev.UpdatedAt = ns, task, sid, sandboxTask, "running", ts, time.Now().UTC()
 	m.SessionSandboxes[k] = prev
 	return nil
 }
 func (m *MemMeta) ListIdleSessionSandboxes(_ cx, idleBefore time.Time, limit int) ([]domain.SessionSandboxLease, error) {
+	now := time.Now().UTC()
 	m.Mu.Lock()
 	var list []domain.SessionSandboxLease
 	for k, l := range m.SessionSandboxes {
-		if l.SandboxTaskName != "" && l.SandboxLastUsedAt.Before(idleBefore) {
+		lastUsed := l.SandboxLastUsedAt
+		if l.SandboxTaskName != "" && memSuspendingStale(l.SandboxState, l.UpdatedAt, now) && memRefExpired(l.SandboxActiveRefs, l.SandboxRefUpdatedAt, &lastUsed, l.UpdatedAt, now) && l.SandboxActiveJobs == 0 && l.SandboxLastUsedAt.Before(idleBefore) {
 			if cfg, ok := m.SessionConfigs[k]; ok {
 				if cfg.SandboxIsolation != "" {
 					l.SandboxIsolation = cfg.SandboxIsolation
 				}
 				if cfg.WorkspaceName != "" && l.WorkspaceName == "" {
 					l.WorkspaceName = cfg.WorkspaceName
+				}
+				if cfg.SnapshotDirty {
+					l.SnapshotDirty = true
+				}
+				if cfg.SandboxRecoveryState != "" {
+					l.SandboxRecoveryState = cfg.SandboxRecoveryState
+					l.SandboxRecoveryError = cfg.SandboxRecoveryError
 				}
 			}
 			list = append(list, l)
@@ -149,17 +173,20 @@ func (m *MemMeta) ClaimIdleHarnessSandbox(_ cx, ns, name, sandboxTask string, id
 	if ns == "" {
 		ns = "default"
 	}
+	now := time.Now().UTC()
 	k := ns + "/" + name
 	a, ok := m.HarnessAgents[k]
-	if !ok || a.SandboxTaskName != sandboxTask || (a.SandboxState != "starting" && a.SandboxState != "running") || a.SandboxLastUsedAt == nil || !a.SandboxLastUsedAt.Before(idleBefore) {
+	stateOK := a.SandboxState == "starting" || a.SandboxState == "running" || (a.SandboxState == "suspending" && memSuspendingStale(a.SandboxState, a.UpdatedAt, now))
+	if !ok || a.SandboxTaskName != sandboxTask || !stateOK || !memRefExpired(a.SandboxActiveRefs, a.SandboxRefUpdatedAt, a.SandboxLastUsedAt, a.UpdatedAt, now) || a.SandboxActiveJobs > 0 || a.SandboxLastUsedAt == nil || !a.SandboxLastUsedAt.Before(idleBefore) {
 		return false, nil
 	}
-	a.SandboxState = "suspending"
-	a.UpdatedAt = time.Now().UTC()
+	a.SandboxState, a.SandboxActiveRefs, a.SandboxRefUpdatedAt = "suspending", 0, nil
+	a.SandboxLeaseGen++
+	a.UpdatedAt = now
 	m.HarnessAgents[k] = a
 	return true, nil
 }
-func (m *MemMeta) ClaimIdleSessionSandbox(_ cx, ns, task, sid, sandboxTask string, idleBefore time.Time) (bool, error) {
+func (m *MemMeta) claimSessionSandboxSuspending(ns, task, sid, sandboxTask string, idleBefore time.Time) (bool, error) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
 	if ns == "" {
@@ -168,13 +195,183 @@ func (m *MemMeta) ClaimIdleSessionSandbox(_ cx, ns, task, sid, sandboxTask strin
 	if sid == "" {
 		sid = "default"
 	}
+	now := time.Now().UTC()
 	k := ns + "/" + task + "/" + sid
 	l, ok := m.SessionSandboxes[k]
-	if !ok || l.SandboxTaskName != sandboxTask || !l.SandboxLastUsedAt.Before(idleBefore) {
+	lastUsed := l.SandboxLastUsedAt
+	if !ok || l.SandboxTaskName != sandboxTask || !memSuspendingStale(l.SandboxState, l.UpdatedAt, now) || !memRefExpired(l.SandboxActiveRefs, l.SandboxRefUpdatedAt, &lastUsed, l.UpdatedAt, now) || l.SandboxActiveJobs > 0 || !l.SandboxLastUsedAt.Before(idleBefore) {
 		return false, nil
 	}
-	delete(m.SessionSandboxes, k)
+	l.SandboxState, l.SandboxActiveRefs, l.SandboxRefUpdatedAt, l.UpdatedAt = "suspending", 0, nil, now
+	l.SandboxLeaseGen++
+	m.SessionSandboxes[k] = l
 	return true, nil
+}
+func (m *MemMeta) ClaimIdleSessionSandbox(_ cx, ns, task, sid, sandboxTask string, idleBefore time.Time) (bool, error) {
+	return m.claimSessionSandboxSuspending(ns, task, sid, sandboxTask, idleBefore)
+}
+func (m *MemMeta) ClaimPersistentSessionSandbox(_ cx, ns, task, sid, sandboxTask string, idleBefore time.Time) (bool, error) {
+	return m.claimSessionSandboxSuspending(ns, task, sid, sandboxTask, idleBefore)
+}
+func (m *MemMeta) AcquireSandboxLeaseRef(_ cx, ns, task, sid, sandboxTask string, sharedAgent bool) (int64, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	if sid == "" {
+		sid = "default"
+	}
+	now := time.Now().UTC()
+	if sharedAgent {
+		k := ns + "/" + task
+		if a, ok := m.HarnessAgents[k]; ok && a.SandboxTaskName == sandboxTask && a.SandboxState != "suspending" && a.SandboxRecoveryState == "" {
+			a.SandboxActiveRefs++
+			if a.SandboxLeaseGen <= 0 {
+				a.SandboxLeaseGen = 1
+			}
+			a.SandboxLastUsedAt, a.SandboxRefUpdatedAt = &now, &now
+			m.HarnessAgents[k] = a
+			return a.SandboxLeaseGen, nil
+		}
+		return 0, nil
+	}
+	k := ns + "/" + task + "/" + sid
+	if l, ok := m.SessionSandboxes[k]; ok && l.SandboxTaskName == sandboxTask && l.SandboxState != "suspending" && l.SandboxRecoveryState == "" {
+		l.SandboxActiveRefs++
+		if l.SandboxLeaseGen <= 0 {
+			l.SandboxLeaseGen = 1
+		}
+		l.SandboxLastUsedAt, l.SandboxRefUpdatedAt = now, &now
+		m.SessionSandboxes[k] = l
+		return l.SandboxLeaseGen, nil
+	}
+	return 0, nil
+}
+func (m *MemMeta) ReleaseSandboxLeaseRef(_ cx, ns, task, sid, sandboxTask string, sharedAgent bool) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	if sid == "" {
+		sid = "default"
+	}
+	now := time.Now().UTC()
+	if sharedAgent {
+		k := ns + "/" + task
+		if a, ok := m.HarnessAgents[k]; ok && a.SandboxTaskName == sandboxTask {
+			a.SandboxActiveRefs = max(0, a.SandboxActiveRefs-1)
+			if a.SandboxActiveRefs == 0 {
+				a.SandboxRefUpdatedAt = nil
+			} else {
+				a.SandboxRefUpdatedAt = &now
+			}
+			a.SandboxLastUsedAt = &now
+			m.HarnessAgents[k] = a
+		}
+		return nil
+	}
+	k := ns + "/" + task + "/" + sid
+	if l, ok := m.SessionSandboxes[k]; ok && l.SandboxTaskName == sandboxTask {
+		l.SandboxActiveRefs = max(0, l.SandboxActiveRefs-1)
+		if l.SandboxActiveRefs == 0 {
+			l.SandboxRefUpdatedAt = nil
+		} else {
+			l.SandboxRefUpdatedAt = &now
+		}
+		l.SandboxLastUsedAt = now
+		m.SessionSandboxes[k] = l
+	}
+	return nil
+}
+func (m *MemMeta) UpdateSandboxActiveJobs(_ cx, ns, sandboxTask string, activeJobs int) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	n := max(activeJobs, 0)
+	now := time.Now().UTC()
+	for k, a := range m.HarnessAgents {
+		if a.Atespace == ns && a.SandboxTaskName == sandboxTask {
+			a.SandboxActiveJobs = n
+			if n > 0 {
+				a.SandboxLastUsedAt = &now
+			}
+			m.HarnessAgents[k] = a
+		}
+	}
+	for k, l := range m.SessionSandboxes {
+		if l.Atespace == ns && l.SandboxTaskName == sandboxTask {
+			l.SandboxActiveJobs = n
+			if n > 0 {
+				l.SandboxLastUsedAt = now
+			}
+			m.SessionSandboxes[k] = l
+		}
+	}
+	return nil
+}
+func (m *MemMeta) MarkSandboxStartupDone(_ cx, ns, task, sid, sandboxTask string, sharedAgent, done bool) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	if sid == "" {
+		sid = "default"
+	}
+	if sharedAgent {
+		k := ns + "/" + task
+		if a, ok := m.HarnessAgents[k]; ok && a.SandboxTaskName == sandboxTask {
+			a.SandboxStartupDone = done
+			m.HarnessAgents[k] = a
+		}
+		return nil
+	}
+	k := ns + "/" + task + "/" + sid
+	if l, ok := m.SessionSandboxes[k]; ok && l.SandboxTaskName == sandboxTask {
+		l.SandboxStartupDone = done
+		m.SessionSandboxes[k] = l
+	}
+	if m.SessionConfigs != nil {
+		if cfg, ok := m.SessionConfigs[k]; ok {
+			cfg.SandboxStartupDone = done
+			m.SessionConfigs[k] = cfg
+		}
+	}
+	return nil
+}
+func (m *MemMeta) SetSandboxRecoveryState(_ cx, ns, task, sid, state, errMsg string, sharedAgent bool) error {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if ns == "" {
+		ns = "default"
+	}
+	if sid == "" {
+		sid = "default"
+	}
+	if sharedAgent {
+		k := ns + "/" + task
+		if a, ok := m.HarnessAgents[k]; ok {
+			a.SandboxRecoveryState, a.SandboxRecoveryError = state, errMsg
+			m.HarnessAgents[k] = a
+		}
+		return nil
+	}
+	k := ns + "/" + task + "/" + sid
+	if l, ok := m.SessionSandboxes[k]; ok {
+		l.SandboxRecoveryState, l.SandboxRecoveryError = state, errMsg
+		m.SessionSandboxes[k] = l
+	}
+	if m.SessionConfigs == nil {
+		m.SessionConfigs = map[string]domain.SessionConfig{}
+	}
+	cfg := m.SessionConfigs[k]
+	cfg.SandboxRecoveryState, cfg.SandboxRecoveryError = state, errMsg
+	m.SessionConfigs[k] = cfg
+	return nil
 }
 func (m *MemMeta) RenewSessionSandbox(_ cx, ns, task, sid, sandboxTask string, lastUsed time.Time) (bool, error) {
 	m.Mu.Lock()
@@ -187,10 +384,12 @@ func (m *MemMeta) RenewSessionSandbox(_ cx, ns, task, sid, sandboxTask string, l
 	}
 	k := ns + "/" + task + "/" + sid
 	l, ok := m.SessionSandboxes[k]
-	if !ok || l.SandboxTaskName != sandboxTask {
+	if !ok || l.SandboxTaskName != sandboxTask || l.SandboxState == "suspending" {
 		return false, nil
 	}
+	l.SandboxState = "running"
 	l.SandboxLastUsedAt = lastUsed.UTC()
+	l.UpdatedAt = time.Now().UTC()
 	m.SessionSandboxes[k] = l
 	return true, nil
 }

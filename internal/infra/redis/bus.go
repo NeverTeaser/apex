@@ -112,14 +112,18 @@ func (b *ClusterBus) Publish(ctx context.Context, env service.ClusterEnvelope) e
 func (b *ClusterBus) Start(ctx context.Context, onMessage func(service.ClusterEnvelope)) error {
 	backoff := time.Second
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			b.setError(nil)
 			return nil
+		default:
 		}
 		err := b.listenOnce(ctx, onMessage)
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			b.setError(nil)
 			return nil
+		default:
 		}
 		b.setError(err)
 		b.log.Warn("redis HA bus disconnected; retrying", "channel", b.channel, "backoff", backoff, "error", err)

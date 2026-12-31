@@ -351,6 +351,13 @@ class ApexClient:
         """Close the client (no-op for stdlib urllib, provided for context manager ergonomics)."""
         return None
 
+    @property
+    def sandbox(self) -> Any:
+        """Return a dedicated SandboxClient backed by this client's transport and credentials."""
+        from .sandbox import SandboxClient
+
+        return SandboxClient(client=self)
+
     def _resolve_timeout(
         self,
         *,
@@ -1435,6 +1442,13 @@ class AsyncApexClient:
 
     async def aclose(self) -> None:
         self._sync.close()
+
+    @property
+    def sandbox(self) -> Any:
+        """Return a dedicated AsyncSandboxClient backed by this client's transport and credentials."""
+        from .sandbox import AsyncSandboxClient
+
+        return AsyncSandboxClient(client=self)
 
     # --- System ---
 

@@ -63,38 +63,85 @@ func (p *Publisher) saveStateLocked() {
 }
 func (p *Publisher) resolvePath(fp string) (string, error) {
 	clean, sep := filepath.Clean(runtime.If(filepath.IsAbs(fp), fp, filepath.Join(p.workspaceDir, fp))), string(os.PathSeparator)
-	if res, err := filepath.EvalSymlinks(clean); err != nil || (clean != p.workspaceDir && !strings.HasPrefix(clean, p.workspaceDir+sep)) || (res != p.resolvedBase && !strings.HasPrefix(res, p.resolvedBase+sep)) {
+	res, err := filepath.EvalSymlinks(clean)
+	if err != nil || (clean != p.workspaceDir && !strings.HasPrefix(clean, p.workspaceDir+sep)) || (res != p.resolvedBase && !strings.HasPrefix(res, p.resolvedBase+sep)) {
 		return "", fmt.Errorf("artifact path %q escapes workspace or symlink invalid (%w)", fp, err)
+	}
+	relClean := strings.TrimPrefix(clean, p.workspaceDir+sep)
+	relRes := strings.TrimPrefix(res, p.resolvedBase+sep)
+	if relClean == ".ax" || strings.HasPrefix(relClean, ".ax"+sep) || relRes == ".ax" || strings.HasPrefix(relRes, ".ax"+sep) {
+		return "", fmt.Errorf("artifact path %q targets restricted internal directory", fp)
 	}
 	return clean, nil
 }
 func (p *Publisher) PublishFile(ctx context.Context, reqID, filePath, customName string) (*protocol.ArtifactInfo, error) {
-	return p.publishFileInternal(ctx, reqID, "", filePath, customName, true)
+	return p.publishFileInternal(ctx, reqID, "", filePath, customName, "", "", true)
 }
 func (p *Publisher) PublishFileForTask(ctx context.Context, reqID, overrideTask, filePath, customName string) (*protocol.ArtifactInfo, error) {
-	return p.publishFileInternal(ctx, reqID, overrideTask, filePath, customName, false)
+	return p.publishFileInternal(ctx, reqID, overrideTask, filePath, customName, "", "", false)
 }
-func (p *Publisher) publishFileInternal(ctx context.Context, reqID, overrideTask, filePath, customName string, emitEvent bool) (*protocol.ArtifactInfo, error) {
+func (p *Publisher) PublishFileForTaskSigned(ctx context.Context, reqID, overrideTask, filePath, customName, exp, sig string) (*protocol.ArtifactInfo, error) {
+	return p.publishFileInternal(ctx, reqID, overrideTask, filePath, customName, exp, sig, false)
+}
+func (p *Publisher) readRegularWorkspaceFile(clean string) ([]byte, os.FileInfo, error) {
+	rel, err := filepath.Rel(p.workspaceDir, clean)
+	if err != nil {
+		return nil, nil, err
+	}
+	relSlash := filepath.ToSlash(rel)
+	if relSlash == "." || strings.HasPrefix(relSlash, "../") {
+		return nil, nil, fmt.Errorf("artifact path %q escapes workspace", clean)
+	}
+	root, err := os.OpenRoot(p.workspaceDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	info, err := root.Stat(relSlash)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid artifact %q: %w", clean, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("artifact %q is not a regular file", clean)
+	}
+	if info.Size() > maxArtifactBytes {
+		return nil, nil, fmt.Errorf("artifact %q exceeds %d bytes", clean, maxArtifactBytes)
+	}
+	f, err := root.Open(relSlash)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxArtifactBytes+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if int64(len(data)) > maxArtifactBytes {
+		return nil, nil, fmt.Errorf("artifact %q exceeds %d bytes", clean, maxArtifactBytes)
+	}
+	return data, info, nil
+}
+func (p *Publisher) publishFileInternal(ctx context.Context, reqID, overrideTask, filePath, customName, exp, sig string, emitEvent bool) (*protocol.ArtifactInfo, error) {
 	clean, err := p.resolvePath(filePath)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(clean)
-	if err != nil || info.IsDir() || info.Size() > maxArtifactBytes {
-		return nil, fmt.Errorf("invalid artifact %q: %w", filePath, err)
-	}
-	data, err := os.ReadFile(clean)
+	data, info, err := p.readRegularWorkspaceFile(clean)
 	if err != nil {
 		return nil, err
 	}
-	return p.publishBytes(ctx, reqID, overrideTask, clean, customName, data, fmt.Sprintf("%x", sha256.Sum256(data)), info, true, emitEvent)
+	return p.publishBytes(ctx, reqID, overrideTask, clean, customName, data, fmt.Sprintf("%x", sha256.Sum256(data)), info, exp, sig, true, emitEvent)
 }
-func (p *Publisher) publishBytes(ctx context.Context, reqID, overrideTask, clean, customName string, data []byte, hashHex string, info os.FileInfo, saveNow, emitEvent bool) (*protocol.ArtifactInfo, error) {
+func (p *Publisher) publishBytes(ctx context.Context, reqID, overrideTask, clean, customName string, data []byte, hashHex string, info os.FileInfo, exp, sig string, saveNow, emitEvent bool) (*protocol.ArtifactInfo, error) {
 	rel, rerr := filepath.Rel(p.outputsDir, clean)
 	fn := strings.TrimLeft(filepath.ToSlash(filepath.Clean("/"+cmp.Or(strings.TrimSpace(customName), runtime.If(rerr == nil && !strings.HasPrefix(rel, ".."), rel, filepath.Base(clean))))), "/")
 	q := url.Values{"atespace": {p.atespace}, "task": {cmp.Or(strings.TrimSpace(overrideTask), p.taskName)}, "req_id": {reqID}, "filename": {fn}, "sha256": {hashHex}}
 	if !emitEvent {
 		q.Set("emit", "0")
+	}
+	if strings.TrimSpace(exp) != "" && strings.TrimSpace(sig) != "" {
+		q.Set("exp", strings.TrimSpace(exp))
+		q.Set("sig", strings.TrimSpace(sig))
 	}
 	hdr := map[string]string{"Content-Type": cmp.Or(extCT[strings.ToLower(filepath.Ext(fn))], http.DetectContentType(data)), "X-Bridge-Token": p.bridgeToken}
 	resp, err := runtime.PostWithRetry(ctx, p.httpClient, p.platformURL+"/internal/bridge/artifacts?"+q.Encode(), hdr, data, 8, 0, 500*time.Millisecond, 2*time.Second)
@@ -162,7 +209,7 @@ func (p *Publisher) syncOutputsInternal(ctx context.Context, reqID, overrideTask
 				info, err = os.Stat(path)
 			}
 		}
-		if err != nil || info.IsDir() || info.Size() > maxArtifactBytes {
+		if err != nil || !info.Mode().IsRegular() || info.Size() > maxArtifactBytes {
 			return nil
 		}
 		mtime := info.ModTime().UnixNano()
@@ -194,8 +241,7 @@ func (p *Publisher) syncOutputsInternal(ctx context.Context, reqID, overrideTask
 			p.mu.Unlock()
 			close(doneCh)
 		}()
-		//nolint:gosec // symlink targets validated against workspace root via p.resolvePath above
-		if data, rerr := os.ReadFile(path); rerr == nil {
+		if data, _, rerr := p.readRegularWorkspaceFile(path); rerr == nil {
 			h := fmt.Sprintf("%x", sha256.Sum256(data))
 			p.mu.Lock()
 			same := p.uploadedHash[path] == h
@@ -204,7 +250,7 @@ func (p *Publisher) syncOutputsInternal(ctx context.Context, reqID, overrideTask
 			}
 			p.mu.Unlock()
 			if !same {
-				art, uerr := p.publishBytes(ctx, reqID, overrideTask, path, "", data, h, info, false, emitEvent)
+				art, uerr := p.publishBytes(ctx, reqID, overrideTask, path, "", data, h, info, "", "", false, emitEvent)
 				if uerr == nil && art != nil {
 					dirty = true
 					uploaded = append(uploaded, *art)

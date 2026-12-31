@@ -21,6 +21,7 @@ const (
 	haKindRunTerminal   = "run_terminal"
 	haKindApprovalResp  = "approval_resp"
 	haKindToolExecAck   = "tool_exec_ack"
+	haKindSandboxCancel = "sandbox_exec_cancel"
 
 	haMaxInlinePayloadBytes = 6500
 	haRemoteBridgeTTL       = 45 * time.Second
@@ -408,7 +409,32 @@ func (h *SessionHub) handleClusterEnvelope(env ClusterEnvelope) {
 		if env.RunID != "" {
 			h.markRunTerminalLocal(env.RunID, env.Status)
 		}
+
+	case haKindSandboxCancel:
+		if env.RunID != "" {
+			h.mu.RLock()
+			cb := h.onSandboxCancel
+			h.mu.RUnlock()
+			if cb != nil {
+				cb(env.RunID)
+			}
+		}
 	}
+}
+
+// SetSandboxCancelHandler registers a callback invoked when a peer replica cancels a standalone sandbox execution.
+func (h *SessionHub) SetSandboxCancelHandler(fn func(execID string)) {
+	h.mu.Lock()
+	h.onSandboxCancel = fn
+	h.mu.Unlock()
+}
+
+// PublishSandboxCancel broadcasts a standalone sandbox execution cancel request to peer HA replicas.
+func (h *SessionHub) PublishSandboxCancel(execID string) {
+	if execID == "" {
+		return
+	}
+	h.publishBus(ClusterEnvelope{Kind: haKindSandboxCancel, RunID: execID})
 }
 
 func (h *SessionHub) registerToolExecAck(execID string) (chan struct{}, func()) {

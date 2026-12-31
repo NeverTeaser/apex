@@ -216,13 +216,67 @@ func normalizeGitRepoURL(raw string) string {
 	return u.String()
 }
 
+func isWorkspaceFailed(phase string) bool {
+	low := strings.ToLower(strings.TrimSpace(phase))
+	return strings.Contains(low, "fail") || strings.Contains(low, "error")
+}
+
+func isWorkspacePreparing(ws map[string]any, phase string) bool {
+	low := strings.ToLower(strings.TrimSpace(phase))
+	if low == "" {
+		_, hasStatus := ws["status"]
+		return hasStatus
+	}
+	return strings.Contains(low, "prepar") || strings.Contains(low, "pending") || strings.Contains(low, "creating") || strings.Contains(low, "init")
+}
+
+func isWorkspaceStillPreparingErr(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "still preparing")
+}
+
+func (s *HubService) waitWorkspaceReady(ctx context.Context, atespace, wsName string) error {
+	deadline := time.Now().Add(3 * time.Minute)
+	tick := time.NewTicker(1 * time.Second)
+	defer tick.Stop()
+	for {
+		existing, err := s.ax.GetWorkspace(ctx, atespace, wsName)
+		if err != nil {
+			return err
+		}
+		phase := mapStr(existing, "status", "phase")
+		if isWorkspaceFailed(phase) {
+			lastErr := strings.TrimSpace(mapStr(existing, "status", "lastSetupError"))
+			return errUp(fmt.Errorf("工作区 %s 初始化失败: %s", wsName, defaultStr(lastErr, phase)))
+		}
+		if !isWorkspacePreparing(existing, phase) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errUnavail("工作区 %s 初始化超时，请稍后重试", wsName)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 func (s *HubService) ensureSystemWorkspaceForRunner(ctx context.Context, atespace, wsName, gatewayName, image, runner, cpuLimit, memLimit string, extraFiles []domain.TemplateFile) (string, error) {
 	if existing, err := s.ax.GetWorkspace(ctx, atespace, wsName); err == nil {
 		phase := mapStr(existing, "status", "phase")
-		if !strings.EqualFold(phase, "Failed") && !strings.EqualFold(phase, "Error") {
+		if !isWorkspaceFailed(phase) {
 			existingImg := strings.TrimSpace(mapStr(existing, "spec", "profile", "image"))
 			wantImg := strings.TrimSpace(image)
 			if existingImg == "" || wantImg == "" || existingImg == wantImg {
+				if isWorkspacePreparing(existing, phase) {
+					if werr := s.waitWorkspaceReady(ctx, atespace, wsName); werr != nil {
+						if isNotFoundError(werr) {
+							goto createFresh
+						}
+						return "", werr
+					}
+				}
 				return wsName, nil
 			}
 			versioned := workspace.VersionedSystemName(wsName, wantImg)
@@ -233,8 +287,21 @@ func (s *HubService) ensureSystemWorkspaceForRunner(ctx context.Context, atespac
 		}
 		_ = s.ax.DeleteWorkspace(ctx, atespace, wsName)
 	}
-	if _, err := s.createWorkspaceInternal(ctx, workspaceCreateOpts{Atespace: atespace, Name: wsName, GatewayName: gatewayName, Image: image, Runner: runner, CPULimit: cpuLimit, MemoryLimit: memLimit, ExtraFiles: extraFiles}); err != nil && !isAlreadyExists(err) {
-		return "", err
+createFresh:
+	created, err := s.createWorkspaceInternal(ctx, workspaceCreateOpts{Atespace: atespace, Name: wsName, GatewayName: gatewayName, Image: image, Runner: runner, CPULimit: cpuLimit, MemoryLimit: memLimit, ExtraFiles: extraFiles})
+	if err != nil {
+		if !isAlreadyExists(err) {
+			return "", err
+		}
+		if werr := s.waitWorkspaceReady(ctx, atespace, wsName); werr != nil {
+			return "", werr
+		}
+		return wsName, nil
+	}
+	if isWorkspacePreparing(created, mapStr(created, "status", "phase")) {
+		if werr := s.waitWorkspaceReady(ctx, atespace, wsName); werr != nil {
+			return "", werr
+		}
 	}
 	return wsName, nil
 }

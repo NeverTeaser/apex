@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
-import { ApexClient, ApexError, verifyWebhookSignature } from '../dist/index.js';
+import { ApexClient, ApexError, createSandboxClient, verifyWebhookSignature } from '../dist/index.js';
 
 test('ApexClient sends end-user headers, invokes tasks, streams SSE, and verifies webhooks', async () => {
   const seen = {};
@@ -96,6 +96,92 @@ test('ApexClient sends end-user headers, invokes tasks, streams SSE, and verifie
     const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');
     assert.equal(await verifyWebhookSignature(secret, ts, rawBody, sig), true);
     assert.equal(await verifyWebhookSignature(secret, ts, rawBody, 'sha256=bad'), false);
+  } finally {
+    srv.close();
+  }
+});
+
+test('SandboxClient executes commands, streams SSE, manages files and instances', async () => {
+  const srv = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/rpc/v1/sandbox.exec') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { exec_id: 'exec-ts-1', atespace: 'default', command: ['echo', 'hi'], status: 'succeeded', exit_code: 0, output: 'hi\n', duration_ms: 85, created_at: '2026-12-29T00:00:00Z', updated_at: '2026-12-29T00:00:00Z' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/sandbox.stream') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('event: output\ndata: {"type":"output","exec_id":"exec-ts-1","stream":"stdout","content":"chunk1","timestamp":"2026-12-30T00:00:00Z"}\n\n');
+      res.write('event: done\ndata: {"type":"done","exec_id":"exec-ts-1","status":"succeeded","commit_status":"committed","committed_version":2,"artifacts":[{"key":"default/_sandbox/a.txt","filename":"a.txt"}],"timestamp":"2026-12-30T00:00:01Z"}\n\n');
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/sandbox.instances') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { instances: [{ task_name: 'sbx-ts-1', atespace: 'default', kind: 'standalone_warm', state: 'RUNNING', online: true, active_run: false, storage_key: 'u1' }] } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/sandbox.debugExec') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { task_name: 'sbx-ts-1', exit_code: 0, output: 'ok', duration_ms: 12 } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/sandbox/files/upload') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { file_ref: 'inp-ts-1', filename: 'a.txt', size: 2, sha256: 'abc', content_type: 'text/plain' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/files.write') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { storage_key: 'u1', version: 1, path: 'a.txt', size: 2, sha256: 'abc' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/rpc/v1/files.read') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, data: { storage_key: 'u1', version: 1, path: 'a.txt', size: 2, sha256: 'abc', encoding: 'utf8', content: 'hi' } }));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'not found' } }));
+  });
+
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  try {
+    const sb = createSandboxClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: 'kak_ts' });
+    const exec = await sb.exec({ template: 'base', command: ['echo', 'hi'], wait_seconds: 10 });
+    assert.equal(exec.exec_id, 'exec-ts-1');
+    assert.equal(exec.duration_ms, 85);
+
+    let out = '';
+    let doneEv = null;
+    for await (const ev of sb.stream('exec-ts-1')) {
+      if (ev.event === 'output') {
+        assert.equal(ev.exec_id, 'exec-ts-1');
+        assert.equal(ev.stream, 'stdout');
+        out += ev.content ?? '';
+      }
+      if (ev.event === 'done') doneEv = ev;
+    }
+    assert.equal(out, 'chunk1');
+    assert.equal(doneEv?.status, 'succeeded');
+    assert.equal(doneEv?.commit_status, 'committed');
+    assert.equal(doneEv?.committed_version, 2);
+    assert.equal(doneEv?.artifacts?.length, 1);
+
+    const instances = await sb.listInstances();
+    assert.equal(instances.length, 1);
+    assert.equal(instances[0].task_name, 'sbx-ts-1');
+
+    const dbg = await sb.debugExec({ task_name: 'sbx-ts-1', command: ['ls'] });
+    assert.equal(dbg.exit_code, 0);
+
+    const up = await sb.uploadInput(new Uint8Array([104, 105]), 'a.txt');
+    assert.equal(up.file_ref, 'inp-ts-1');
+
+    const wr = await sb.writeFile({ storage_key: 'u1', path: 'a.txt', content: 'hi' });
+    assert.equal(wr.version, 1);
+    const rd = await sb.readFile({ storage_id: 'stg-1', path: 'a.txt' });
+    assert.equal(rd.content, 'hi');
   } finally {
     srv.close();
   }

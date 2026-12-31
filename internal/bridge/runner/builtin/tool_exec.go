@@ -37,6 +37,8 @@ type ToolExecutor struct {
 	syncedSkillsFP       string
 	downloadedInputs     map[string]bool
 	jobs                 *shellJobManager
+	leaseMu              sync.Mutex
+	activeLeaseGen       int64
 }
 
 func NewToolExecutor(cfg bridgecfg.Config, publisher *artifact.Publisher) *ToolExecutor {
@@ -60,6 +62,30 @@ func NewToolExecutor(cfg bridgecfg.Config, publisher *artifact.Publisher) *ToolE
 
 func (t *ToolExecutor) Name() string { return ToolExecRunnerName }
 
+// ActiveJobCount reports the number of currently running background shell jobs so the
+// control-plane lease manager keeps the sandbox pinned while jobs remain active.
+func (t *ToolExecutor) ActiveJobCount() int {
+	if t == nil || t.jobs == nil {
+		return 0
+	}
+	return t.jobs.ActiveCount()
+}
+
+func (t *ToolExecutor) checkLeaseGeneration(gen int64) error {
+	if gen <= 0 {
+		return nil
+	}
+	t.leaseMu.Lock()
+	defer t.leaseMu.Unlock()
+	if gen < t.activeLeaseGen {
+		return fmt.Errorf("stale sandbox lease generation %d rejected (active=%d)", gen, t.activeLeaseGen)
+	}
+	if gen > t.activeLeaseGen {
+		t.activeLeaseGen = gen
+	}
+	return nil
+}
+
 func (t *ToolExecutor) Close() error {
 	if t.jobs != nil {
 		return t.jobs.Close()
@@ -79,7 +105,13 @@ func (t *ToolExecutor) ExecuteSingleTool(ctx context.Context, m protocol.Downlin
 
 // ExecuteSingleToolStream runs one sandboxed tool call and optionally streams incremental tool_output chunks via emit.
 func (t *ToolExecutor) ExecuteSingleToolStream(ctx context.Context, m protocol.DownlinkMessage, emit runtime.EmitFunc) (string, int, []protocol.ArtifactInfo) {
+	if err := t.checkLeaseGeneration(m.LeaseGen); err != nil {
+		return err.Error(), 1, nil
+	}
 	toolName := strings.TrimSpace(m.ToolName)
+	if toolName == InternalToolExecArgv {
+		return t.execArgvStream(ctx, m, emit)
+	}
 	if strings.HasPrefix(toolName, "__apex_") {
 		out, code := t.executeInternalOp(ctx, m, toolName)
 		return out, code, nil

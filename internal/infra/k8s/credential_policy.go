@@ -17,12 +17,12 @@ import (
 
 const (
 	CredentialPolicyNamespace = "ate-system"
-	CredentialPolicyConfigMap = "k8s-credential-provider-namespace-policy"
+	NamespacePolicyConfigMap  = "k8s-credential-provider-namespace-policy"
 	CredentialPolicyDataKey   = "namespace-policy.yaml"
-	LabelAXCredential         = "ax.io/credential"
+	LabelAXProvider           = "ax.io/credential"
 	LabelManagedBy            = "app.kubernetes.io/managed-by"
 	LabelTenantScope          = "apex.io/tenant"
-	LabelSharedCredential     = "apex.io/shared"
+	LabelSharedScope          = "apex.io/shared"
 	ScopeShared               = "shared"
 )
 
@@ -44,15 +44,15 @@ type (
 
 func buildCredentialSecretLabels(tenantScope string) (map[string]string, error) {
 	labels := map[string]string{
-		LabelAXCredential: "true",
-		LabelManagedBy:    "ax-platform-mvp",
+		LabelAXProvider: "true",
+		LabelManagedBy:  "ax-platform-mvp",
 	}
 	scope := strings.ToLower(strings.TrimSpace(tenantScope))
 	if scope == "" {
 		return labels, nil
 	}
 	if scope == ScopeShared {
-		labels[LabelSharedCredential] = "true"
+		labels[LabelSharedScope] = "true"
 		return labels, nil
 	}
 	if !k8sLabelValRe.MatchString(scope) {
@@ -78,7 +78,7 @@ func (c *Client) UpsertScopedCredentialSecret(ctx context.Context, namespace, na
 			return lerr
 		} else if found {
 			existingTenant := strings.ToLower(strings.TrimSpace(existingLabels[LabelTenantScope]))
-			existingShared := existingLabels[LabelSharedCredential] == "true"
+			existingShared := existingLabels[LabelSharedScope] == "true"
 			if scope == ScopeShared {
 				if existingTenant != "" {
 					return fmt.Errorf("secret %s/%s already owned by tenant %q, cannot overwrite with shared scope", ns, name, existingTenant)
@@ -139,23 +139,23 @@ func (c *Client) EnsureCredentialSecretLabel(ctx context.Context, namespace, nam
 		if existingTenant != "" {
 			return nil
 		}
-		if labels[LabelAXCredential] == "true" && labels[LabelSharedCredential] == "true" {
+		if labels[LabelAXProvider] == "true" && labels[LabelSharedScope] == "true" {
 			return nil
 		}
 		return c.patchObjectLabels(ctx, base+"/"+name, map[string]any{
-			LabelAXCredential:     "true",
-			LabelSharedCredential: "true",
+			LabelAXProvider:  "true",
+			LabelSharedScope: "true",
 		})
 	}
 	if existingTenant != "" && existingTenant != scope {
 		return fmt.Errorf("secret %s/%s already scoped to tenant %q, cannot relabel to %q", ns, name, existingTenant, scope)
 	}
-	if labels[LabelAXCredential] == "true" && existingTenant == scope {
+	if labels[LabelAXProvider] == "true" && existingTenant == scope {
 		return nil
 	}
 	return c.patchObjectLabels(ctx, base+"/"+name, map[string]any{
-		LabelAXCredential: "true",
-		LabelTenantScope:  scope,
+		LabelAXProvider:  "true",
+		LabelTenantScope: scope,
 	})
 }
 
@@ -168,8 +168,8 @@ func (c *Client) EnsureTenantCredentialPolicy(ctx context.Context, atespace stri
 		return fmt.Errorf("unavailable client or invalid atespace %q", atespace)
 	}
 	namespaces := normalizeNamespaces(allowedNamespaces)
-	cmPath := CredentialPolicyNamespace + "/configmaps/" + CredentialPolicyConfigMap
-	status, data, err := c.doK8s(ctx, http.MethodGet, cmPath, nil, true, "get configmap "+CredentialPolicyNamespace+"/"+CredentialPolicyConfigMap)
+	cmPath := CredentialPolicyNamespace + "/configmaps/" + NamespacePolicyConfigMap
+	status, data, err := c.doK8s(ctx, http.MethodGet, cmPath, nil, true, "get configmap "+CredentialPolicyNamespace+"/"+NamespacePolicyConfigMap)
 	if err != nil {
 		return err
 	}
@@ -185,8 +185,8 @@ func (c *Client) EnsureTenantCredentialPolicy(ctx context.Context, atespace stri
 	}
 	changed := false
 	required := []map[string]string{
-		{LabelAXCredential: "true", LabelTenantScope: atespace},
-		{LabelAXCredential: "true", LabelSharedCredential: "true"},
+		{LabelAXProvider: "true", LabelTenantScope: atespace},
+		{LabelAXProvider: "true", LabelSharedScope: "true"},
 	}
 	for _, wantLabels := range required {
 		if !hasMatchingGrant(pf.Policies, atespace, namespaces, wantLabels) {
@@ -217,11 +217,11 @@ func (c *Client) EnsureTenantCredentialPolicy(ctx context.Context, atespace stri
 		"apiVersion": "v1",
 		"kind":       "ConfigMap",
 		"metadata": map[string]any{
-			"name":      CredentialPolicyConfigMap,
+			"name":      NamespacePolicyConfigMap,
 			"namespace": CredentialPolicyNamespace,
 		},
 		"data": data,
-	}, false, "sync configmap "+CredentialPolicyNamespace+"/"+CredentialPolicyConfigMap)
+	}, false, "sync configmap "+CredentialPolicyNamespace+"/"+NamespacePolicyConfigMap)
 	return err
 }
 
@@ -262,7 +262,7 @@ func hasBroadGrant(policies []atespaceNamespacePolicy, atespace string, namespac
 		if p.SecretSelector == nil || len(p.SecretSelector.MatchLabels) == 0 {
 			return true
 		}
-		if len(p.SecretSelector.MatchLabels) == 1 && p.SecretSelector.MatchLabels[LabelAXCredential] == "true" {
+		if len(p.SecretSelector.MatchLabels) == 1 && p.SecretSelector.MatchLabels[LabelAXProvider] == "true" {
 			return true
 		}
 	}

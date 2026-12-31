@@ -32,3 +32,13 @@ type CopilotAgentProposal struct {
 	Warnings     []string          `json:"warnings,omitempty"`
 	CanCreateNow bool              `json:"can_create_now"`
 }
+
+// CopilotTeamProposal is a validated, confirmation-ready multi-agent team spec emitted by the copilot.
+type CopilotTeamProposal struct {
+	ProposalID   string            `json:"proposal_id"`
+	Summary      string            `json:"summary,omitempty"`
+	Request      CreateTeamRequest `json:"request"`
+	ModelName    string            `json:"model_name,omitempty"`
+	Warnings     []string          `json:"warnings,omitempty"`
+	CanCreateNow bool              `json:"can_create_now"`
+}

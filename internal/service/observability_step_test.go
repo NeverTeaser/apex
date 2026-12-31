@@ -175,3 +175,133 @@ func TestRunProgressPhaseAndStepCount(t *testing.T) {
 		t.Fatalf("expected live phase=tool_call step_count=3, got phase=%q step=%q count=%d", run.CurrentPhase, run.CurrentStep, run.StepCount)
 	}
 }
+
+func TestBuildTraceSpansDeduplicatesLLMStepAndMessageCommit(t *testing.T) {
+	t0 := time.Now().UTC().Add(-10 * time.Second)
+	exit0 := 0
+	run := domain.AgentRun{
+		ID:        "run-dedup-commit",
+		Atespace:  "default",
+		TaskName:  "diag-bot",
+		Status:    "completed",
+		CreatedAt: t0,
+	}
+	longFinal := "本地沙箱工作区检查结果："
+	for range 40 {
+		longFinal += "这是完整回复内容段落。"
+	}
+	truncatedPreview, _ := truncateRunes(longFinal, 120)
+
+	persistedEvents := []domain.RunEventRecord{
+		{
+			Seq: 4, EventType: protocol.EventStatus, CreatedAt: t0.Add(1 * time.Second),
+			Event: protocol.BridgeEvent{
+				Type: protocol.EventStatus, Step: 1, Phase: "llm_step", Summary: "第 1 步 · 决策调用 1 个工具", DurationMs: 900,
+				Meta: map[string]any{
+					"persist": true, "start_at": t0.Add(20 * time.Millisecond).Format(time.RFC3339Nano),
+					"input_tokens": 300, "output_tokens": 30, "tool_calls": 1,
+					"response_chars": 13, "response_preview": "我先查看沙箱工作区里的内容。",
+				},
+			},
+		},
+		{
+			Seq: 5, EventType: protocol.EventMessageCommit, CreatedAt: t0.Add(1010 * time.Millisecond),
+			Event: protocol.BridgeEvent{
+				Type: protocol.EventMessageCommit, Step: 1, MessageID: "run-dedup-commit-m1", MessageKind: "progress",
+				Content: "我先查看沙箱工作区里的内容。",
+			},
+		},
+		{
+			Seq: 6, EventType: protocol.EventToolCall, CreatedAt: t0.Add(1020 * time.Millisecond),
+			Event: protocol.BridgeEvent{Type: protocol.EventToolCall, Step: 1, Tool: "run_shell", ToolCallID: "call_1", ToolInput: `{"command":"ls"}`},
+		},
+		{
+			Seq: 10, EventType: protocol.EventToolResult, CreatedAt: t0.Add(2 * time.Second),
+			Event: protocol.BridgeEvent{Type: protocol.EventToolResult, Step: 1, Tool: "run_shell", ToolCallID: "call_1", Content: "AGENTS.md", ExitCode: &exit0},
+		},
+		{
+			Seq: 59, EventType: protocol.EventStatus, CreatedAt: t0.Add(4 * time.Second),
+			Event: protocol.BridgeEvent{
+				Type: protocol.EventStatus, Step: 2, Phase: "llm_step", Summary: "第 2 步 · 生成最终回复", DurationMs: 1800,
+				Meta: map[string]any{
+					"persist": true, "start_at": t0.Add(2200 * time.Millisecond).Format(time.RFC3339Nano),
+					"input_tokens": 600, "output_tokens": 180, "tool_calls": 0,
+					"response_chars": len([]rune(longFinal)), "response_preview": truncatedPreview,
+				},
+			},
+		},
+		{
+			Seq: 60, EventType: protocol.EventMessageCommit, CreatedAt: t0.Add(4010 * time.Millisecond),
+			Event: protocol.BridgeEvent{
+				Type: protocol.EventMessageCommit, Step: 2, MessageID: "run-dedup-commit-m2", MessageKind: "final",
+				Content: longFinal,
+			},
+		},
+		{
+			Seq: 61, EventType: protocol.EventDone, CreatedAt: t0.Add(4020 * time.Millisecond),
+			Event: protocol.BridgeEvent{Type: protocol.EventDone, Step: 2},
+		},
+	}
+
+	spans := buildTraceSpans(run, persistedEvents, nil)
+	if len(spans) != 3 {
+		t.Fatalf("expected 3 deduplicated spans (llm_step, tool_call, response), got %d: %+v", len(spans), spans)
+	}
+	if spans[0].Kind != "llm_step" || spans[0].Output != "我先查看沙箱工作区里的内容。" || spans[0].DurationMs != 900 || spans[0].Meta["message_kind"] != "progress" || spans[0].Meta["message_id"] != "run-dedup-commit-m1" {
+		t.Fatalf("unexpected step 1 span: %+v", spans[0])
+	}
+	if spans[1].Kind != "tool_call" || spans[1].Name != "run_shell" {
+		t.Fatalf("unexpected tool span: %+v", spans[1])
+	}
+	if spans[2].Kind != "response" || spans[2].Name != "第 2 步 · 生成最终回复" || spans[2].Output != longFinal || spans[2].DurationMs != 1800 || spans[2].Meta["message_kind"] != "final" || spans[2].Meta["message_id"] != "run-dedup-commit-m2" {
+		t.Fatalf("expected single enriched final response span with full content, got %+v", spans[2])
+	}
+	if spans[2].Meta["input_tokens"] != 600 || spans[2].Meta["output_tokens"] != 180 {
+		t.Fatalf("expected final response span to retain token metadata, got %+v", spans[2].Meta)
+	}
+
+	// Full in-memory stream (with EventDelta before llm_step and message_commit, as in OTLP export) must also avoid duplicates.
+	fullEvents := append([]domain.RunEventRecord{
+		{Seq: 1, EventType: protocol.EventDelta, CreatedAt: t0.Add(20 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventDelta, Step: 1, Content: "我先查看沙箱工作区里的内容。"}},
+	}, persistedEvents[:4]...)
+	fullEvents = append(fullEvents,
+		domain.RunEventRecord{Seq: 50, EventType: protocol.EventDelta, CreatedAt: t0.Add(3 * time.Second), Event: protocol.BridgeEvent{Type: protocol.EventDelta, Step: 2, Content: longFinal}},
+	)
+	fullEvents = append(fullEvents, persistedEvents[4:]...)
+	fullSpans := buildTraceSpans(run, fullEvents, nil)
+	if len(fullSpans) != 3 || fullSpans[0].Kind != "llm_step" || fullSpans[1].Kind != "tool_call" || fullSpans[2].Kind != "response" {
+		t.Fatalf("expected 3 deduplicated spans with deltas present, got %d: %+v", len(fullSpans), fullSpans)
+	}
+
+	// Mid-step native tool call (progress commit BEFORE tool_call, then llm_step + final commit) keeps both distinct spans in order.
+	midStepEvents := []domain.RunEventRecord{
+		{Seq: 1, EventType: protocol.EventMessageCommit, CreatedAt: t0.Add(20 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventMessageCommit, Step: 1, MessageID: "m1-1", MessageKind: "progress", Content: "先检索资料。"}},
+		{Seq: 2, EventType: protocol.EventToolCall, CreatedAt: t0.Add(300 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventToolCall, Step: 1, Tool: "web_search", ToolCallID: "ws_1"}},
+		{Seq: 3, EventType: protocol.EventToolResult, CreatedAt: t0.Add(900 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventToolResult, Step: 1, Tool: "web_search", ToolCallID: "ws_1", Content: "results", ExitCode: &exit0}},
+		{Seq: 4, EventType: protocol.EventStatus, CreatedAt: t0.Add(1500 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventStatus, Step: 1, Phase: "llm_step", DurationMs: 1400, Meta: map[string]any{"persist": true, "start_at": t0.Add(20 * time.Millisecond).Format(time.RFC3339Nano), "tool_calls": 0, "response_chars": 6, "response_preview": "先检索资料。最终结果。"}}},
+		{Seq: 5, EventType: protocol.EventMessageCommit, CreatedAt: t0.Add(1510 * time.Millisecond), Event: protocol.BridgeEvent{Type: protocol.EventMessageCommit, Step: 1, MessageID: "m1-2", MessageKind: "final", Content: "最终结果。"}},
+	}
+	midSpans := buildTraceSpans(run, midStepEvents, nil)
+	if len(midSpans) != 3 || midSpans[0].Kind != "response" || midSpans[0].Output != "先检索资料。" || midSpans[1].Kind != "tool_call" || midSpans[2].Kind != "response" || midSpans[2].Output != "最终结果。" {
+		t.Fatalf("unexpected mid-step spans: %+v", midSpans)
+	}
+}
+
+func TestLiveCatchupSkipsDuplicateDeltaAfterFinalCommit(t *testing.T) {
+	ax, meta, hub := testutil.NewMemAX(), testutil.NewMemMeta(), NewSessionHub()
+	svc := NewHubService(config.Config{DefaultAtespace: "default"}, ax, nil, nil, hub, nil, "").WithMetadataStore(meta)
+	tb := NewTurnBuilder("builtin-react")
+	tb.Apply(protocol.BridgeEvent{Type: protocol.EventMessageCommit, Step: 1, MessageID: "r1-m1", MessageKind: "progress", Content: "先查一下"})
+	tb.Apply(protocol.BridgeEvent{Type: protocol.EventMessageCommit, Step: 2, MessageID: "r1-m2", MessageKind: "final", Content: "最终答案"})
+	svc.activeTurnCache.Set("r1", &cachedRunTurn{lastSeq: 10, lastActivity: time.Now().UTC(), tb: tb}, time.Minute)
+
+	evts := svc.liveCatchupEvents(t.Context(), "r1")
+	for _, rec := range evts {
+		if rec.EventType == protocol.EventDelta {
+			t.Fatalf("expected no duplicate trailing EventDelta when final message is already committed: %+v", evts)
+		}
+	}
+	if len(evts) != 2 || evts[0].Event.MessageKind != "progress" || evts[1].Event.MessageKind != "final" {
+		t.Fatalf("expected only progress + final message_commit catchup events, got %+v", evts)
+	}
+}

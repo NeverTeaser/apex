@@ -35,12 +35,17 @@ func (s *Server) handleUploadSkillZip(w http.ResponseWriter, r *http.Request) {
 	respond(w, res, err)
 }
 func (s *Server) handleBridgeMCPProxy(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	mcpID := strings.TrimSpace(r.PathValue("id"))
 	if mcpID == "" {
 		writeError(w, http.StatusBadRequest, "mcp id is required")
+		return
+	}
+	if !claims.Global && claims.Kind != service.BridgeTokenKindAgent && (claims.Kind != service.BridgeTokenKindMCP || claims.TaskName != mcpID) {
+		writeError(w, http.StatusForbidden, "bridge token scope mismatch")
 		return
 	}
 	targetStr, extraHeaders, err := s.svc.ResolveMCPServerForProxy(r.Context(), mcpID)

@@ -31,6 +31,11 @@ func SummarizeEvent(ev protocol.BridgeEvent) (phase, summary string) {
 		return "thinking", "分析问题中"
 	case protocol.EventDelta:
 		return "generating", "生成回复中"
+	case protocol.EventMessageCommit:
+		if ev.MessageKind == "progress" {
+			return "progress", cmp.Or(compactLine(ev.Content, 72), "同步执行进展")
+		}
+		return "generating", cmp.Or(compactLine(ev.Content, 72), "生成回复完成")
 	case protocol.EventApprovalRequest:
 		return "awaiting_approval", "等待人工审批：" + formatToolCallSummary(ev.Tool, ev.ToolInput)
 	case protocol.EventToolCall:

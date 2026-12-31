@@ -4,8 +4,8 @@ import {
   Download, Eye, FileText, GitBranch, Loader2, Network, Users,
 } from 'lucide-react';
 import { artifactDownloadURL, hubAPI } from '../lib/api';
-import { formatBytes } from '../lib/format';
-import { useI18n, type TranslateFn } from '../lib/i18n';
+import { formatBytes, toolDisplayName } from '../lib/format';
+import { useI18n, type Lang, type TranslateFn } from '../lib/i18n';
 import type { AgentRunRecord, ArtifactInfo, TranscriptStep } from '../types/api';
 import { MarkdownView } from './MarkdownView';
 import { Badge, Btn, type Tone } from './ui';
@@ -238,9 +238,10 @@ function cacheChildRun(runID: string, run: AgentRunRecord) {
   childRunCache.set(runID, run);
 }
 
-function stepMeta(st: TranscriptStep, t: TranslateFn): { tone: Tone; tag: string; title: string; right: string; raw: string } {
+function stepMeta(st: TranscriptStep, lang: Lang, t: TranslateFn): { tone: Tone; tag: string; title: string; right: string; raw: string } {
   const raw = (st.kind === 'tool_call' ? st.input : st.content) || '';
   const dur = formatDur(st.duration_ms);
+  const toolLabel = toolDisplayName(st.tool, lang);
   if (st.kind === 'thinking') return { tone: 'violet', tag: t('思考', 'Think'), title: st.summary || t('思考过程', 'Thinking'), right: t('{n} 字', '{n} chars', { n: raw.length }), raw };
   const isWebSearch = st.tool === 'web_search';
   if (st.kind === 'tool_call') {
@@ -249,14 +250,14 @@ function stepMeta(st: TranscriptStep, t: TranslateFn): { tone: Tone; tag: string
       try { query = String((JSON.parse(raw) as { query?: string }).query || ''); } catch { /* raw text */ }
       return { tone: 'indigo', tag: t('联网搜索', 'Web Search'), title: st.summary || (query ? t('搜索：{q}', 'Search: {q}', { q: query }) : t('联网搜索', 'Web Search')), right: t('查询', 'Query'), raw };
     }
-    return { tone: 'blue', tag: t('工具', 'Tool'), title: st.summary || t('调用 {tool}', 'Call {tool}', { tool: st.tool || '' }), right: t('参数', 'Args'), raw };
+    return { tone: 'blue', tag: t('工具', 'Tool'), title: st.summary || t('调用 {tool}', 'Call {tool}', { tool: toolLabel }), right: t('参数', 'Args'), raw };
   }
   const ok = (st.exit_code ?? 0) === 0;
   if (isWebSearch) {
     const srcCount = raw ? raw.split('\n').filter((l) => /^\[\d+\]\s/.test(l)).length : 0;
     return { tone: ok ? 'emerald' : 'amber', tag: ok ? t('搜索结果', 'Sources') : t('异常', 'Error'), title: st.summary || (srcCount > 0 ? t('联网搜索返回 {n} 条来源', 'Web search returned {n} sources', { n: srcCount }) : t('联网搜索结果', 'Web Search Result')), right: ok ? (dur || (srcCount > 0 ? `${srcCount}` : 'ok')) : `exit ${st.exit_code ?? 0}`, raw };
   }
-  return { tone: ok ? 'emerald' : 'amber', tag: ok ? t('完成', 'Done') : t('异常', 'Error'), title: st.summary || t('{tool} 结果', '{tool} Result', { tool: st.tool || '' }), right: dur ? `${dur} · exit ${st.exit_code ?? 0}` : `exit ${st.exit_code ?? 0}`, raw };
+  return { tone: ok ? 'emerald' : 'amber', tag: ok ? t('完成', 'Done') : t('异常', 'Error'), title: st.summary || t('{tool} 结果', '{tool} Result', { tool: toolLabel }), right: dur ? `${dur} · exit ${st.exit_code ?? 0}` : `exit ${st.exit_code ?? 0}`, raw };
 }
 
 export function TranscriptStepRow({
@@ -266,8 +267,8 @@ export function TranscriptStepRow({
   step: TranscriptStep;
   embedded?: boolean;
 }) {
-  const { t } = useI18n();
-  const { tone, tag, title, right, raw } = stepMeta(st, t);
+  const { lang, t } = useI18n();
+  const { tone, tag, title, right, raw } = stepMeta(st, lang, t);
   const body = raw.length > 24000
     ? `${raw.slice(0, 24000)}\n\n${t('... 已截断，仅显示前 24,000 字符', '... truncated, showing first 24,000 characters')}`
     : raw;
@@ -374,7 +375,7 @@ function SubAgentItemRow({
             ...prev,
             content: pre ? '' : prev.content,
             steps,
-            currentStep: ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: ev.tool || '' }),
+            currentStep: ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: toolDisplayName(ev.tool) }),
           };
         });
         return;

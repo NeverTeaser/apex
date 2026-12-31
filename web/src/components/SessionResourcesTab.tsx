@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Brain, ChevronDown, ChevronRight, Cpu, Eye, KeyRound, Lock, Plug, Wrench,
+  Brain, Check, ChevronDown, ChevronRight, Cpu, Eye, KeyRound, Lock, Pencil, Plug, Wrench,
 } from 'lucide-react';
-import { isSystemWorkspace } from '../lib/api';
+import { hubAPI, isSystemWorkspace } from '../lib/api';
 import { getTaskEnv } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type {
   AXTask, AXWorkspace, EnvProfile, GlobalSessionSummary, MCPServerItem, MemoryItem, SkillItem,
 } from '../types/api';
-import { Badge } from './ui';
+import { Badge, Btn, toggleItem } from './ui';
 
 function isSensitiveEnv(key: string, value?: string): boolean {
   if (value && (value === '***' || value.includes('****') || value === '[REDACTED]')) return true;
@@ -16,7 +16,7 @@ function isSensitiveEnv(key: string, value?: string): boolean {
 }
 
 export function SessionResourcesTab({
-  session, activeTask, workspaces, memories, envProfiles, skills, mcpServers, onPreviewMemory,
+  session, activeTask, workspaces, memories, envProfiles, skills, mcpServers, onPreviewMemory, onNotify,
 }: {
   session: GlobalSessionSummary;
   activeTask?: AXTask;
@@ -26,9 +26,48 @@ export function SessionResourcesTab({
   skills: SkillItem[];
   mcpServers: MCPServerItem[];
   onPreviewMemory?: (m: MemoryItem) => void;
+  onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
   const [showInstanceEnv, setShowInstanceEnv] = useState(false);
+  const [editingMemories, setEditingMemories] = useState(false);
+  const [draftMemIDs, setDraftMemIDs] = useState<string[]>(() => session.memory_ids || []);
+  const [savingMemories, setSavingMemories] = useState(false);
+  const [savedMemIDs, setSavedMemIDs] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    setEditingMemories(false);
+    setSavedMemIDs(null);
+    setDraftMemIDs(session.memory_ids || []);
+  }, [session.task_name, session.session_id, session.memory_ids]);
+
+  const agentDefaultMemIDs = useMemo(() => {
+    const raw = activeTask ? getTaskEnv(activeTask, 'AX_MEMORY_IDS') : '';
+    return raw && raw !== '-' ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  }, [activeTask]);
+  const activeSessionMemIDs = savedMemIDs ?? (session.memory_ids || []);
+  const mergedMemIDs = useMemo(
+    () => [...new Set([...agentDefaultMemIDs, ...activeSessionMemIDs])],
+    [agentDefaultMemIDs, activeSessionMemIDs],
+  );
+
+  const handleSaveSessionMemories = async () => {
+    setSavingMemories(true);
+    try {
+      const cfg = await hubAPI.getTaskSessionConfig(session.task_name, session.session_id).catch(() => ({}));
+      const updated = await hubAPI.updateTaskSessionConfig(session.task_name, session.session_id, {
+        ...cfg,
+        memory_ids: draftMemIDs,
+      });
+      setSavedMemIDs(updated.memory_ids || draftMemIDs);
+      setEditingMemories(false);
+      onNotify?.(t('会话记忆挂载已更新', 'Updated session mounted memories'), 'ok');
+    } catch (err) {
+      onNotify?.(t('更新记忆挂载失败：{err}', 'Failed to update memories: {err}', { err: (err as Error).message }), 'err');
+    } finally {
+      setSavingMemories(false);
+    }
+  };
 
   const wsMap = useMemo(() => new Map(workspaces.map((w) => [w.metadata.name, w])), [workspaces]);
   const memoryMap = useMemo(() => new Map(memories.map((m) => [m.id, m])), [memories]);
@@ -116,18 +155,64 @@ export function SessionResourcesTab({
             <div className="md:pr-5">
               <div className="mb-2.5 flex items-center justify-between text-xs font-medium text-zinc-600 dark:text-zinc-300">
                 <span className="inline-flex items-center gap-1.5"><Brain className="h-3.5 w-3.5 text-zinc-400" /> {t('记忆文档', 'Memories')}</span>
-                <Badge tone="slate">{session.memory_ids?.length || 0}</Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="slate">{mergedMemIDs.length}</Badge>
+                  {memories.length > 0 && !editingMemories && (
+                    <button
+                      type="button"
+                      onClick={() => { setDraftMemIDs(activeSessionMemIDs); setEditingMemories(true); }}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
+                    >
+                      <Pencil className="h-3 w-3" /> {t('挂载', 'Edit')}
+                    </button>
+                  )}
+                </div>
               </div>
-              {!(session.memory_ids?.length) ? (
+              {editingMemories ? (
+                <div className="space-y-2">
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                    {memories.map((m) => {
+                      const on = draftMemIDs.includes(m.id);
+                      const fromAgent = agentDefaultMemIDs.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setDraftMemIDs((prev) => toggleItem(prev, m.id).slice(0, 16))}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition ${on ? 'border-indigo-400 bg-indigo-50/60 dark:border-indigo-500/60 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800'}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-zinc-800 dark:text-zinc-100">{m.name}</div>
+                            {fromAgent && <div className="text-[10.5px] text-zinc-400">{t('Agent 默认已挂载', 'Mounted via Agent default')}</div>}
+                          </div>
+                          <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-sm border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-zinc-300 dark:border-zinc-600'}`}>
+                            {on && <Check className="h-2.5 w-2.5" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <Btn size="xs" onClick={() => setEditingMemories(false)}>{t('取消', 'Cancel')}</Btn>
+                    <Btn size="xs" variant="primary" disabled={savingMemories} onClick={() => void handleSaveSessionMemories()}>
+                      {savingMemories ? t('保存中...', 'Saving...') : t('保存', 'Save')}
+                    </Btn>
+                  </div>
+                </div>
+              ) : !mergedMemIDs.length ? (
                 <div className="text-xs text-zinc-400 dark:text-zinc-500">{t('未挂载记忆文档', 'No memories mounted')}</div>
               ) : (
                 <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
-                  {session.memory_ids.map((id) => {
+                  {mergedMemIDs.map((id) => {
                     const m = memoryMap.get(id);
+                    const fromAgent = agentDefaultMemIDs.includes(id) && !activeSessionMemIDs.includes(id);
                     return (
                       <div key={id} className="flex items-center justify-between gap-2 py-2 text-xs">
                         <div className="min-w-0">
-                          <div className="truncate font-medium text-zinc-800 dark:text-zinc-100">{m?.name || id}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium text-zinc-800 dark:text-zinc-100">{m?.name || id}</span>
+                            {fromAgent && <Badge tone="indigo">{t('Agent 默认', 'Agent')}</Badge>}
+                          </div>
                           {m && <div className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{m.slug}.md · v{m.version}</div>}
                         </div>
                         {m && onPreviewMemory && (

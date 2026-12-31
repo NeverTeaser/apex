@@ -188,6 +188,10 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 		toolMode, enabledTools := resolveToolPreset(toolPreset, req.EnabledTools)
 		var resolvedSkillIDs []string
 		skills, resolvedSkillIDs = s.resolveSkillsByIDs(ctx, ns, req.SkillIDs, skills)
+		resolvedMemoryIDs, memErr := s.resolveAgentMemoryIDs(ctx, ns, req.MemoryIDs)
+		if memErr != nil {
+			return nil, memErr
+		}
 		mcpJSON, resolvedMCPBindings, err := s.resolveMCPBindingsToJSON(ctx, ns, req.MCPBindings, mcpJSON)
 		if err != nil {
 			return nil, err
@@ -238,7 +242,7 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 			if req.EnableCollab && len(req.CollabAllowedAgents) > 0 && !slices.ContainsFunc(req.CollabAllowedAgents, func(a string) bool { return strings.TrimSpace(a) == "*" }) {
 				collabTargets = slices.DeleteFunc(dedupeTrimStrings(req.CollabAllowedAgents), func(a string) bool { return a == req.Name })
 			}
-			return s.createHarnessAgent(ctx, ns, req, mc, systemPrompt, defaultStr(customTemplateImg, defImg), resolvedSkillIDs, resolvedMCPBindings, rawMCPJSON, toolPerms, resolvedEnv.Vars, effectiveCPU, effectiveMem, agentEffort, effectiveWebSearch, toolMode, enabledTools, collabTargets)
+			return s.createHarnessAgent(ctx, ns, req, mc, systemPrompt, defaultStr(customTemplateImg, defImg), resolvedSkillIDs, resolvedMemoryIDs, resolvedMCPBindings, rawMCPJSON, toolPerms, resolvedEnv.Vars, effectiveCPU, effectiveMem, agentEffort, effectiveWebSearch, toolMode, enabledTools, collabTargets)
 		}
 		if !req.Overwrite {
 			if err := s.CheckTaskQuota(ctx, ns); err != nil {
@@ -284,7 +288,7 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 		effectiveWebSearch := pick(modelCfg != nil, mc.WebSearch && ptrOr(req.WebSearch, mc.WebSearch), ptrOr(req.WebSearch, false))
 		env := make([]any, 0, 32)
 		for _, p := range [][2]string{
-			{"AX_PLATFORM_URL", s.cfg.BridgeBaseURL()}, {"AX_TASK_NAME", req.Name}, {"AX_ATESPACE", ns}, {"AX_BRIDGE_TOKEN", s.cfg.BridgeToken}, {"AX_WORKSPACE_DIR", wsPath},
+			{"AX_PLATFORM_URL", s.cfg.BridgeBaseURL()}, {"AX_TASK_NAME", req.Name}, {"AX_ATESPACE", ns}, {"AX_BRIDGE_TOKEN", s.ScopedAgentBridgeToken(ns, req.Name)}, {"AX_WORKSPACE_DIR", wsPath},
 			{"AGENT_RUNNER", actualBridgeRunner}, {"AGENT_OFFLINE", fmt.Sprintf("%t", ptrOr(req.Offline, true))}, {"AI_BASE_URL", defaultStr(mc.BaseURL, s.cfg.DefaultAIBaseURL)},
 			{"AI_MODEL", defaultStr(req.Model, defaultStr(mc.ModelID, s.cfg.DefaultModel))}, {"AI_API_PROTOCOL", apiProtocol}, {"AI_AUTH_HEADER_MODE", pick(strings.EqualFold(strings.TrimSpace(mc.HeaderName), "x-api-key"), "x-api-key", "bearer")},
 			{"AI_CONTEXT_WINDOW", fmt.Sprintf("%d", pick(mc.ContextWindow > 0, mc.ContextWindow, 131072))}, {"AI_MAX_TOKENS", fmt.Sprintf("%d", pick(mc.MaxTokens > 0, mc.MaxTokens, 16384))},
@@ -294,7 +298,7 @@ func (s *HubService) CreateTask(ctx context.Context, req domain.CreateTaskReques
 		}
 		for _, p := range [][2]string{
 			{"AI_MODEL_CONFIG_ID", mc.ID}, {"AI_REASONING_EFFORT", cmp.Or(agentEffort, mc.ReasoningEffort)}, {"AGENT_CLI_CMD", cliCmd}, {"AGENT_SYSTEM_PROMPT", systemPrompt}, {"AGENT_DESCRIPTION", strings.TrimSpace(req.Goal)}, {"AX_EGRESS_IP_HINTS", ipHints}, {"AX_MCP_JSON", mcpJSON},
-			{"AX_SKILL_IDS", strings.Join(resolvedSkillIDs, ",")}, {"AX_CPU_LIMIT", effectiveCPU}, {"AX_MEMORY_LIMIT", effectiveMem}, {"AX_TEAM_ID", strings.TrimSpace(req.TeamID)},
+			{"AX_SKILL_IDS", strings.Join(resolvedSkillIDs, ",")}, {"AX_MEMORY_IDS", strings.Join(resolvedMemoryIDs, ",")}, {"AX_CPU_LIMIT", effectiveCPU}, {"AX_MEMORY_LIMIT", effectiveMem}, {"AX_TEAM_ID", strings.TrimSpace(req.TeamID)},
 			{"AX_ENV_PROFILE_IDS", strings.Join(resolvedEnv.ExplicitIDs, ",")}, {"AX_AUTO_ENV_PROFILE_IDS", strings.Join(resolvedEnv.AutoAppliedIDs, ",")}, {"AX_MANAGED_ENV_KEYS", strings.Join(resolvedEnv.ManagedKeys, ",")},
 			{"AX_SECRET_ENV_KEYS", strings.Join(resolvedEnv.SecretKeys, ",")}, {"AX_MCP_BINDINGS_JSON", jsonStrIf(len(resolvedMCPBindings) > 0, resolvedMCPBindings)}, {"AX_SKILLS_JSON", jsonStrIf(len(skills) > 0, skills)},
 			{"AX_TOOL_PRESET", pick(hasToolLimit, toolPreset, "")}, {"AX_TOOL_MODE", pick(hasToolLimit && toolMode != "default", toolMode, "")}, {"AX_ENABLED_TOOLS", pick(hasToolLimit, strings.Join(enabledTools, ","), "")},

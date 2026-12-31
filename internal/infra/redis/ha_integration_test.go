@@ -105,7 +105,7 @@ func (s *haMockSecrets) GetCredentialSecret(_ context.Context, ns, name, key str
 // TestMultiReplicaHARedisCrossReplicaToolExecCancelCacheAndWarmPool validates two HubService replicas
 // sharing a real RESP2 Redis server:
 // 1. Cross-replica >16KB DownlinkExecTool + EventToolExecDone via Redis ClusterBus (bypasses PG 8KB limit).
-// 2. Cross-replica CancelRun on Replica A cancelling an active harness turn on Replica B.
+// 2. Cross-replica CancelRun on Replica A canceling an active harness turn on Replica B.
 // 3. Cross-replica cache invalidation on harness agent update.
 // 4. Cross-replica atomic warm sandbox pool pops without double assignment.
 func TestMultiReplicaHARedisCrossReplicaToolExecCancelCacheAndWarmPool(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/NeverTeaser/apex/internal/bridge/runtime"
@@ -62,6 +63,10 @@ func (t *ToolExecutor) executeInternalOp(ctx context.Context, m protocol.Downlin
 		return t.execWSDiff(ctx, m.ToolArgs)
 	case InternalToolMountSync:
 		return t.execMountSync(ctx, m)
+	case InternalToolStorageSync:
+		return t.execStorageSync(ctx, m)
+	case InternalToolStorageCommit:
+		return t.execStorageCommit(ctx, m)
 	default:
 		return "unknown internal op: " + op, 1
 	}
@@ -353,12 +358,26 @@ func (t *ToolExecutor) execRunStartup(ctx context.Context, m protocol.DownlinkMe
 	cmd := exec.CommandContext(tctx, "sh", "-c", script)
 	cmd.Dir = runtime.EffectiveWorkDir(t.workspaceDir)
 	cmd.Stdin = nil
-	env := append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "CI=true", "GIT_TERMINAL_PROMPT=0", "TERM=dumb")
-	if len(m.SessionEnv) > 0 {
-		env = runtime.MergeSessionEnv(env, m.SessionEnv)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
 	}
-	cmd.Env = env
+	cmd.WaitDelay = 2 * time.Second
+	defaults := map[string]string{"DEBIAN_FRONTEND": "noninteractive", "CI": "true", "GIT_TERMINAL_PROMPT": "0", "TERM": "dumb"}
+	for k, v := range m.SessionEnv {
+		defaults[k] = v
+	}
+	cmd.Env = sanitizeShellEnv(os.Environ(), defaults)
 	out, err := cmd.CombinedOutput()
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	if err != nil && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		err = nil
+	}
 	text := runtime.TruncateToolText(string(out), 8*1024)
 	if err != nil {
 		return fmt.Sprintf("startup_script failed: %v\n%s", err, text), 1

@@ -339,9 +339,20 @@ func (s *HubService) CreateAPIKey(ctx context.Context, principal domain.AuthPrin
 	} else if !fullAdmin {
 		return domain.CreateAPIKeyResponse{}, errForbid("非平台管理员必须为 API Key 指定所属租户空间")
 	}
+	validScopes := map[string]bool{
+		"*": true, "manage": true, "invoke": true,
+		"sandbox:admin": true, "sandbox:exec": true, "files:write": true, "files:read": true,
+	}
 	var scopes []string
 	for _, raw := range req.Scopes {
-		if sc := strings.ToLower(strings.TrimSpace(raw)); (sc == "*" || sc == "manage" || sc == "invoke") && !slices.Contains(scopes, sc) {
+		sc := strings.ToLower(strings.TrimSpace(raw))
+		if sc == "" {
+			continue
+		}
+		if !validScopes[sc] {
+			return domain.CreateAPIKeyResponse{}, errInvalid("不支持的 API Key 权限范围 %q", raw)
+		}
+		if !slices.Contains(scopes, sc) {
 			scopes = append(scopes, sc)
 		}
 	}
@@ -349,8 +360,20 @@ func (s *HubService) CreateAPIKey(ctx context.Context, principal domain.AuthPrin
 		scopes = []string{defaultStr(map[string]string{"caller": "invoke", "developer": "manage"}[effectiveRole], "*")}
 	}
 	for _, sc := range scopes {
-		if err := firstErr(forbidIf(sc == "*" && tenantRoleRank(effectiveRole) < 3, "仅租户管理员或平台管理员可签发全权限 (*) API Key"), forbidIf(sc == "manage" && tenantRoleRank(effectiveRole) < 2, "调用者角色仅可签发 invoke（仅调用）权限的 API Key")); err != nil {
+		if err := firstErr(
+			forbidIf(sc == "*" && tenantRoleRank(effectiveRole) < 3, "仅租户管理员或平台管理员可签发全权限 API Key"),
+			forbidIf((sc == "manage" || sc == "sandbox:admin") && tenantRoleRank(effectiveRole) < 2, "调用者角色仅可签发调用或文件类权限的 API Key"),
+		); err != nil {
 			return domain.CreateAPIKeyResponse{}, err
+		}
+		if principal.AuthType == "api_key" && !domain.PrincipalHasScope(principal, "*") {
+			allowMint := domain.PrincipalHasScope(principal, sc) ||
+				(domain.PrincipalHasScope(principal, "manage") && sc != "*") ||
+				(domain.PrincipalHasScope(principal, "invoke") && (sc == "sandbox:exec" || sc == "files:write" || sc == "files:read")) ||
+				(domain.PrincipalHasScope(principal, "files:write") && sc == "files:read")
+			if !allowMint {
+				return domain.CreateAPIKeyResponse{}, errForbid("新 API Key 的权限范围 %q 不可超出当前 Key 权限", sc)
+			}
 		}
 	}
 	allowedAgents := dedupeTrimStrings(req.AllowedAgents)

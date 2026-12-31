@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 		"GET /metrics": s.handleMetrics,
 		// Binary File Upload & Download (multipart / raw stream)
 		"POST /rpc/v1/files/upload":            s.handleUploadInputFile,
+		"POST /rpc/v1/sandbox/files/upload":    s.handleUploadSandboxInputFile,
 		"GET /rpc/v1/files/artifacts/download": s.handleDownloadArtifact,
 		"POST /rpc/v1/files/workspaces/upload": s.handleUploadWorkspaceBundle,
 		"POST /rpc/v1/files/skills/upload-zip": s.handleUploadSkillZip,
@@ -89,6 +90,9 @@ func (s *Server) Handler() http.Handler {
 		"PUT /internal/bridge/session-snapshot":  s.handlePutSessionSnapshot,
 		"GET /internal/bridge/session-snapshot":  s.handleGetSessionSnapshot,
 		"GET /internal/bridge/mount-archive":     s.handleGetMountArchive,
+		"GET /internal/bridge/storage-blob":      s.handleGetStorageBlob,
+		"PUT /internal/bridge/storage-blob":      s.handlePutStorageBlob,
+		"GET /internal/bridge/sandbox-input":     s.handleGetSandboxInput,
 		"GET /internal/collab/agents":            s.handleCollabListAgents,
 		"POST /internal/collab/call":             s.handleCollabCallAgent,
 		"GET /internal/collab/runs/{id}":         s.handleCollabProbeRun,
@@ -153,12 +157,14 @@ func (s *Server) Handler() http.Handler {
 					return
 				}
 				if principal.AuthType == "api_key" && !hasScope(principal.Scopes, "*") && !hasScope(principal.Scopes, "manage") {
-					allowed := hasScope(principal.Scopes, "invoke") && (isA2A || (isRPC && (rpcReg.isInvokeMethod(p) || isInvokeAllowedRoute(r.Method, p))) || (!isRPC && isInvokeAllowedRoute(r.Method, p)))
+					allowed := (isA2A && hasScope(principal.Scopes, "invoke")) ||
+						(isRPC && (rpcReg.allowsScopes(p, principal.Scopes) || isScopedRouteAllowed(r.Method, p, principal.Scopes))) ||
+						(!isRPC && isScopedRouteAllowed(r.Method, p, principal.Scopes))
 					if !allowed {
 						if isRPC {
-							writeRPCError(w, http.StatusForbidden, "forbidden", "当前 API Key 仅限调用权限，无法访问该方法")
+							writeRPCError(w, http.StatusForbidden, "forbidden", "当前 API Key 权限范围不足，无法访问该方法")
 						} else {
-							writeError(w, http.StatusForbidden, "当前 API Key 仅限调用权限，无法访问该接口")
+							writeError(w, http.StatusForbidden, "当前 API Key 权限范围不足，无法访问该接口")
 						}
 						return
 					}

@@ -224,19 +224,48 @@ func (s *HubService) validateAndNormalizeSessionConfig(ctx context.Context, ns, 
 	return out, nil
 }
 
-// EnrichDownlinkForSession attaches the session's mounted memories, resolved env overrides, and max_steps onto DownlinkMessage.
+func (s *HubService) resolveAgentMemoryIDs(ctx context.Context, ns string, rawIDs []string) ([]string, error) {
+	ids := dedupeTrimStrings(rawIDs)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > maxSessionMemoryCount {
+		return nil, errInvalid("单个 Agent 最多默认挂载 %d 份记忆文档", maxSessionMemoryCount)
+	}
+	ms, err := s.memoryStore()
+	if err != nil {
+		return nil, err
+	}
+	mounts, err := ms.GetMemoryMounts(ctx, ids)
+	if err != nil {
+		return nil, errUp(err)
+	}
+	for _, mid := range ids {
+		m, exists := mounts[mid]
+		if !exists || !canMountMemory(ctx, ns, m) {
+			return nil, errForbid("记忆文档 %q 不存在或无权挂载到当前租户", mid)
+		}
+	}
+	return ids, nil
+}
+
+// EnrichDownlinkForSession attaches the agent default & session mounted memories, resolved env overrides, and max_steps onto DownlinkMessage.
 func (s *HubService) EnrichDownlinkForSession(ctx context.Context, atespace, taskName, sessionID string, dl *protocol.DownlinkMessage) {
 	if s.meta == nil || dl == nil {
 		return
 	}
-	scStore, ok := s.meta.(sessionConfigStore)
-	if !ok {
-		return
-	}
 	ns := s.normalizeAtespace(atespace)
 	sid := defaultStr(sessionID, "default")
-	cfg, err := scStore.GetSessionConfig(ctx, ns, taskName, sid)
-	if err != nil || cfg == nil {
+	var agentMemIDs []string
+	if ha, err := s.getHarnessAgent(ctx, ns, taskName); err == nil && ha != nil && len(ha.MemoryIDs) > 0 {
+		agentMemIDs = ha.MemoryIDs
+	}
+	var cfg *domain.SessionConfig
+	if scStore, ok := s.meta.(sessionConfigStore); ok {
+		cfg, _ = scStore.GetSessionConfig(ctx, ns, taskName, sid)
+	}
+	if cfg == nil {
+		s.attachMemoriesToDownlink(ctx, ns, agentMemIDs, dl)
 		return
 	}
 	if cfg.MaxSteps > 0 {
@@ -286,32 +315,8 @@ func (s *HubService) EnrichDownlinkForSession(ctx context.Context, atespace, tas
 			}
 		}
 	}
-	if len(cfg.MemoryIDs) > 0 {
-		if ms, mok := s.meta.(memoryStore); mok {
-			ids := cfg.MemoryIDs[:min(len(cfg.MemoryIDs), maxSessionMemoryCount)]
-			mounts, err := ms.GetMemoryMounts(ctx, ids)
-			if err != nil {
-				s.warnErr("load session memories failed", err)
-			} else {
-				remaining := maxSessionMemoryPayload
-				for _, id := range ids {
-					m, exists := mounts[id]
-					if !exists || !canMountMemory(ctx, ns, m) {
-						continue
-					}
-					item := protocol.BridgeRuntimeMemory{ID: id, Slug: m.Slug, Name: m.Name, Summary: m.Summary, Description: m.Description, InjectMode: m.InjectMode}
-					if m.Content != "" && len(m.Content) <= remaining {
-						item.Content = m.Content
-						remaining -= len(m.Content)
-					} else {
-						item.ReadKey = m.ReadKey
-						item.InjectMode = "on_demand"
-					}
-					dl.Memories = append(dl.Memories, item)
-				}
-			}
-		}
-	}
+	effectiveMemIDs := dedupeTrimStrings(append(slices.Clone(agentMemIDs), cfg.MemoryIDs...))
+	s.attachMemoriesToDownlink(ctx, ns, effectiveMemIDs, dl)
 	effectiveEnvProfileIDs := append([]string(nil), cfg.EnvProfileIDs...)
 	if wsName := strings.TrimSpace(cfg.WorkspaceName); wsName != "" {
 		if rec, werr := s.findUserWorkspaceRecord(ctx, ns, wsName); werr == nil && rec != nil && len(rec.EnvProfileIDs) > 0 {
@@ -345,5 +350,37 @@ func (s *HubService) EnrichDownlinkForSession(ctx context.Context, atespace, tas
 		if len(resolved) > 0 {
 			dl.SessionEnv = maps.Clone(resolved)
 		}
+	}
+}
+
+func (s *HubService) attachMemoriesToDownlink(ctx context.Context, ns string, memIDs []string, dl *protocol.DownlinkMessage) {
+	if len(memIDs) == 0 || dl == nil {
+		return
+	}
+	ms, mok := s.meta.(memoryStore)
+	if !mok {
+		return
+	}
+	ids := memIDs[:min(len(memIDs), maxSessionMemoryCount)]
+	mounts, err := ms.GetMemoryMounts(ctx, ids)
+	if err != nil {
+		s.warnErr("load memories failed", err)
+		return
+	}
+	remaining := maxSessionMemoryPayload
+	for _, id := range ids {
+		m, exists := mounts[id]
+		if !exists || !canMountMemory(ctx, ns, m) {
+			continue
+		}
+		item := protocol.BridgeRuntimeMemory{ID: id, Slug: m.Slug, Name: m.Name, Summary: m.Summary, Description: m.Description, InjectMode: m.InjectMode}
+		if m.Content != "" && len(m.Content) <= remaining {
+			item.Content = m.Content
+			remaining -= len(m.Content)
+		} else {
+			item.ReadKey = m.ReadKey
+			item.InjectMode = "on_demand"
+		}
+		dl.Memories = append(dl.Memories, item)
 	}
 }

@@ -36,7 +36,7 @@ func (s *Server) handleUploadMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBridgeMemoryBodies(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)

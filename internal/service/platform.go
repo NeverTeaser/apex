@@ -114,6 +114,8 @@ type (
 		harnessMu            sync.Mutex
 		harnessCancels       map[string]context.CancelFunc
 		harnessApprovals     *runtime.ApprovalBroker
+		sandboxExecMu        sync.Mutex
+		sandboxExecs         map[string]*liveSandboxExec
 		lazyAcquireLocks     runtime.SessionLockMap
 		warmPoolMu           sync.Mutex
 		warmReplenishMu      sync.Mutex
@@ -155,7 +157,7 @@ type (
 
 func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store ObjectStore, hub *SessionHub, logger *slog.Logger, specMD string) *HubService {
 	ephKey, _ := randomHexBytes(16)
-	return &HubService{
+	svc := &HubService{
 		cfg: cfg, ax: ax, secrets: secrets, store: store, hub: hub, log: cmp.Or(logger, slog.Default()), specMD: specMD,
 		collabCalls: map[string]int{}, collabWorkers: map[string]map[string]struct{}{},
 		keyTouchCache: newTTLCache[string, struct{}](4096), activeTurnCache: newTTLCache[string, *cachedRunTurn](512),
@@ -164,6 +166,7 @@ func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store Ob
 		harnessAgentCache: newTTLCache[string, domain.HarnessAgent](2048),
 		harnessCancels:    map[string]context.CancelFunc{},
 		harnessApprovals:  runtime.NewApprovalBroker(),
+		sandboxExecs:      map[string]*liveSandboxExec{},
 		warmPool:          map[string][]string{},
 		startedAt:         time.Now(),
 		limiter:           newSlidingWindowLimiter(), metrics: NewMetrics(),
@@ -178,6 +181,10 @@ func NewHubService(cfg config.Config, ax AXClient, secrets SecretStore, store Ob
 		whClient:         &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		ephemeralSignKey: ephKey,
 	}
+	if hub != nil {
+		hub.SetSandboxCancelHandler(svc.cancelLocalSandboxExec)
+	}
+	return svc
 }
 
 // controlPlaneSigningKey derives an HMAC key using control-plane-only secrets that never enter sandbox pods.

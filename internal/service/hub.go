@@ -33,10 +33,12 @@ type (
 		eventLoader        runEventLoader
 		eventSaver         runEventSaver
 		onApprovalDecision func(approvalID string, approved bool, reason string)
+		onSandboxCancel    func(execID string)
 		waiters            map[string][]chan struct{}
 		requests           map[string]chan protocol.BridgeEvent
 		execAcks           map[string]chan struct{}
 		activeRuns         map[string]int
+		activeJobs         map[string]int
 		asyncReqKey        map[string]string
 		runMu              sync.RWMutex
 		runSubs            map[string]map[chan domain.RunEventRecord]struct{}
@@ -59,7 +61,7 @@ func (s *BridgeSession) effectiveLastActive() time.Time {
 	return s.LastActive
 }
 func NewSessionHub() *SessionHub {
-	return &SessionHub{bridges: map[string]*BridgeSession{}, waiters: map[string][]chan struct{}{}, requests: map[string]chan protocol.BridgeEvent{}, activeRuns: map[string]int{}, asyncReqKey: map[string]string{}, runSubs: map[string]map[chan domain.RunEventRecord]struct{}{}, runDone: map[string][]chan struct{}{}, runProg: map[string]*runProgressEntry{}}
+	return &SessionHub{bridges: map[string]*BridgeSession{}, waiters: map[string][]chan struct{}{}, requests: map[string]chan protocol.BridgeEvent{}, activeRuns: map[string]int{}, activeJobs: map[string]int{}, asyncReqKey: map[string]string{}, runSubs: map[string]map[chan domain.RunEventRecord]struct{}{}, runDone: map[string][]chan struct{}{}, runProg: map[string]*runProgressEntry{}}
 }
 func sessionKey(atespace, task string) string { return cmp.Or(atespace, "default") + "/" + task }
 func (h *SessionHub) decActiveRunLocked(key string) {
@@ -91,6 +93,7 @@ func (h *SessionHub) RegisterBridge(atespace, task, runner string) (*BridgeSessi
 		h.mu.Lock()
 		if h.bridges[key] == sess {
 			delete(h.bridges, key)
+			delete(h.activeJobs, key)
 			removed = true
 		}
 		h.mu.Unlock()
@@ -105,6 +108,7 @@ func (h *SessionHub) DisconnectBridge(atespace, task string) {
 	sess := h.bridges[key]
 	delete(h.bridges, key)
 	delete(h.remoteBridges, key)
+	delete(h.activeJobs, key)
 	h.mu.Unlock()
 	if sess != nil {
 		sess.Close()
@@ -139,9 +143,10 @@ func (h *SessionHub) HasActiveRun(atespace, task string) bool {
 	if h == nil {
 		return false
 	}
+	key := sessionKey(atespace, task)
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.activeRuns[sessionKey(atespace, task)] > 0
+	return h.activeRuns[key] > 0 || h.activeJobs[key] > 0
 }
 func (h *SessionHub) Counts() (onlineBridges, activeRuns int) {
 	if h == nil {

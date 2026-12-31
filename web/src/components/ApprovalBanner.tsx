@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, Clock, Loader2, ShieldAlert, X } from 'lucide-react';
 import { hubAPI } from '../lib/api';
+import { toolDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { ToolApproval } from '../types/api';
 import { Badge, Btn, CLS } from './ui';
@@ -55,7 +56,7 @@ interface InlineApprovalBarProps {
 export function InlineApprovalBar({
   approvals, canDecide = true, showTaskContext = false, onOpenTask, onDecided, onNotify,
 }: InlineApprovalBarProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busyID, setBusyID] = useState<string>('');
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -78,8 +79,8 @@ export function InlineApprovalBar({
       onDecided(updated);
       onNotify?.(
         approved
-          ? t('已批准执行 {tool}', 'Approved {tool}', { tool: item.tool_name })
-          : t('已拒绝执行 {tool}', 'Rejected {tool}', { tool: item.tool_name }),
+          ? t('已批准执行 {tool}', 'Approved {tool}', { tool: toolDisplayName(item.tool_name, lang) })
+          : t('已拒绝执行 {tool}', 'Rejected {tool}', { tool: toolDisplayName(item.tool_name, lang) }),
         'ok',
       );
     } catch (err) {
@@ -117,7 +118,7 @@ export function InlineApprovalBar({
                 <Badge tone={risk === 'high' ? 'red' : risk === 'write' ? 'amber' : 'indigo'}>
                   {risk === 'high' ? t('高危执行', 'High Risk') : risk === 'write' ? t('写入变更', 'Write Action') : t('外部调用', 'External Tool')}
                 </Badge>
-                <Badge tone="amber" mono>{item.tool_name}</Badge>
+                <Badge tone="amber" title={item.tool_name}>{toolDisplayName(item.tool_name, lang)}</Badge>
                 {showTaskContext && item.task_name && (
                   onOpenTask ? (
                     <button

@@ -71,6 +71,8 @@ export function SDKPage({
     ['stats', t('统计账单与生命周期', 'Stats & Billing'), 'GetRunStats / GetLifecycle', 'getRunStats / getLifecycle', 'get_run_stats / get_lifecycle', 'POST /rpc/v1/run.stats'],
     ['artifacts', t('产物列表与二进制下载', 'List & Download Artifacts'), 'ListArtifacts / DownloadArtifact', 'listArtifacts / downloadArtifact', 'list_artifacts / download_artifact', 'POST /rpc/v1/artifact.list · GET /rpc/v1/files/artifacts/download'],
     ['teams', t('协作团队执行', 'Run Multi-Agent Team'), 'ListTeams / RunTeam', 'listTeams / runTeam', 'list_teams / run_team', 'POST /rpc/v1/team.run'],
+    ['sandbox', t('独立沙箱执行与观测', 'Standalone Sandbox Exec & Observe'), 'NewSandboxClient · Exec / Stream / ListInstances', 'createSandboxClient · exec / stream / listInstances', 'SandboxClient · exec / stream / list_instances', 'POST /rpc/v1/sandbox.exec · stream · instances'],
+    ['sandbox_files', t('持久化版本文件与离线读写', 'Persistent Versioned Files'), 'SandboxClient · ListFiles / ReadFile / WriteFile / PublishFile', 'SandboxClient · listFiles / readFile / writeFile / publishFile', 'SandboxClient · list_files / read_file / write_file / publish_file', 'POST /rpc/v1/files.list · read · write · publish'],
     ['webhooks', t('Webhook 管理与验签', 'Webhooks & Verification'), 'UpsertWebhook / VerifyWebhookSignature', 'upsertWebhook / verifyWebhookSignature', 'upsert_webhook / verify_webhook_signature', 'POST /rpc/v1/webhook.upsert'],
   ] as const, [t]);
 

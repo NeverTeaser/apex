@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Cpu, Layers, Play, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Cpu, Layers, Play, Plus, SlidersHorizontal, Terminal, Trash2 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { Badge, Btn, EmptyState, PageHeader, SearchInput, Tabs } from '../components/ui';
@@ -8,13 +8,13 @@ import { hubAPI, isSystemWorkspace } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { AgentTemplate } from '../types/api';
 
-type RuntimesTab = 'builtin' | 'custom' | 'env-profiles';
+type RuntimesTopTab = 'runtimes' | 'env-profiles' | 'sandboxes';
 
 export function RuntimesPage({
-  templates, embedded = false, onRefresh, onOpenRegister, onDeployTemplate, onSwitchToEnvProfiles, onNotify,
+  templates, embedded = false, onRefresh, onOpenRegister, onDeployTemplate, onSwitchToEnvProfiles, onSwitchToSandboxes, onNotify,
 }: {
   templates: AgentTemplate[]; embedded?: boolean; onRefresh: () => void; onOpenRegister: () => void;
-  onDeployTemplate: (tplID: string) => void; onSwitchToEnvProfiles?: () => void; onCopy?: (text: string) => void;
+  onDeployTemplate: (tplID: string) => void; onSwitchToEnvProfiles?: () => void; onSwitchToSandboxes?: () => void; onCopy?: (text: string) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
@@ -102,18 +102,23 @@ export function RuntimesPage({
     },
   ], [onDeployTemplate, t]);
 
-  const tabItems = [
+  const subTabs = [
     { id: 'builtin' as const, label: t('内置运行时', 'Built-in Runtimes'), badge: builtinTemplates.length, icon: Cpu },
     { id: 'custom' as const, label: t('自定义运行时', 'Custom Runtimes'), badge: customTemplates.length, icon: Layers },
-    ...(!embedded && onSwitchToEnvProfiles ? [{ id: 'env-profiles' as const, label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal }] : []),
   ];
 
-  const handleTabChange = (next: RuntimesTab) => {
+  const topTabs = [
+    { id: 'runtimes' as const, label: t('Agent 运行时', 'Agent Runtimes'), badge: templates.length, icon: Cpu },
+    ...(onSwitchToEnvProfiles ? [{ id: 'env-profiles' as const, label: t('环境变量', 'Env Profiles'), icon: SlidersHorizontal }] : []),
+    ...(onSwitchToSandboxes ? [{ id: 'sandboxes' as const, label: t('通用沙箱', 'Sandboxes'), icon: Terminal }] : []),
+  ];
+
+  const handleTopTabChange = (next: RuntimesTopTab) => {
     if (next === 'env-profiles') {
       onSwitchToEnvProfiles?.();
-      return;
+    } else if (next === 'sandboxes') {
+      onSwitchToSandboxes?.();
     }
-    setTab(next);
   };
 
   const isCustomEmpty = tab === 'custom' && !search && customTemplates.length === 0;
@@ -122,14 +127,14 @@ export function RuntimesPage({
     <div className={embedded ? 'space-y-4' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded ? (
         <PageHeader
-          title={t('运行时与变量', 'Runtimes & Env')}
+          title={onSwitchToSandboxes ? t('运行时与沙箱', 'Runtimes & Sandboxes') : t('运行时与变量', 'Runtimes & Env')}
           actions={!isCustomEmpty ? <Btn variant="primary" onClick={onOpenRegister}><Plus className="h-3.5 w-3.5" /> {t('注册运行时', 'Register Runtime')}</Btn> : undefined}
-          tabs={<Tabs variant="underline" value={tab} onChange={handleTabChange} items={tabItems} />}
+          tabs={topTabs.length > 1 ? <Tabs variant="underline" value="runtimes" onChange={handleTopTabChange} items={topTabs} /> : undefined}
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <Tabs value={tab} onChange={(next) => setTab(next)} items={tabItems.filter((it) => it.id !== 'env-profiles') as Array<{ id: 'builtin' | 'custom'; label: string; badge: number; icon: typeof Cpu }>} />
+            <Tabs value={tab} onChange={(next) => setTab(next)} items={subTabs} />
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -143,14 +148,24 @@ export function RuntimesPage({
 
       <div className={embedded ? '' : 'flex-1 overflow-y-auto bg-[#F7F8FB] px-5 py-6 sm:px-7 dark:bg-[#0D1017]'}>
         <div className={embedded ? '' : 'w-full'}>
+          {!embedded && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Tabs value={tab} onChange={(next) => setTab(next)} items={subTabs} />
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={tab === 'builtin' ? t('搜索内置运行时', 'Search built-in runtimes') : t('搜索自定义运行时', 'Search custom runtimes')}
+                  className="w-64 max-w-full"
+                />
+              </div>
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                {t('共 {n} 个运行时', '{n} runtimes', { n: tab === 'builtin' ? filteredBuiltin.length : customTemplates.length })}
+              </span>
+            </div>
+          )}
           {tab === 'builtin' && (
             <div>
-              {!embedded && (
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                  <SearchInput value={search} onChange={setSearch} placeholder={t('搜索内置运行时', 'Search built-in runtimes')} className="w-full max-w-xs" />
-                  <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: filteredBuiltin.length })}</span>
-                </div>
-              )}
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
                 {filteredBuiltin.map((tpl) => (
                   <div key={tpl.id} className="group flex flex-col justify-between rounded-lg border border-zinc-200/90 bg-white p-4 transition-colors hover:border-indigo-300/80 dark:border-zinc-800/90 dark:bg-[#151822] dark:hover:border-indigo-500/40">
@@ -183,12 +198,6 @@ export function RuntimesPage({
 
           {tab === 'custom' && (
             <div>
-              {!embedded && (
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                  <SearchInput value={search} onChange={setSearch} placeholder={t('搜索自定义运行时', 'Search custom runtimes')} className="w-full max-w-xs" />
-                  <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{t('共 {n} 个运行时', '{n} runtimes', { n: customTemplates.length })}</span>
-                </div>
-              )}
               <DataTable
                 data={customTemplates}
                 columns={columns}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import {
-  Brain, ChevronDown, ChevronUp, FileText, Loader2,
-  Minimize2, Paperclip, Send, Square, Terminal, Trash2, X,
+  Brain, ChevronDown, FileText, Loader2,
+  Minimize2, Paperclip, Send, Square, Trash2, X,
 } from 'lucide-react';
 import { InlineApprovalBar } from './ApprovalBanner';
 import { useConfirm } from './ConfirmDialog';
@@ -12,8 +12,9 @@ import { SessionTracesTab } from './SessionTracesTab';
 import type { LiveTrajectoryTurn } from './TrajectoryView';
 import { Btn, Select } from './ui';
 import { hubAPI } from '../lib/api';
-import { formatBytes, runnerDisplayName } from '../lib/format';
+import { formatBytes, runnerDisplayName, toolDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
+import { applyTurnSSEEvent, createTurnFoldState } from '../lib/turnEvents';
 import type { SessionDetailTab } from '../lib/urlState';
 import type {
   AXTask, AXWorkspace, AgentRunRecord, ArtifactInfo, AttachmentInput, EnvProfile, GlobalSessionSummary,
@@ -48,13 +49,6 @@ function classifyUploadFile(file: File): { ok: boolean; isImage: boolean; mimeTy
     return { ok: true, isImage: true, mimeType: ct || fallback, maxBytes: MAX_IMAGE_BYTES };
   }
   return { ok: false, isImage: false, mimeType: ct, maxBytes: MAX_IMAGE_BYTES };
-}
-
-interface TerminalEntry {
-  id: string;
-  kind: 'cmd' | 'stdout' | 'stderr' | 'exit';
-  text: string;
-  ts: string;
 }
 
 interface SessionConversationProps {
@@ -109,8 +103,6 @@ export function SessionConversation({
   const [compacting, setCompacting] = useState(false);
   const [taskArtifacts, setTaskArtifacts] = useState<ArtifactInfo[]>([]);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
-  const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([]);
-  const [terminalOpen, setTerminalOpen] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [draggingOver, setDraggingOver] = useState(false);
   const [liveSyncTick, setLiveSyncTick] = useState(0);
@@ -129,7 +121,6 @@ export function SessionConversation({
   const loadSeqRef = useRef(0);
   const userAbortedRef = useRef(false);
   const prevRunningRef = useRef(false);
-  const termScrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingAttsRef = useRef<PendingAttachment[]>([]);
@@ -160,8 +151,6 @@ export function SessionConversation({
     setSelectedRunID(null);
     setLiveTurn(null);
     setFollowRun(null);
-    setTerminalEntries([]);
-    setTerminalOpen(false);
     setPendingApprovals([]);
     setSending(false);
     setRunning(false);
@@ -256,9 +245,12 @@ export function SessionConversation({
     const fac = new AbortController();
     followAbortRef.current = fac;
     const startedMs = Date.parse(followRun.createdAt) || Date.now();
-    let followSteps = [...(followRun.turn?.steps || [])];
-    let followContent = followRun.turn?.content || '';
-    let followArtifacts = [...(followRun.turn?.artifacts || [])];
+    let followState = createTurnFoldState({
+      content: followRun.turn?.content || '',
+      messages: followRun.turn?.messages || [],
+      steps: followRun.turn?.steps || [],
+      artifacts: followRun.turn?.artifacts || [],
+    });
     let followRunner = followRun.turn?.runner;
     let followStatus = t('正在执行…', 'Running...');
     let followErr = '';
@@ -271,9 +263,10 @@ export function SessionConversation({
         statusLabel: followStatus,
         elapsedSec: String(Math.max(0, Math.floor((Date.now() - startedMs) / 1000))),
         runner: followRunner,
-        steps: followSteps,
-        content: followContent,
-        artifacts: followArtifacts,
+        messages: followState.messages,
+        steps: followState.steps,
+        content: followState.content,
+        artifacts: followState.artifacts,
         error: followErr || undefined,
         streaming,
       });
@@ -286,43 +279,27 @@ export function SessionConversation({
         followStatus = ev.summary || ev.message || ev.content || followStatus;
         setStatus(followStatus);
         syncFollow(true);
-      } else if (type === 'thinking') {
-        const chunk = ev.content || '';
-        const next = [...followSteps];
-        if (next.length && next[next.length - 1].kind === 'thinking' && (!ev.step || next[next.length - 1].step === ev.step)) {
-          next[next.length - 1] = { ...next[next.length - 1], content: (next[next.length - 1].content || '') + chunk };
-        } else {
-          next.push({ kind: 'thinking', step: ev.step, content: chunk });
+      } else if (type === 'thinking' || type === 'delta' || type === 'message_commit' || type === 'tool_call' || type === 'tool_output' || type === 'tool_result' || type === 'artifact') {
+        followState = applyTurnSSEEvent(followState, type, ev);
+        if (type === 'thinking') {
+          followStatus = t('思考中…', 'Thinking...');
+          setStatus(followStatus);
+        } else if (type === 'tool_call') {
+          followStatus = ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: toolDisplayName(ev.tool, lang) });
+          setStatus(followStatus);
+        } else if (type === 'tool_result') {
+          if (ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
+          followStatus = ev.summary || t('处理中…', 'Processing...');
+          setStatus(followStatus);
+        } else if (type === 'artifact' && ev.artifact) {
+          const art = ev.artifact;
+          setTaskArtifacts((p) => [art, ...p.filter((a) => a.key !== art.key)]);
+        } else if (type === 'delta' || type === 'message_commit') {
+          followStatus = type === 'message_commit' && ev.message_kind === 'progress'
+            ? t('同步进展…', 'Updating progress...')
+            : t('正在回复…', 'Responding...');
+          setStatus(followStatus);
         }
-        followSteps = next;
-        followStatus = t('思考中…', 'Thinking...');
-        setStatus(followStatus);
-        syncFollow(true);
-      } else if (type === 'tool_call') {
-        const pre = followContent.trim();
-        const next = [...followSteps];
-        if (pre) next.push({ kind: 'thinking', step: ev.step, content: pre });
-        next.push({ kind: 'tool_call', step: ev.step, tool: ev.tool, summary: ev.summary, input: ev.tool_input || '' });
-        followSteps = next;
-        if (pre) followContent = '';
-        followStatus = ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: ev.tool || '' });
-        setStatus(followStatus);
-        syncFollow(true);
-      } else if (type === 'tool_result') {
-        if (ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
-        followSteps = [...followSteps, { kind: 'tool_result', step: ev.step, tool: ev.tool, summary: ev.summary, content: ev.content || '', exit_code: ev.exit_code ?? 0, duration_ms: ev.duration_ms }];
-        followStatus = ev.summary || t('处理中…', 'Processing...');
-        setStatus(followStatus);
-        syncFollow(true);
-      } else if (type === 'artifact' && ev.artifact) {
-        const art = ev.artifact;
-        followArtifacts = [...followArtifacts.filter((a) => a.key !== art.key), art];
-        setTaskArtifacts((p) => [art, ...p.filter((a) => a.key !== art.key)]);
-        syncFollow(true);
-      } else if (type === 'delta') {
-        followContent += ev.content || '';
-        followStatus = t('正在回复…', 'Responding...');
-        setStatus(followStatus);
         syncFollow(true);
       } else if (type === 'error') {
         followErr = ev.error || t('执行失败', 'Execution failed');
@@ -377,12 +354,6 @@ export function SessionConversation({
     return () => { window.clearInterval(timer); };
   }, [loadRuns, revision, sending, running]);
 
-  useEffect(() => {
-    if (terminalOpen && termScrollRef.current) {
-      termScrollRef.current.scrollTop = termScrollRef.current.scrollHeight;
-    }
-  }, [terminalEntries.length, terminalOpen]);
-
   const handleStop = () => {
     userAbortedRef.current = true;
     const rid = activeRunIDRef.current;
@@ -405,8 +376,6 @@ export function SessionConversation({
     });
     if (!ok) return;
     setMessages([]);
-    setTerminalEntries([]);
-    setTerminalOpen(false);
     try {
       await hubAPI.clearMessages(task, sid);
       onNotify(t('已清空会话消息', 'Session messages cleared'), 'ok');
@@ -529,10 +498,21 @@ export function SessionConversation({
     const initialStatus = t('正在执行…', 'Running...');
     onComposerOpenChange?.(true);
     setStartedAt(Date.now()); setSending(true); setDraft(''); setPendingAttachments([]); setStatus(initialStatus); setSendError('');
+    window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
     const history: TranscriptMessage[] = [...messages, { role: 'user', content: text, artifacts: sentArtifacts.length ? sentArtifacts : undefined }];
-    let turn: TranscriptMessage = { role: 'assistant', content: '', steps: [], artifacts: [] }, failure = '';
+    let foldState = createTurnFoldState();
+    let turn: TranscriptMessage = { role: 'assistant', content: '', messages: [], steps: [], artifacts: [] }, failure = '';
     let liveRunID = '';
     let liveStatus = initialStatus;
+    const syncTurnFromFold = () => {
+      turn = {
+        ...turn,
+        content: foldState.content,
+        messages: foldState.messages,
+        steps: foldState.steps,
+        artifacts: foldState.artifacts,
+      };
+    };
     const syncLive = (streaming = true) => {
       setLiveTurn({
         runId: liveRunID || undefined,
@@ -541,6 +521,7 @@ export function SessionConversation({
         statusLabel: liveStatus,
         elapsedSec: String(Math.max(0, Math.floor((Date.now() - Date.parse(nowISO)) / 1000))),
         runner: turn.runner,
+        messages: turn.messages ?? [],
         steps: turn.steps ?? [],
         content: turn.content,
         artifacts: turn.artifacts ?? [],
@@ -587,7 +568,8 @@ export function SessionConversation({
               }
               if (matchIdx >= 0) {
                 steps[matchIdx] = { ...steps[matchIdx], child_run_id: childRunID };
-                turn = { ...turn, steps };
+                foldState = { ...foldState, steps };
+                syncTurnFromFold();
                 setMessages([...history, turn]);
               }
             }
@@ -608,68 +590,38 @@ export function SessionConversation({
           setStatus(liveStatus);
           syncLive(true);
         }
-        if (type === 'thinking') {
-          const chunk = ev.content || '';
-          const steps = [...(turn.steps ?? [])];
-          if (steps.length && steps[steps.length - 1].kind === 'thinking' && (!ev.step || steps[steps.length - 1].step === ev.step)) {
-            steps[steps.length - 1] = { ...steps[steps.length - 1], content: (steps[steps.length - 1].content || '') + chunk };
-          } else {
-            steps.push({ kind: 'thinking', step: ev.step, content: chunk });
+        if (type === 'thinking' || type === 'delta' || type === 'message_commit' || type === 'tool_call' || type === 'tool_output' || type === 'tool_result' || type === 'artifact') {
+          foldState = applyTurnSSEEvent(foldState, type, ev);
+          syncTurnFromFold();
+          if (type === 'thinking') {
+            liveStatus = stepPrefix(ev.step, t('思考中…', 'Thinking...'));
+            setStatus(liveStatus);
+          } else if (type === 'tool_call') {
+            liveStatus = stepPrefix(ev.step, ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: toolDisplayName(ev.tool, lang) }));
+            setStatus(liveStatus);
+          } else if (type === 'tool_result') {
+            if (ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
+            liveStatus = stepPrefix(ev.step, ev.summary || t('处理中…', 'Processing...'));
+            setStatus(liveStatus);
+            setLiveSyncTick((n) => n + 1);
+          } else if (type === 'artifact' && ev.artifact) {
+            const nextArt = ev.artifact;
+            setTaskArtifacts((p) => [nextArt, ...p.filter((a) => a.key !== nextArt.key)]);
+            setLiveSyncTick((n) => n + 1);
+          } else if (type === 'delta' || type === 'message_commit') {
+            liveStatus = stepPrefix(
+              ev.step,
+              type === 'message_commit' && ev.message_kind === 'progress'
+                ? t('同步进展…', 'Updating progress...')
+                : t('正在回复…', 'Responding...'),
+            );
+            setStatus(liveStatus);
           }
-          turn = { ...turn, steps };
-          liveStatus = stepPrefix(ev.step, t('思考中…', 'Thinking...'));
-          setStatus(liveStatus);
           setMessages([...history, turn]);
           syncLive(true);
-        }
-        if (type === 'tool_call') {
-          const steps = [...(turn.steps ?? [])];
-          const pre = turn.content.trim();
-          if (pre) {
-            steps.push({ kind: 'thinking', step: ev.step, summary: t('步骤说明 · {n} 字', 'Step note · {n} chars', { n: pre.length }), content: pre });
-          }
-          steps.push({ kind: 'tool_call' as const, step: ev.step, tool: ev.tool, summary: ev.summary, input: ev.tool_input || '' });
-          turn = { ...turn, content: pre ? '' : turn.content, steps };
-          liveStatus = stepPrefix(ev.step, ev.summary || t('调用 {tool}', 'Calling {tool}', { tool: ev.tool || '' }));
-          setStatus(liveStatus);
-          setMessages([...history, turn]);
-          syncLive(true);
-          if (ev.tool === 'run_shell') {
-            let cmdText = ev.tool_input || '';
-            try { const parsed = JSON.parse(cmdText) as { command?: string }; if (parsed.command) cmdText = parsed.command; } catch { /* raw */ }
-            setTerminalEntries((prev) => [...prev.slice(-300), { id: `cmd-${Date.now()}-${Math.random()}`, kind: 'cmd', text: `$ ${cmdText}`, ts: new Date().toISOString() }]);
-          }
-        }
-        if (type === 'tool_output' && ev.content) {
-          const streamKind = ev.meta?.stream === 'stderr' ? 'stderr' : 'stdout';
-          setTerminalEntries((prev) => [...prev.slice(-300), { id: `out-${Date.now()}-${Math.random()}`, kind: streamKind, text: ev.content!, ts: new Date().toISOString() }]);
-        }
-        if (type === 'tool_result') {
-          if (ev.tool) setPendingApprovals((prev) => prev.filter((x) => x.tool_name !== ev.tool));
-          const steps = [...(turn.steps ?? []), { kind: 'tool_result' as const, step: ev.step, tool: ev.tool, summary: ev.summary, content: ev.content || '', exit_code: ev.exit_code ?? 0, duration_ms: ev.duration_ms }];
-          turn = { ...turn, steps };
-          liveStatus = stepPrefix(ev.step, ev.summary || t('处理中…', 'Processing...'));
-          setStatus(liveStatus);
-          setMessages([...history, turn]);
-          syncLive(true);
-          setLiveSyncTick((n) => n + 1);
-          if (ev.tool === 'run_shell') {
-            setTerminalEntries((prev) => [...prev.slice(-300), { id: `exit-${Date.now()}-${Math.random()}`, kind: 'exit', text: `[exit ${ev.exit_code ?? 0}]`, ts: new Date().toISOString() }]);
-          }
-        }
-        if (type === 'artifact' && ev.artifact) {
-          const prev = turn.artifacts ?? [];
-          const nextArt = ev.artifact;
-          const idx = prev.findIndex((a) => (nextArt.key && a.key === nextArt.key) || (!nextArt.key && nextArt.download_path && a.download_path === nextArt.download_path));
-          const artifacts = idx >= 0 ? prev.map((a, i) => (i === idx ? nextArt : a)) : [...prev, nextArt];
-          turn = { ...turn, artifacts };
-          setMessages([...history, turn]);
-          syncLive(true);
-          setTaskArtifacts((p) => [nextArt, ...p.filter((a) => a.key !== nextArt.key)]);
-          setLiveSyncTick((n) => n + 1);
         }
         if (type === 'approval_req' && ev.approval_id) {
-          liveStatus = ev.summary || t('等待人工审批：{tool}', 'Awaiting approval: {tool}', { tool: ev.tool || 'tool' });
+          liveStatus = ev.summary || t('等待人工审批：{tool}', 'Awaiting approval: {tool}', { tool: toolDisplayName(ev.tool, lang) });
           setStatus(liveStatus);
           syncLive(true);
           const item: ToolApproval = {
@@ -686,13 +638,6 @@ export function SessionConversation({
           setPendingApprovals((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
           onApprovalsChanged?.();
         }
-        if (type === 'delta') {
-          liveStatus = stepPrefix(ev.step, t('正在回复…', 'Responding...'));
-          setStatus(liveStatus);
-          turn = { ...turn, content: turn.content + (ev.content || '') };
-          setMessages([...history, turn]);
-          syncLive(true);
-        }
       }, ac.signal, sid, (effort || attachmentsPayload.length) ? { ...(effort ? { reasoning_effort: effort } : {}), ...(attachmentsPayload.length ? { attachments: attachmentsPayload } : {}) } : undefined);
     } catch (err) { if (!ac.signal.aborted) failure = (err as Error).message; }
     finally {
@@ -703,7 +648,7 @@ export function SessionConversation({
         setStatus('');
         setPendingApprovals([]);
         if (failure) {
-          setDraft(text);
+          setDraft((cur) => (cur.trim() ? cur : text));
           setPendingAttachments(prevPending);
           setSendError(failure);
           syncLive(false);
@@ -752,30 +697,6 @@ export function SessionConversation({
 
           {showComposer && (
             <div className="shrink-0">
-              {terminalEntries.length > 0 && terminalOpen && (
-                <div className="border-t border-zinc-200 bg-[#0C0E14] px-5 py-2.5 sm:px-7 dark:border-zinc-800">
-                  <div className="mx-auto w-full max-w-[960px]">
-                    <div className="mb-1.5 flex items-center justify-between text-[11px] text-zinc-400">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                        <Terminal className="h-3.5 w-3.5 text-indigo-400" />
-                        {t('命令输出流', 'Command Output Stream')}
-                      </span>
-                      <div className="flex items-center gap-3">
-                        <button type="button" onClick={() => setTerminalEntries([])} className="hover:text-zinc-100">{t('清空', 'Clear')}</button>
-                        <button type="button" onClick={() => setTerminalOpen(false)} className="hover:text-zinc-100">{t('收起', 'Hide')}</button>
-                      </div>
-                    </div>
-                    <div ref={termScrollRef} className="max-h-40 overflow-auto font-mono text-[11.5px] leading-relaxed text-zinc-100">
-                      {terminalEntries.map((item) => (
-                        <div key={item.id} className={`whitespace-pre-wrap break-all ${item.kind === 'cmd' ? 'mt-1.5 font-semibold text-indigo-300' : item.kind === 'stderr' ? 'text-amber-300' : item.kind === 'exit' ? 'mb-1 text-[11px] text-zinc-400' : 'text-zinc-100'}`}>
-                          {item.text}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {pendingApprovals.length > 0 && (
                 <div className="border-t border-amber-200/70 bg-amber-50/40 px-5 py-2.5 sm:px-7 dark:border-amber-500/25 dark:bg-amber-950/20">
                   <div className="mx-auto w-full max-w-[960px]">
@@ -877,16 +798,18 @@ export function SessionConversation({
                         rows={2}
                         aria-label={t('会话消息', 'Session message')}
                         value={draft}
-                        disabled={sending || running || loading}
                         placeholder={sending || running ? `${status || t('当前会话执行中…', 'Session is running...')}${elapsedSec ? ` · ${elapsedSec}s` : ''}` : t('输入消息，支持粘贴或拖拽图片与 PDF，Enter 发送', 'Type a message, paste or drop images/PDFs, Enter to send')}
-                        className="block w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[13.5px] leading-relaxed text-zinc-900 placeholder:text-zinc-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-zinc-100 dark:placeholder:text-zinc-400"
+                        className="block w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[13.5px] leading-relaxed text-zinc-900 placeholder:text-zinc-500 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-400"
                         onChange={(e) => { setSendError(''); setDraft(e.target.value); }}
                         onPaste={handleComposerPaste}
                         onCompositionStart={() => { imeComposingRef.current = true; }}
                         onCompositionEnd={() => { imeComposingRef.current = false; imeEndedAtRef.current = Date.now(); }}
                         onKeyDown={(e) => {
                           const isIME = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.key === 'Process' || imeComposingRef.current || Date.now() - imeEndedAtRef.current < 100;
-                          if (e.key === 'Enter' && !e.shiftKey && !isIME) { e.preventDefault(); void send(); }
+                          if (e.key === 'Enter' && !e.shiftKey && !isIME) {
+                            e.preventDefault();
+                            if (!sending && !running && !loading) void send();
+                          }
                         }}
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">
@@ -931,17 +854,6 @@ export function SessionConversation({
                               { value: 'xhigh', label: t('极高', 'XHigh') },
                             ]}
                           />
-                          {terminalEntries.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setTerminalOpen((v) => !v)}
-                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-200/90 bg-[#F7F8FB] px-2.5 text-[11.5px] font-medium text-zinc-700 transition hover:border-indigo-300 hover:bg-white hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35 dark:border-zinc-700 dark:bg-[#12151E] dark:text-zinc-300"
-                            >
-                              <Terminal className="h-3 w-3" />
-                              <span>{t('命令输出 · {n}', 'Command Output · {n}', { n: terminalEntries.length })}</span>
-                              {terminalOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
-                            </button>
-                          )}
                           {activeTask?.execution_mode === 'harness' && messages.length >= 4 && (
                             <button
                               type="button"
@@ -1029,6 +941,7 @@ export function SessionConversation({
           skills={skills}
           mcpServers={mcpServers}
           onPreviewMemory={onPreviewMemory}
+          onNotify={onNotify}
         />
       )}
     </div>

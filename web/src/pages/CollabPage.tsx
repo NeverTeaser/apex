@@ -14,7 +14,7 @@ import { useConfirm } from '../components/ConfirmDialog';
 import { MarkdownView } from '../components/MarkdownView';
 import { ActionMenu, AdvancedSection, Badge, Btn, CLS, EmptyState, Field, GatewaySelect, Modal, PageHeader, SearchInput, Select, Tabs, ToggleChip, toggleItem, type ActionMenuItem } from '../components/ui';
 import { artifactDownloadURL, hubAPI } from '../lib/api';
-import { formatTime, runnerDisplayName } from '../lib/format';
+import { formatTime, runnerDisplayName, toolDisplayName } from '../lib/format';
 import { localizeTemplate, useI18n, type TranslateFn } from '../lib/i18n';
 import type { AXGateway, AXWorkspace, AgentTeam, AgentTemplate, MCPServerItem, ModelConfig, SkillItem, SwarmSnapshot, TeamBoardMessage, TeamExpert, TeamSessionSummary, TranscriptMessage } from '../types/api';
 
@@ -67,7 +67,7 @@ const EXPLICIT_MENTION_RE = /(?:^|\s)@(?:[a-z0-9][a-z0-9_-]*|all|#[a-z0-9][a-z0-
 export function CollabPage({
   teams, templates, models, gateways, workspaces, defaultGateway = 'platform-ai-gw',
   selectedTeamID, onSelectTeamID, selectedSessionID, onSelectSessionID, flowTab, onFlowTabChange,
-  onRefresh, onOpenDebug, onOpenIntegrateTeam, onPreviewArtifact, onNotify,
+  onRefresh, onOpenCopilotCreateTeam, onOpenDebug, onOpenIntegrateTeam, onPreviewArtifact, onNotify,
 }: {
   teams: AgentTeam[]; templates: AgentTemplate[]; models: ModelConfig[]; gateways: AXGateway[];
   workspaces: AXWorkspace[]; defaultGateway?: string;
@@ -75,6 +75,7 @@ export function CollabPage({
   selectedSessionID?: string; onSelectSessionID?: (sid: string) => void;
   flowTab?: 'topology' | 'timeline'; onFlowTabChange?: (tab: 'topology' | 'timeline') => void;
   isAdmin?: boolean; onRefresh: () => void;
+  onOpenCopilotCreateTeam?: () => void;
   onOpenDebug: (taskName: string, sessionID?: string) => void; onOpenIntegrateTeam: (team: AgentTeam) => void;
   onPreviewArtifact: (item: { key: string; filename: string; downloadPath: string }) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
@@ -628,6 +629,7 @@ export function CollabPage({
         const routed = EXPLICIT_MENTION_RE.test(text) ? text : `@${target} ${text}`;
         await hubAPI.postSwarm({ swarm_id: swarm.id, text: routed });
         setGoal('');
+        window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
         await loadSwarm(activeTeam.id, sid, true);
         if (viewedTaskName && viewedSessionID) {
           void loadMemberChat(viewedTaskName, viewedSessionID, false);
@@ -636,6 +638,7 @@ export function CollabPage({
       } else {
         const started = await hubAPI.startSwarm(activeTeam.id, text, sid);
         setGoal('');
+        window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
         setViewedMemberName('coordinator');
         if (started.snapshot?.swarm) {
           swarmEtagRef.current = started.snapshot.etag || '';
@@ -865,6 +868,9 @@ export function CollabPage({
         ) : (
           <>
             <Btn onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /> {t('刷新', 'Refresh')}</Btn>
+            {onOpenCopilotCreateTeam && (
+              <Btn variant="soft" onClick={onOpenCopilotCreateTeam}><Sparkles className="h-3.5 w-3.5" /> {t('AI 创建团队', 'Create with AI')}</Btn>
+            )}
             {teams.length > 0 && (
               <Btn variant="primary" onClick={openCreateModal}><Plus className="h-3.5 w-3.5" /> {t('新建团队', 'New Team')}</Btn>
             )}
@@ -1269,7 +1275,7 @@ export function CollabPage({
                           <div className="flex min-w-0 items-center gap-2 text-amber-900 dark:text-amber-200">
                             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                             <span className="font-mono font-semibold">@{b.member_name}</span>
-                            <span className="truncate">{t('请求执行工具 {tool}', 'wants to run {tool}', { tool: b.tool || b.summary || 'tool' })}</span>
+                            <span className="truncate">{t('请求执行工具 {tool}', 'wants to run {tool}', { tool: b.tool ? toolDisplayName(b.tool, lang) : (b.summary || toolDisplayName('', lang)) })}</span>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <Btn variant="primary" size="xs" disabled={decidingApproval === b.approval_id} onClick={() => void handleDecideApproval(b.approval_id, true)}>{t('批准', 'Approve')}</Btn>

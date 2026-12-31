@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cpu, Globe, Loader2, Lock, Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Cpu, Globe, Loader2, Lock, Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Terminal, Trash2 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { Badge, Btn, CardSkeletonGrid, CLS, EmptyState, Field, KVEditor, Modal, PageHeader, SearchInput, Tabs, ToggleChip, toggleItem, type KVRow } from '../components/ui';
 import { hubAPI } from '../lib/api';
@@ -9,9 +9,9 @@ import type { AgentTemplate, EnvProfile, EnvVarEntry } from '../types/api';
 const EMPTY_ROW: KVRow = { key: '', value: '', secret: false, hasValue: false };
 const INIT_FORM = { id: '', name: '', description: '', autoInject: false, enabled: true, isShared: false, targetRunners: [] as string[], entries: [EMPTY_ROW] as KVRow[] };
 
-export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = false, onSwitchToRuntimes, onNotify }: {
+export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = false, onSwitchToRuntimes, onSwitchToSandboxes, onNotify }: {
   templates: AgentTemplate[]; isAdmin: boolean; canManage: boolean; embedded?: boolean;
-  onSwitchToRuntimes?: () => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+  onSwitchToRuntimes?: () => void; onSwitchToSandboxes?: () => void; onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -74,7 +74,7 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
     <div className={embedded ? 'space-y-4' : 'flex h-full flex-col overflow-hidden'}>
       {!embedded ? (
         <PageHeader
-          title={onSwitchToRuntimes ? t('运行时与变量', 'Runtimes & Env') : t('环境变量', 'Env Profiles')}
+          title={onSwitchToSandboxes ? t('运行时与沙箱', 'Runtimes & Sandboxes') : onSwitchToRuntimes ? t('运行时与变量', 'Runtimes & Env') : t('环境变量', 'Env Profiles')}
           badge={(
             <>
               <Badge mono>{t('{count} 组', '{count} profiles', { count: profiles.length })}</Badge>
@@ -91,10 +91,14 @@ export function EnvProfilesPage({ templates, isAdmin, canManage, embedded = fals
             <Tabs
               variant="underline"
               value="env-profiles"
-              onChange={(next) => { if (next === 'runtimes') onSwitchToRuntimes(); }}
+              onChange={(next) => {
+                if (next === 'runtimes') onSwitchToRuntimes();
+                else if (next === 'sandboxes') onSwitchToSandboxes?.();
+              }}
               items={[
-                { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: Cpu },
+                { id: 'runtimes', label: t('Agent 运行时', 'Agent Runtimes'), icon: Cpu },
                 { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), badge: profiles.length, icon: SlidersHorizontal },
+                ...(onSwitchToSandboxes ? [{ id: 'sandboxes', label: t('通用沙箱', 'Sandboxes'), icon: Terminal }] : []),
               ]}
             />
           ) : undefined}

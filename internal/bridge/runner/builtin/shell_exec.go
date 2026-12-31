@@ -77,12 +77,16 @@ type shellOutputCapture struct {
 }
 
 func newShellOutputCapture(workspaceDir, execID string) *shellOutputCapture {
+	return newShellOutputCaptureInDir(filepath.Join(filepath.Clean(workspaceDir), ".state", "shell_out"), execID)
+}
+
+func newShellOutputCaptureInDir(spillDir, execID string) *shellOutputCapture {
 	base := sanitizeShellLogID(execID)
 	if base == "" {
 		base = fmt.Sprintf("cmd-%d", time.Now().UnixNano())
 	}
 	return &shellOutputCapture{
-		spillDir:      filepath.Join(filepath.Clean(workspaceDir), ".state", "shell_out"),
+		spillDir:      spillDir,
 		spillBaseName: base + ".log",
 	}
 }

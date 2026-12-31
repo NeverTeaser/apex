@@ -28,6 +28,15 @@ func buildOpenAIProgressExt(ev protocol.BridgeEvent) map[string]any {
 	if ev.Tool != "" {
 		ext["tool"] = ev.Tool
 	}
+	if ev.ToolCallID != "" {
+		ext["tool_call_id"] = ev.ToolCallID
+	}
+	if ev.MessageID != "" {
+		ext["message_id"] = ev.MessageID
+	}
+	if ev.MessageKind != "" {
+		ext["message_kind"] = ev.MessageKind
+	}
 	if ev.DurationMs > 0 {
 		ext["duration_ms"] = ev.DurationMs
 	}
@@ -117,6 +126,7 @@ func (s *Server) handleOpenAIStreaming(ctx context.Context, w http.ResponseWrite
 
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	needsParagraphBreak := false
 	for {
 		select {
 		case <-r.Context().Done():
@@ -130,13 +140,25 @@ func (s *Server) handleOpenAIStreaming(ctx context.Context, w http.ResponseWrite
 				chunk := makeChunk(map[string]any{}, nil)
 				chunk["apex"] = buildOpenAIProgressExt(ev)
 				writeOpenAISSEChunk(w, flusher, chunk)
+			case protocol.EventMessageCommit:
+				chunk := makeChunk(map[string]any{}, nil)
+				chunk["apex"] = buildOpenAIProgressExt(ev)
+				writeOpenAISSEChunk(w, flusher, chunk)
+				if ev.MessageKind == "progress" {
+					needsParagraphBreak = true
+				}
 			case protocol.EventThinking:
 				if ev.Content != "" {
 					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"reasoning_content": ev.Content}, nil))
 				}
 			case protocol.EventDelta:
 				if ev.Content != "" {
-					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"content": ev.Content}, nil))
+					content := ev.Content
+					if needsParagraphBreak {
+						content = "\n\n" + content
+						needsParagraphBreak = false
+					}
+					writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{"content": content}, nil))
 				}
 			case protocol.EventDone:
 				writeOpenAISSEChunk(w, flusher, makeChunk(map[string]any{}, "stop"))

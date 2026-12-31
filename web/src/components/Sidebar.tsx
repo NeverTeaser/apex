@@ -139,6 +139,9 @@ export function Sidebar({
     [activeTenant],
   );
 
+  const currentTenantObj = tenants.find((tn) => tn.slug === activeTenant) || tenants[0] || null;
+  const isTenantAdmin = currentUser?.role === 'admin' || currentTenantObj?.member_role === 'admin';
+
   const navGroups = useMemo<Array<{ id: string; title: string; items: NavEntry[] }>>(() => [
     {
       id: 'work', title: t('工作台', 'Workbench'),
@@ -161,15 +164,14 @@ export function Sidebar({
       id: 'platform', title: t('平台治理', 'Platform'),
       items: [
         { id: 'platform', label: t('模型与网关', 'Models & Gateways'), icon: Cpu },
-        { id: 'runtimes', match: ['runtimes', 'env-profiles'], label: t('运行时与变量', 'Runtimes & Env'), icon: Puzzle },
+        { id: 'runtimes', match: ['runtimes', 'env-profiles', 'sandboxes'], label: isTenantAdmin ? t('运行时与沙箱', 'Runtimes & Sandboxes') : t('运行时与变量', 'Runtimes & Env'), icon: Puzzle },
         { id: 'webhooks', label: t('自动化与回调', 'Automations'), icon: Bell },
         ...(currentUser?.role === 'admin' ? [{ id: 'resources' as const, label: t('系统资源', 'System Resources'), icon: Server }] : []),
         { id: 'auth', label: t('租户与密钥', 'Tenants & Keys'), icon: KeyRound },
       ],
     },
-  ], [t, currentUser?.role]);
+  ], [t, currentUser?.role, isTenantAdmin]);
 
-  const currentTenantObj = tenants.find((tn) => tn.slug === activeTenant) || tenants[0] || null;
   const tenantName = currentTenantObj?.name || activeTenant;
   const tenantSlug = currentTenantObj?.slug || activeTenant;
 

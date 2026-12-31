@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -134,6 +135,7 @@ func (c *Client) AcquireSessionLock(ctx context.Context, lockKey string, ttl tim
 	}
 
 	stopRenew := make(chan struct{})
+	renewBase := context.WithoutCancel(ctx)
 	go func() {
 		ticker := time.NewTicker(ttl / 3)
 		defer ticker.Stop()
@@ -142,7 +144,7 @@ func (c *Client) AcquireSessionLock(ctx context.Context, lockKey string, ttl tim
 			case <-stopRenew:
 				return
 			case <-ticker.C:
-				rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				rctx, cancel := context.WithTimeout(renewBase, 2*time.Second)
 				_, _ = renewLockScript.Run(rctx, c.rdb, []string{fullKey}, tok, ttl.Milliseconds()).Result()
 				cancel()
 			}
@@ -153,7 +155,7 @@ func (c *Client) AcquireSessionLock(ctx context.Context, lockKey string, ttl tim
 	return func() {
 		once.Do(func() {
 			close(stopRenew)
-			rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			rctx, cancel := context.WithTimeout(renewBase, 2*time.Second)
 			defer cancel()
 			_, _ = releaseLockScript.Run(rctx, c.rdb, []string{fullKey}, tok).Result()
 		})
@@ -315,6 +317,14 @@ func (c *Client) ListLen(ctx context.Context, key string) (int64, error) {
 	return c.rdb.LLen(ctx, key).Result()
 }
 
+// ListRange returns all current items in a Redis list.
+func (c *Client) ListRange(ctx context.Context, key string) ([]string, error) {
+	if c == nil || c.rdb == nil {
+		return nil, nil
+	}
+	return c.rdb.LRange(ctx, key, 0, -1).Result()
+}
+
 // AppendRunStream appends a hot run event into a bounded Redis Stream for reconnect replay.
 func (c *Client) AppendRunStream(ctx context.Context, runID string, seq int, payload []byte, ttl time.Duration) error {
 	if c == nil || c.rdb == nil || strings.TrimSpace(runID) == "" {
@@ -334,4 +344,45 @@ func (c *Client) AppendRunStream(ctx context.Context, runID string, seq int, pay
 	pipe.Expire(ctx, key, ttl)
 	_, err := pipe.Exec(ctx)
 	return err
+}
+
+// ReadRunStream reads hot run event payloads from Redis Stream with seq > afterSeq.
+func (c *Client) ReadRunStream(ctx context.Context, runID string, afterSeq, limit int) ([][]byte, error) {
+	if c == nil || c.rdb == nil || strings.TrimSpace(runID) == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 2048 {
+		limit = 2048
+	}
+	key := keyPrefixStream + strings.TrimSpace(runID)
+	msgs, err := c.rdb.XRangeN(ctx, key, "-", "+", int64(limit)).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]byte, 0, len(msgs))
+	for _, m := range msgs {
+		seq := 0
+		switch v := m.Values["seq"].(type) {
+		case string:
+			seq, _ = strconv.Atoi(strings.TrimSpace(v))
+		case int64:
+			seq = int(v)
+		case int:
+			seq = v
+		}
+		if seq <= afterSeq {
+			continue
+		}
+		switch p := m.Values["p"].(type) {
+		case string:
+			if p != "" {
+				out = append(out, []byte(p))
+			}
+		case []byte:
+			if len(p) > 0 {
+				out = append(out, p)
+			}
+		}
+	}
+	return out, nil
 }

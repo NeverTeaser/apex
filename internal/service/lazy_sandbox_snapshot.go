@@ -139,6 +139,10 @@ func (s *HubService) deleteSessionSnapshotObject(ctx context.Context, atespace, 
 }
 
 func (s *HubService) dispatchInternalToolExec(ctx context.Context, ns, sbTask, logicalTask, sid, toolName, toolArgs string, env map[string]string, timeoutSec int) (string, int, error) {
+	return s.dispatchInternalToolExecWithLease(ctx, ns, sbTask, logicalTask, sid, toolName, toolArgs, env, timeoutSec, 0)
+}
+
+func (s *HubService) dispatchInternalToolExecWithLease(ctx context.Context, ns, sbTask, logicalTask, sid, toolName, toolArgs string, env map[string]string, timeoutSec int, leaseGen int64) (string, int, error) {
 	execID := "int-" + strings.TrimPrefix(NewReqID(), "req-")
 	evCh, cleanup, err := s.hub.OpenToolExec(ns, sbTask, protocol.DownlinkMessage{
 		Type:           protocol.DownlinkExecTool,
@@ -150,6 +154,7 @@ func (s *HubService) dispatchInternalToolExec(ctx context.Context, ns, sbTask, l
 		ToolArgs:       toolArgs,
 		SessionEnv:     env,
 		TimeoutSeconds: cmp.Or(timeoutSec, 45),
+		LeaseGen:       leaseGen,
 	})
 	if err != nil {
 		return "", 1, err
@@ -178,7 +183,7 @@ func (s *HubService) dispatchInternalToolExec(ctx context.Context, ns, sbTask, l
 	}
 }
 
-func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey string, onStatus func(string)) {
+func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string, ha domain.HarnessAgent, sid, sbTask, wsName, snapKey string, sharedAgent, startupDone bool, onStatus func(string)) error {
 	if snapKey != "" && s.store != nil {
 		if onStatus != nil {
 			onStatus("正在恢复会话工作区快照…")
@@ -187,11 +192,16 @@ func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string
 		out, code, err := s.dispatchInternalToolExec(rctx, ns, sbTask, ha.Name, sid, builtin.InternalToolSnapshotRestore, s.signedSnapshotToolArgs("get", ns, ha.Name, sid), nil, 40)
 		cancel()
 		if err != nil || code != 0 {
+			detail := fmt.Sprintf("restore session snapshot failed (code=%d): %v %s", code, err, strings.TrimSpace(out))
 			s.log.Warn("restore session snapshot failed", "atespace", ns, "task", ha.Name, "session_id", sid, "code", code, "err", err, "out", out)
+			s.setSandboxRecoveryState(ctx, ns, ha.Name, sid, "restore_failed", detail, sharedAgent)
+			return errUp(fmt.Errorf("工作区快照恢复失败，已中止在不一致环境中继续执行: %s", strings.TrimSpace(detail)))
 		}
+		s.setSandboxRecoveryState(ctx, ns, ha.Name, sid, "", "", sharedAgent)
 	}
-	if wsName != "" {
+	if wsName != "" && !startupDone {
 		if rec, err := s.findUserWorkspaceRecord(ctx, ns, wsName); err == nil && rec != nil {
+			startupOK := true
 			if script := strings.TrimSpace(rec.StartupScript); script != "" {
 				if onStatus != nil {
 					onStatus("正在执行环境启动脚本…")
@@ -201,12 +211,17 @@ func (s *HubService) restoreSnapshotAndRunStartup(ctx context.Context, ns string
 				out, code, serr := s.dispatchInternalToolExec(sctx, ns, sbTask, ha.Name, sid, builtin.InternalToolRunStartup, string(payload), ha.Env, 65)
 				cancel()
 				if serr != nil || code != 0 {
+					startupOK = false
 					s.log.Warn("workspace startup_script failed", "atespace", ns, "workspace", wsName, "session_id", sid, "code", code, "err", serr, "out", out)
 				}
 			}
 			s.syncWorkspaceMountsToSandbox(ctx, ns, ha.Name, sid, sbTask, rec.Mounts)
+			if startupOK {
+				s.markSandboxStartupDone(ctx, ns, ha.Name, sid, sbTask, sharedAgent, true)
+			}
 		}
 	}
+	return nil
 }
 
 func (s *HubService) saveLeaseSnapshotBestEffort(ctx context.Context, lease domain.SessionSandboxLease) bool {
@@ -214,15 +229,21 @@ func (s *HubService) saveLeaseSnapshotBestEffort(ctx context.Context, lease doma
 		return true
 	}
 	if online, _, _ := s.hub.IsOnline(lease.Atespace, lease.SandboxTaskName); !online {
-		return true
+		msg := fmt.Sprintf("dirty sandbox %s went offline before workspace snapshot could be saved", lease.SandboxTaskName)
+		s.log.Warn("dirty sandbox offline; blocking normal deletion and marking recovery_required", "atespace", lease.Atespace, "task", lease.TaskName, "session_id", lease.SessionID, "sandbox", lease.SandboxTaskName)
+		s.setSandboxRecoveryState(ctx, lease.Atespace, lease.TaskName, lease.SessionID, "recovery_required", msg, false)
+		return false
 	}
 	sctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
-	out, code, err := s.dispatchInternalToolExec(sctx, lease.Atespace, lease.SandboxTaskName, lease.TaskName, lease.SessionID, builtin.InternalToolSnapshotSave, s.signedSnapshotToolArgs("put", lease.Atespace, lease.TaskName, lease.SessionID), nil, 30)
+	out, code, err := s.dispatchInternalToolExecWithLease(sctx, lease.Atespace, lease.SandboxTaskName, lease.TaskName, lease.SessionID, builtin.InternalToolSnapshotSave, s.signedSnapshotToolArgs("put", lease.Atespace, lease.TaskName, lease.SessionID), nil, 30, max(lease.SandboxLeaseGen+1, int64(1)))
 	if err != nil || code != 0 {
+		msg := fmt.Sprintf("save idle session snapshot failed (code=%d): %v %s", code, err, strings.TrimSpace(out))
 		s.log.Warn("save idle session snapshot failed; deferring sandbox deletion", "atespace", lease.Atespace, "task", lease.TaskName, "session_id", lease.SessionID, "sandbox", lease.SandboxTaskName, "code", code, "err", err, "out", out)
+		s.setSandboxRecoveryState(ctx, lease.Atespace, lease.TaskName, lease.SessionID, "save_failed", msg, false)
 		return false
 	}
+	s.setSandboxRecoveryState(ctx, lease.Atespace, lease.TaskName, lease.SessionID, "", "", false)
 	return true
 }
 
@@ -316,37 +337,73 @@ func (s *HubService) isSessionSandboxPersistent(ctx context.Context, ns, taskNam
 }
 
 func (s *HubService) reapIdleSessionLease(ctx context.Context, ls lazySandboxStore, l domain.SessionSandboxLease, cutoff time.Time) (suspended, deleted int) {
-	if s.hub.HasActiveRun(l.Atespace, l.SandboxTaskName) {
+	if l.SandboxActiveJobs > 0 || s.hub.HasActiveRun(l.Atespace, l.SandboxTaskName) {
 		return 0, 0
+	}
+	finStore, hasFin := s.meta.(sessionSuspendFinalizeStore)
+	restoreSuspending := func() {
+		if hasFin {
+			_ = finStore.RestoreSuspendingSessionSandbox(context.WithoutCancel(ctx), l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName)
+		}
 	}
 	iso := strings.ToLower(strings.TrimSpace(l.SandboxIsolation))
 	if iso == "persistent" || iso == "shared" {
 		if online, _, _ := s.hub.IsOnline(l.Atespace, l.SandboxTaskName); !online {
 			return 0, 0
 		}
-		_ = s.saveLeaseSnapshotBestEffort(ctx, l)
+		if !s.claimPersistentSessionSandbox(ctx, l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName, cutoff) {
+			return 0, 0
+		}
+		if s.hub.HasActiveRun(l.Atespace, l.SandboxTaskName) {
+			restoreSuspending()
+			return 0, 0
+		}
+		if !s.saveLeaseSnapshotBestEffort(ctx, l) {
+			restoreSuspending()
+			return 0, 0
+		}
 		if _, serr := s.ax.SuspendTask(ctx, l.Atespace, l.SandboxTaskName); serr == nil || isNotFoundError(serr) {
 			s.hub.DisconnectBridge(l.Atespace, l.SandboxTaskName)
-			if isNotFoundError(serr) {
+			if hasFin {
+				_ = finStore.FinalizeIdleSessionSandbox(context.WithoutCancel(ctx), l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName, isNotFoundError(serr))
+			} else if isNotFoundError(serr) {
 				_ = ls.UpdateSessionSandbox(ctx, l.Atespace, l.TaskName, l.SessionID, "", nil)
 			}
 			return 1, 0
 		}
+		restoreSuspending()
 		return 0, 0
+	}
+	if l.SnapshotDirty && s.store != nil {
+		if online, _, _ := s.hub.IsOnline(l.Atespace, l.SandboxTaskName); !online {
+			msg := fmt.Sprintf("dirty sandbox %s went offline before workspace snapshot could be saved", l.SandboxTaskName)
+			s.log.Warn("dirty sandbox offline; blocking normal deletion and marking recovery_required", "atespace", l.Atespace, "task", l.TaskName, "session_id", l.SessionID, "sandbox", l.SandboxTaskName)
+			s.setSandboxRecoveryState(ctx, l.Atespace, l.TaskName, l.SessionID, "recovery_required", msg, false)
+			return 0, 0
+		}
 	}
 	claimed, cerr := ls.ClaimIdleSessionSandbox(ctx, l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName, cutoff)
 	if cerr != nil || !claimed {
 		return 0, 0
 	}
+	if s.hub.HasActiveRun(l.Atespace, l.SandboxTaskName) {
+		restoreSuspending()
+		return 0, 0
+	}
 	if !s.saveLeaseSnapshotBestEffort(ctx, l) {
-		ts := l.SandboxLastUsedAt
-		_ = ls.UpdateSessionSandbox(ctx, l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName, &ts)
+		restoreSuspending()
 		return 0, 0
 	}
 	s.hub.DisconnectBridge(l.Atespace, l.SandboxTaskName)
 	if derr := s.ax.DeleteTask(ctx, l.Atespace, l.SandboxTaskName); derr == nil || isNotFoundError(derr) {
+		if hasFin {
+			_ = finStore.FinalizeIdleSessionSandbox(context.WithoutCancel(ctx), l.Atespace, l.TaskName, l.SessionID, l.SandboxTaskName, true)
+		} else {
+			_ = ls.UpdateSessionSandbox(context.WithoutCancel(ctx), l.Atespace, l.TaskName, l.SessionID, "", nil)
+		}
 		return 0, 1
 	}
+	restoreSuspending()
 	return 0, 0
 }
 

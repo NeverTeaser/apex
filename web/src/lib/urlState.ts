@@ -1,5 +1,5 @@
 export type NavView =
-  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'agent-create' | 'collab' | 'storage'
+  | 'sessions' | 'memories' | 'capabilities' | 'hub' | 'agent-detail' | 'agent-create' | 'collab' | 'storage' | 'sandboxes'
   | 'resources' | 'webhooks' | 'observability' | 'platform' | 'runtimes' | 'env-profiles' | 'apidocs' | 'sdk' | 'auth';
 
 export type SessionDetailTab = 'traces' | 'agent' | 'artifacts' | 'resources' | 'chat';
@@ -17,7 +17,7 @@ export function normalizeSessionTab(raw?: string | null): SessionDetailTab | und
 }
 
 export const VALID_VIEWS: ReadonlySet<NavView> = new Set([
-  'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'agent-create', 'collab', 'storage',
+  'sessions', 'memories', 'capabilities', 'hub', 'agent-detail', 'agent-create', 'collab', 'storage', 'sandboxes',
   'resources', 'webhooks', 'observability', 'platform', 'runtimes', 'env-profiles', 'apidocs', 'sdk', 'auth',
 ]);
 
@@ -110,6 +110,10 @@ export function buildAppURLSearch(state: AppURLState): string {
     case 'storage':
       if (state.tab && state.tab !== 'workspaces') sp.set('tab', state.tab);
       if (state.tab === 'artifacts' && state.filter) sp.set('filter', state.filter);
+      break;
+    case 'sandboxes':
+      if (state.task) sp.set('task', state.task);
+      if (state.tab && state.tab !== (state.task ? 'overview' : 'instances')) sp.set('tab', state.tab);
       break;
     case 'capabilities':
       if (state.tab) sp.set('tab', state.tab);

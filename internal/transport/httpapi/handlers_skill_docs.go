@@ -99,8 +99,7 @@ func (s *Server) handleGetAgentSkillMarkdown(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(rendered)
+	http.ServeContent(w, r, "SKILL.md", time.Time{}, bytes.NewReader(rendered))
 }
 
 func (s *Server) handleGetAgentSkillZip(w http.ResponseWriter, r *http.Request) {

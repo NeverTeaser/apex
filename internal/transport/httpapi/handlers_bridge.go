@@ -16,13 +16,21 @@ import (
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
-func (s *Server) checkBridgeAuth(r *http.Request) bool {
-	tok := s.svc.Config().BridgeToken
-	return tok == "" || r.Header.Get("X-Bridge-Token") == tok
-}
-func (s *Server) requireBridgeAuth(w http.ResponseWriter, r *http.Request) bool {
-	if !s.checkBridgeAuth(r) {
+func (s *Server) requireBridgeAuthClaims(w http.ResponseWriter, r *http.Request) (service.BridgeAuthClaims, bool) {
+	claims, ok := s.svc.ParseBridgeToken(r.Header.Get("X-Bridge-Token"))
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return service.BridgeAuthClaims{}, false
+	}
+	return claims, true
+}
+func (s *Server) requireAgentBridgeAuth(w http.ResponseWriter, r *http.Request) bool {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
+		return false
+	}
+	if !claims.Global && claims.Kind != service.BridgeTokenKindAgent {
+		writeError(w, http.StatusForbidden, "forbidden")
 		return false
 	}
 	return true
@@ -43,7 +51,8 @@ func (s *Server) handleDownloadOMP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBridgeStream(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -54,6 +63,12 @@ func (s *Server) handleBridgeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	if atespace == "" {
 		atespace = s.svc.Config().DefaultAtespace
+	}
+	if !claims.Global {
+		if claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, s.svc.NormalizeAtespace(atespace)) || claims.TaskName != task {
+			writeError(w, http.StatusForbidden, "bridge token scope mismatch")
+			return
+		}
 	}
 	if s.svc.IsTaskDeleted(r.Context(), atespace, task) {
 		writeError(w, http.StatusNotFound, "task not found")
@@ -92,10 +107,18 @@ func (s *Server) handleBridgeStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBridgeEvent(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	if ev, ok := decodeBody[protocol.BridgeEvent](w, r); ok {
+		if !claims.Global {
+			evNS := s.svc.NormalizeAtespace(ev.Atespace)
+			if claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, evNS) || strings.TrimSpace(ev.Task) != claims.TaskName {
+				writeError(w, http.StatusForbidden, "bridge event scope mismatch")
+				return
+			}
+		}
 		if ev.Timestamp.IsZero() {
 			ev.Timestamp = time.Now()
 		}
@@ -105,12 +128,20 @@ func (s *Server) handleBridgeEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBridgeEventsBatch(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	if events, ok := decodeBody[[]protocol.BridgeEvent](w, r); ok {
 		now := time.Now()
 		for i := range events {
+			if !claims.Global {
+				evNS := s.svc.NormalizeAtespace(events[i].Atespace)
+				if claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, evNS) || strings.TrimSpace(events[i].Task) != claims.TaskName {
+					writeError(w, http.StatusForbidden, "bridge event scope mismatch")
+					return
+				}
+			}
 			if events[i].Timestamp.IsZero() {
 				events[i].Timestamp = now
 			}
@@ -189,11 +220,16 @@ func (s *Server) handleDownloadSkillBundle(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handlePutSessionSnapshot(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
 	ns, task, sid := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("task")), strings.TrimSpace(q.Get("session_id"))
+	if !claims.Global && (claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, s.svc.NormalizeAtespace(ns))) {
+		writeError(w, http.StatusForbidden, "bridge token scope mismatch")
+		return
+	}
 	if task == "" {
 		writeError(w, http.StatusBadRequest, "task is required")
 		return
@@ -217,11 +253,16 @@ func (s *Server) handlePutSessionSnapshot(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleGetSessionSnapshot(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
 	ns, task, sid := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("task")), strings.TrimSpace(q.Get("session_id"))
+	if !claims.Global && (claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, s.svc.NormalizeAtespace(ns))) {
+		writeError(w, http.StatusForbidden, "bridge token scope mismatch")
+		return
+	}
 	if task == "" {
 		writeError(w, http.StatusBadRequest, "task is required")
 		return
@@ -242,11 +283,16 @@ func (s *Server) handleGetSessionSnapshot(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleGetMountArchive(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
 	ns, ws, mnt := strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("workspace")), strings.TrimSpace(q.Get("mount"))
+	if !claims.Global && (claims.Kind == service.BridgeTokenKindMCP || !strings.EqualFold(claims.Atespace, s.svc.NormalizeAtespace(ns))) {
+		writeError(w, http.StatusForbidden, "bridge token scope mismatch")
+		return
+	}
 	if !s.svc.VerifyMountArchiveSignature(ns, ws, mnt, q.Get("exp"), q.Get("sig")) {
 		writeError(w, http.StatusForbidden, "invalid or expired mount archive signature")
 		return

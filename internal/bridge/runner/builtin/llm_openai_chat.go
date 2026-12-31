@@ -185,7 +185,7 @@ func (c *llmClient) callOpenAICompletionsStream(ctx context.Context, reqID strin
 	var searchSources []oaSearchResult
 	seenSources, searchEmitted := map[string]struct{}{}, false
 	fl, toolMap := runtime.NewStreamCoalescer(reqID, opts.sessionID, c.runner(), emit), map[int]*blockAcc{}
-	gate := newPreToolTextGate(len(opts.openAITools) > 0, fl)
+	gate := newPreToolTextGate(shouldGatePreToolText(opts), fl)
 	emitNativeSearch := func() {
 		if searchEmitted || len(searchSources) == 0 {
 			return
@@ -193,10 +193,11 @@ func (c *llmClient) callOpenAICompletionsStream(ctx context.Context, reqID strin
 		searchEmitted = true
 		gate.DemotePending()
 		fl.FlushAll()
+		wsCallID := reqID + "-ws-1"
 		inp, _ := json.Marshal(map[string]any{"query": lastUserQuery(msgs), "source": "ai_gateway"})
-		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search", ToolInput: string(inp), SessionID: opts.sessionID, Runner: c.runner()})
+		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolCall, Tool: "web_search", ToolCallID: wsCallID, ToolInput: string(inp), SessionID: opts.sessionID, Runner: c.runner()})
 		zero := 0
-		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", Content: formatWebSearchSources(searchSources), ExitCode: &zero, SessionID: opts.sessionID, Runner: c.runner()})
+		emit(protocol.BridgeEvent{ReqID: reqID, Type: protocol.EventToolResult, Tool: "web_search", ToolCallID: wsCallID, Content: formatWebSearchSources(searchSources), ExitCode: &zero, SessionID: opts.sessionID, Runner: c.runner()})
 	}
 	feed := func(p *oaPayload, fb string, m oaMsg, isStream bool) {
 		p.Usage.Record(usage, cmp.Or(p.Model, fb))

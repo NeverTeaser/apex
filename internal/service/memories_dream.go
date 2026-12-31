@@ -30,8 +30,8 @@ func (s *HubService) CreateDreamJob(ctx context.Context, req domain.DreamMemoryR
 		if len(req.Sessions) == 0 {
 			return domain.MemoryDreamJob{}, errInvalid("请至少选择 1 个会话进行 Dreaming 提炼")
 		}
-		if len(req.Sessions) > 20 {
-			return domain.MemoryDreamJob{}, errInvalid("单次 Dreaming 最多选择 20 个会话")
+		if len(req.Sessions) > 50 {
+			return domain.MemoryDreamJob{}, errInvalid("单次 Dreaming 最多选择 50 个会话")
 		}
 		endUserID := domain.EndUserIDFrom(ctx)
 		cleanSessions := make([]domain.MemorySourceSession, 0, len(req.Sessions))

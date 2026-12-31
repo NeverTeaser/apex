@@ -362,11 +362,34 @@ class ArtifactDownload:
 
 
 @dataclass
+class TurnMessage:
+    """One user-visible assistant progress or final message inside a logical turn."""
+
+    id: str = ""
+    kind: str = ""
+    content: str = ""
+    step: Optional[int] = None
+    timestamp: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TurnMessage:
+        return cls(
+            id=_str(data.get("id")),
+            kind=_str(data.get("kind")),
+            content=_str(data.get("content")),
+            step=_opt_int(data.get("step")),
+            timestamp=_opt_str(data.get("timestamp")),
+        )
+
+
+@dataclass
 class TranscriptStep:
     """A single reasoning or tool step inside a turn transcript."""
 
     kind: str = ""
+    step: Optional[int] = None
     tool: Optional[str] = None
+    tool_call_id: Optional[str] = None
     input: Optional[str] = None
     content: Optional[str] = None
     exit_code: Optional[int] = None
@@ -375,7 +398,9 @@ class TranscriptStep:
     def from_dict(cls, data: Mapping[str, Any]) -> TranscriptStep:
         return cls(
             kind=_str(data.get("kind")),
+            step=_opt_int(data.get("step")),
             tool=_opt_str(data.get("tool")),
+            tool_call_id=_opt_str(data.get("tool_call_id")),
             input=_opt_str(data.get("input")),
             content=_opt_str(data.get("content")),
             exit_code=_opt_int(data.get("exit_code")),
@@ -399,6 +424,7 @@ class TranscriptMessage:
     estimated_cost: Optional[float] = None
     cost_currency: Optional[str] = None
     content: Optional[str] = None
+    messages: list[TurnMessage] = field(default_factory=list)
     steps: list[TranscriptStep] = field(default_factory=list)
     artifacts: list[ArtifactInfo] = field(default_factory=list)
     timestamp: Optional[str] = None
@@ -419,6 +445,7 @@ class TranscriptMessage:
             estimated_cost=_opt_float(data.get("estimated_cost")),
             cost_currency=_opt_str(data.get("cost_currency")),
             content=data.get("content") if isinstance(data.get("content"), str) else None,
+            messages=_list_of(data.get("messages"), TurnMessage.from_dict),
             steps=_list_of(data.get("steps"), TranscriptStep.from_dict),
             artifacts=_list_of(data.get("artifacts"), ArtifactInfo.from_dict),
             timestamp=_opt_str(data.get("timestamp")),
@@ -442,6 +469,7 @@ class InvokeResult:
     current_step: Optional[str] = None
     step_summary: Optional[str] = None
     content: str = ""
+    messages: list[TurnMessage] = field(default_factory=list)
     steps: list[TranscriptStep] = field(default_factory=list)
     artifacts: list[ArtifactInfo] = field(default_factory=list)
     duration_ms: int = 0
@@ -469,6 +497,7 @@ class InvokeResult:
             current_step=_opt_str(data.get("current_step")),
             step_summary=_opt_str(data.get("step_summary")),
             content=_str(data.get("content")),
+            messages=_list_of(data.get("messages"), TurnMessage.from_dict),
             steps=_list_of(data.get("steps"), TranscriptStep.from_dict),
             artifacts=_list_of(data.get("artifacts"), ArtifactInfo.from_dict),
             duration_ms=_int(data.get("duration_ms")),
@@ -489,6 +518,10 @@ class StreamEvent:
     event: str = "message"
     id: Optional[str] = None
     type: Optional[str] = None
+    seq: Optional[int] = None
+    step: Optional[int] = None
+    message_id: Optional[str] = None
+    message_kind: Optional[str] = None
     run_id: Optional[str] = None
     req_id: Optional[str] = None
     trace_id: Optional[str] = None
@@ -498,10 +531,18 @@ class StreamEvent:
     content: Optional[str] = None
     message: Optional[str] = None
     tool: Optional[str] = None
+    tool_call_id: Optional[str] = None
     tool_input: Optional[str] = None
     approval_id: Optional[str] = None
     exit_code: Optional[int] = None
+    exec_id: Optional[str] = None
+    stream: Optional[str] = None
+    status: Optional[str] = None
+    commit_status: Optional[str] = None
+    committed_version: Optional[int] = None
     artifact: Optional[ArtifactInfo] = None
+    artifacts: list[ArtifactInfo] = field(default_factory=list)
+    timestamp: Optional[str] = None
     error: Optional[str] = None
     meta: Optional[dict[str, Any]] = None
     raw_data: Optional[str] = None
@@ -525,6 +566,10 @@ class StreamEvent:
             event=resolved_event,
             id=resolved_id,
             type=ev_type,
+            seq=_opt_int(data.get("seq")),
+            step=_opt_int(data.get("step")),
+            message_id=_opt_str(data.get("message_id")),
+            message_kind=_opt_str(data.get("message_kind")),
             run_id=_opt_str(data.get("run_id")),
             req_id=_opt_str(data.get("req_id")),
             trace_id=_opt_str(data.get("trace_id")),
@@ -534,10 +579,18 @@ class StreamEvent:
             content=content_raw if isinstance(content_raw, str) else None,
             message=_opt_str(data.get("message")),
             tool=_opt_str(data.get("tool")),
+            tool_call_id=_opt_str(data.get("tool_call_id")),
             tool_input=_opt_str(data.get("tool_input")),
             approval_id=_opt_str(data.get("approval_id")),
             exit_code=_opt_int(data.get("exit_code")),
+            exec_id=_opt_str(data.get("exec_id")),
+            stream=_opt_str(data.get("stream")),
+            status=_opt_str(data.get("status")),
+            commit_status=_opt_str(data.get("commit_status")),
+            committed_version=_opt_int(data.get("committed_version")),
             artifact=ArtifactInfo.from_dict(art) if isinstance(art, Mapping) else None,
+            artifacts=_list_of(data.get("artifacts"), ArtifactInfo.from_dict),
+            timestamp=_opt_str(data.get("timestamp")),
             error=_opt_str(data.get("error")),
             meta=dict(meta) if isinstance(meta, Mapping) else None,
             raw_data=raw_data,

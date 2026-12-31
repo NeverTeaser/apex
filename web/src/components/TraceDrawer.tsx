@@ -4,7 +4,7 @@ import {
   Clock, Coins, Copy, GitBranch, Loader2, MessageSquare, Minimize2, Sparkles, Wrench, XCircle,
 } from 'lucide-react';
 import { artifactDownloadURL, hubAPI } from '../lib/api';
-import { formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
+import { formatCost, formatDuration, formatTime, formatTokens, toolDisplayName } from '../lib/format';
 import { getLang, useI18n, type Lang } from '../lib/i18n';
 import type { RunTraceDetail, TraceRunNode, TraceSpan } from '../types/api';
 import { TrajectoryView } from './TrajectoryView';
@@ -169,7 +169,7 @@ export function RunNodeCard({ node, depth, focusRunID, onCopy, onOpenAgent }: {
                             {hasDetail ? (isOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />) : <span className="inline-block w-3.5 shrink-0" />}
                             <Icon className={`h-3.5 w-3.5 shrink-0 ${vis.badge}`} />
                             {sp.step && !hasStepPrefix ? <span className="shrink-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">#{sp.step}</span> : null}
-                            <span className="truncate font-medium" title={sp.kind === 'queue' ? t('等待响应', 'Waiting for Response') : sp.name}>{sp.kind === 'queue' ? t('等待响应', 'Waiting for Response') : sp.name}</span>
+                            <span className="truncate font-medium" title={sp.kind === 'queue' ? t('等待响应', 'Waiting for Response') : sp.name}>{sp.kind === 'queue' ? t('等待响应', 'Waiting for Response') : sp.kind === 'tool_call' ? toolDisplayName(sp.name, lang) : sp.name}</span>
                             {sp.exit_code !== undefined && <Badge mono tone={sp.exit_code === 0 ? 'emerald' : 'red'}>exit {sp.exit_code}</Badge>}
                             {hasTokenMeta && <Badge mono>{formatTokens(inTok + outTok)} tok</Badge>}
                             {sp.kind === 'thinking' && thinkChars > 0 && <Badge mono>{t('{n} 字', '{n} chars', { n: thinkChars })}</Badge>}

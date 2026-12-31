@@ -110,15 +110,23 @@ export interface ResponseFormat {
   type: 'text' | 'json_object' | 'json_schema' | string;
   json_schema?: { name?: string; description?: string; schema?: Record<string, unknown>; strict?: boolean };
 }
-export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; step?: number; tool?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number; child_run_id?: string }
+export interface TurnMessage {
+  id: string;
+  kind: 'progress' | 'final' | string;
+  content: string;
+  step?: number;
+  timestamp?: string;
+}
+export interface TranscriptStep { kind: 'thinking' | 'tool_call' | 'tool_result'; step?: number; tool?: string; tool_call_id?: string; summary?: string; input?: string; content?: string; exit_code?: number; duration_ms?: number; child_run_id?: string }
 export interface TranscriptMessage {
   role: 'user' | 'assistant'; runner?: string; run_id?: string; trace_id?: string; source?: string; model?: string;
   first_token_ms?: number; duration_ms?: number; input_tokens?: number; output_tokens?: number; estimated_cost?: number; cost_currency?: string;
-  content: string; current_step?: string; step_summary?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
+  content: string; messages?: TurnMessage[]; current_step?: string; step_summary?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[]; timestamp?: string;
 }
 export interface TaskSessionSummary {
   session_id: string; title?: string; end_user_id?: string; workspace_name?: string; sandbox_isolation?: 'session' | 'persistent' | 'shared' | string;
   snapshot_key?: string; snapshot_size?: number; snapshot_updated_at?: string;
+  sandbox_lease_gen?: number; sandbox_startup_done?: boolean; sandbox_recovery_state?: string; sandbox_recovery_error?: string;
   memory_ids?: string[]; env_profile_ids?: string[];
   extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
   system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
@@ -127,11 +135,12 @@ export interface TaskSessionSummary {
   max_steps?: number; message_count: number; last_message?: string; last_updated_at?: string;
 }
 export interface BridgeSSEEvent {
-  task?: string; req_id?: string; run_id?: string; type?: string; step?: number; phase?: string; summary?: string; duration_ms?: number;
-  content?: string; tool?: string; tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
+  task?: string; req_id?: string; run_id?: string; type?: string; seq?: number; step?: number; phase?: string; summary?: string; duration_ms?: number;
+  message_id?: string; message_kind?: string;
+  content?: string; tool?: string; tool_call_id?: string; tool_input?: string; exit_code?: number; runner?: string; message?: string; error?: string;
   approval_id?: string; artifact?: ArtifactInfo;
   meta?: {
-    seq?: number; step_summary?: string; stream?: string; proposal?: CopilotAgentProposal;
+    seq?: number; step_summary?: string; stream?: string; proposal?: CopilotAgentProposal; team_proposal?: CopilotTeamProposal;
     child_run_id?: string; worker_task?: string; target_agent_name?: string; target_agent_id?: string; template?: string;
   };
 }
@@ -338,7 +347,7 @@ export interface AgentRunRecord {
   source?: 'ui_chat' | 'api_invoke' | 'a2a' | 'team' | 'collab' | string; caller_type?: string; caller_id?: string; caller_name?: string;
   runner?: string; model?: string; model_config_id?: string; prompt: string;
   status: 'running' | 'completed' | 'failed' | 'canceled' | string; current_phase?: string; current_step?: string; step_count?: number; step_summary?: string;
-  content?: string; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
+  content?: string; messages?: TurnMessage[]; steps?: TranscriptStep[]; artifacts?: ArtifactInfo[];
   session_id?: string; error_message?: string; callback_url?: string; created_at: string; finished_at?: string;
   duration_ms?: number; first_token_ms?: number; input_tokens?: number; output_tokens?: number;
   cache_read_tokens?: number; cache_write_tokens?: number; estimated_cost?: number; cost_currency?: string; tool_call_count?: number;
@@ -378,7 +387,7 @@ export interface GlobalSessionSummary {
   env_profile_ids?: string[]; extra_env?: Record<string, string>; skill_ids?: string[]; mcp_bindings?: MCPBinding[];
   system_prompt?: string; system_prompt_mode?: 'append' | 'override' | string;
   collab_enabled?: boolean | null; collab_allowed_agents?: string[];
-  model_config_id?: string; reasoning_effort?: string; max_steps?: number;
+  model_config_id?: string; last_model?: string; reasoning_effort?: string; max_steps?: number;
   message_count: number; run_count: number; sources?: string[];
   last_prompt?: string; last_message?: string; total_tokens: number; estimated_cost: number; cost_currency?: string; last_updated_at: string;
 }
@@ -485,7 +494,7 @@ export interface ToolApproval {
   decided_at?: string;
 }
 
-export type CopilotMode = 'general' | 'trace_analysis' | 'create_agent';
+export type CopilotMode = 'general' | 'trace_analysis' | 'create_agent' | 'create_team';
 
 export interface CopilotMessage {
   role: 'user' | 'assistant';
@@ -525,4 +534,202 @@ export interface CopilotAgentProposal {
   mcp_names?: string[];
   warnings?: string[];
   can_create_now?: boolean;
+}
+
+export interface CopilotTeamProposal {
+  proposal_id: string;
+  summary?: string;
+  request: {
+    id: string;
+    name: string;
+    description?: string;
+    atespace?: string;
+    gateway_name?: string;
+    workspace_name?: string;
+    workspace_path?: string;
+    leader_runner?: string;
+    leader_model?: string;
+    model_config_id?: string;
+    allowed_templates?: string[];
+    roster?: TeamExpert[];
+    max_subagents?: number;
+    max_calls?: number;
+  };
+  model_name?: string;
+  warnings?: string[];
+  can_create_now?: boolean;
+}
+
+export interface SandboxTemplateItem {
+  id: string;
+  atespace: string;
+  name: string;
+  description?: string;
+  image?: string;
+  resolved_image?: string;
+  cpu?: string;
+  memory?: string;
+  gateway_name?: string;
+  env_profile_ids?: string[];
+  startup_script?: string;
+  default_timeout_sec: number;
+  max_timeout_sec: number;
+  warm_pool_size?: number;
+  is_shared?: boolean;
+  owner_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SandboxExecutionItem {
+  exec_id: string;
+  atespace: string;
+  caller_id?: string;
+  end_user_id?: string;
+  idempotency_key?: string;
+  template?: string;
+  command: string[];
+  workdir?: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'timed_out' | 'unknown' | string;
+  exit_code?: number | null;
+  output?: string;
+  error?: string;
+  storage_key?: string;
+  storage_mode?: string;
+  commit_policy?: string;
+  commit_status?: string;
+  commit_error?: string;
+  base_version?: number;
+  committed_version?: number;
+  artifacts?: ArtifactInfo[];
+  duration_ms?: number;
+  started_at?: string;
+  finished_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageSpaceItem {
+  storage_id: string;
+  atespace: string;
+  caller_id?: string;
+  end_user_id?: string;
+  storage_key: string;
+  head_version: number;
+  lease_gen: number;
+  writer_owner?: string;
+  writer_expires_at?: string;
+  total_bytes: number;
+  file_count: number;
+  max_bytes?: number;
+  max_files?: number;
+  warm_sandbox_task?: string;
+  warm_version?: number;
+  warm_template_hash?: string;
+  warm_last_used_at?: string;
+  recovery_state?: string;
+  recovery_sandbox_task?: string;
+  recovery_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageEntryItem {
+  path: string;
+  size: number;
+  mode: number;
+  sha256: string;
+  content_type?: string;
+  updated_at: string;
+}
+
+export interface StorageListResult {
+  storage_key: string;
+  version: number;
+  total_bytes: number;
+  file_count: number;
+  entries: StorageEntryItem[];
+}
+
+export interface StorageReadResult {
+  storage_key: string;
+  version: number;
+  path: string;
+  size: number;
+  sha256: string;
+  content_type?: string;
+  encoding: string;
+  content: string;
+}
+
+export interface StorageWriteResult {
+  storage_key: string;
+  version: number;
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+export interface StorageDeleteResult {
+  storage_key: string;
+  version: number;
+  deleted: boolean;
+}
+
+export interface SandboxInstanceItem {
+  task_name: string;
+  atespace: string;
+  kind: 'standalone_active' | 'standalone_warm' | 'standalone_recovery' | 'standalone' | 'agent_shared' | 'agent_session' | 'warm_pool' | 'agent_sandbox' | string;
+  state: string;
+  online: boolean;
+  active_run: boolean;
+  template?: string;
+  image?: string;
+  cpu?: string;
+  memory?: string;
+  gateway_name?: string;
+  storage_key?: string;
+  storage_id?: string;
+  head_version?: number;
+  warm_version?: number;
+  agent_name?: string;
+  session_id?: string;
+  exec_id?: string;
+  exec_status?: string;
+  recovery_state?: string;
+  recovery_error?: string;
+  idle_seconds?: number;
+  created_at?: string;
+  last_used_at?: string;
+}
+
+export interface SandboxInstanceDetail {
+  instance: SandboxInstanceItem;
+  storage_space?: StorageSpaceItem;
+  executions: SandboxExecutionItem[];
+}
+
+export interface SandboxDebugExecResult {
+  task_name: string;
+  exit_code: number;
+  output: string;
+  duration_ms: number;
+}
+
+export interface SandboxPolicyDefaults {
+  ephemeral_idle_seconds: number;
+  persistent_idle_seconds: number;
+  storage_warm_idle_seconds: number;
+  default_warm_pool_size: number;
+}
+
+export interface SandboxPolicy {
+  atespace: string;
+  ephemeral_idle_seconds: number;
+  persistent_idle_seconds: number;
+  storage_warm_idle_seconds: number;
+  default_warm_pool_size: number;
+  custom_configured: boolean;
+  defaults: SandboxPolicyDefaults;
+  updated_at?: string;
 }

@@ -5,13 +5,13 @@ import {
 } from 'lucide-react';
 import { MarkdownView } from './MarkdownView';
 import { artifactDownloadURL } from '../lib/api';
-import { formatBytes, formatCost, formatDuration, formatTime, formatTokens } from '../lib/format';
+import { formatBytes, formatCost, formatDuration, formatTime, formatTokens, toolDisplayName } from '../lib/format';
 import { useI18n, type Lang } from '../lib/i18n';
 import {
   buildTrajectoryItems, computeSwimlaneLayout, computeTrajectoryStats, formatPrettyPayload, singleLinePreview,
   type TrajectoryItem, type TrajectoryKind, type TrajectoryLane, type TrajectoryStats,
 } from '../lib/trajectory';
-import type { AgentRunRecord, ArtifactInfo, TraceRunNode, TranscriptStep } from '../types/api';
+import type { AgentRunRecord, ArtifactInfo, TraceRunNode, TranscriptStep, TurnMessage } from '../types/api';
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.5, 2, 3, 5, 8] as const;
 
@@ -25,18 +25,25 @@ interface PillStyle {
 
 const KIND_STYLE: Record<TrajectoryKind, PillStyle> = {
   input: {
-    zh: '输入',
-    en: 'Input',
+    zh: '用户',
+    en: 'User',
     pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
     dot: 'bg-emerald-500',
     bar: 'bg-emerald-500/80 hover:bg-emerald-500 dark:bg-emerald-400/80',
   },
-  assistant: {
-    zh: '助手',
-    en: 'Assistant',
+  thinking: {
+    zh: '思考',
+    en: 'Thinking',
     pill: 'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200/70 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30',
     dot: 'bg-violet-400 dark:bg-violet-400',
     bar: 'bg-violet-400/85 hover:bg-violet-500 dark:bg-violet-400/80',
+  },
+  assistant: {
+    zh: 'Agent',
+    en: 'Agent',
+    pill: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30',
+    dot: 'bg-indigo-500',
+    bar: 'bg-indigo-500/85 hover:bg-indigo-600 dark:bg-indigo-400/85',
   },
   tool: {
     zh: '工具',
@@ -62,9 +69,9 @@ const KIND_STYLE: Record<TrajectoryKind, PillStyle> = {
   subcall: {
     zh: '子调用',
     en: 'Sub-call',
-    pill: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30',
-    dot: 'bg-indigo-500',
-    bar: 'bg-indigo-500/85 hover:bg-indigo-600 dark:bg-indigo-400/85',
+    pill: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/30',
+    dot: 'bg-blue-500',
+    bar: 'bg-blue-500/85 hover:bg-blue-600 dark:bg-blue-400/85',
   },
   artifact: {
     zh: '产物',
@@ -97,8 +104,8 @@ const KIND_STYLE: Record<TrajectoryKind, PillStyle> = {
 };
 
 const LANES: Array<{ id: TrajectoryLane; zh: string; en: string; activeCls: string }> = [
-  { id: 'input', zh: '输入', en: 'Input', activeCls: 'font-semibold text-emerald-700 dark:text-emerald-300' },
-  { id: 'model', zh: '模型', en: 'Model', activeCls: 'font-semibold text-violet-700 dark:text-violet-300' },
+  { id: 'input', zh: '用户', en: 'User', activeCls: 'font-semibold text-emerald-700 dark:text-emerald-300' },
+  { id: 'model', zh: 'Agent', en: 'Agent', activeCls: 'font-semibold text-indigo-700 dark:text-indigo-300' },
   { id: 'tool', zh: '工具', en: 'Tool', activeCls: 'font-semibold text-amber-700 dark:text-amber-300' },
 ];
 
@@ -179,8 +186,11 @@ const TrajectoryRow = memo(function TrajectoryRow({
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden text-[12.5px] leading-5">
           {(item.kind === 'tool' || item.kind === 'subcall' || item.kind === 'webhook') ? (
             <>
-              <span className="shrink-0 font-mono text-[12.5px] font-semibold text-zinc-900 dark:text-zinc-100">
-                {item.name}
+              <span
+                className={`shrink-0 font-semibold text-zinc-900 dark:text-zinc-100 ${item.kind === 'tool' ? 'text-[12.5px]' : 'font-mono text-[12.5px]'}`}
+                title={item.name}
+              >
+                {item.kind === 'tool' ? toolDisplayName(item.name, lang) : item.name}
               </span>
               {item.inputPreview && (
                 <span className="min-w-0 max-w-[46%] truncate font-mono text-[12px] text-zinc-500 dark:text-zinc-400">
@@ -212,7 +222,9 @@ const TrajectoryRow = memo(function TrajectoryRow({
                 ? 'text-red-600 dark:text-red-400'
                 : item.kind === 'input'
                   ? 'font-medium text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-700 dark:text-zinc-300'
+                  : item.kind === 'thinking'
+                    ? 'text-zinc-500 dark:text-zinc-400'
+                    : 'text-zinc-700 dark:text-zinc-300'
             }`}>
               {item.preview}
             </span>
@@ -327,8 +339,8 @@ const TrajectoryRow = memo(function TrajectoryRow({
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                 <span>
-                  {item.subKind === 'thinking'
-                    ? t('推理过程', 'Reasoning')
+                  {item.kind === 'thinking' || item.subKind === 'thinking'
+                    ? t('思考过程', 'Thinking')
                     : item.subKind === 'response'
                       ? t('回复内容', 'Response')
                       : item.kind === 'compaction' || item.kind === 'context'
@@ -399,6 +411,7 @@ export interface LiveTrajectoryTurn {
   statusLabel: string;
   elapsedSec: string;
   runner?: string;
+  messages?: TurnMessage[];
   steps: TranscriptStep[];
   content: string;
   artifacts: ArtifactInfo[];
@@ -410,6 +423,7 @@ interface PairedLiveStep {
   key: string;
   kind: 'thinking' | 'tool';
   tool?: string;
+  toolCallId?: string;
   input?: string;
   output?: string;
   summary?: string;
@@ -434,34 +448,53 @@ function pairLiveSteps(steps: TranscriptStep[], streaming: boolean, hasContent: 
       });
     } else if (st.kind === 'tool_call') {
       out.push({
-        key: `tool-${i}`,
+        key: st.tool_call_id ? `tool-${st.tool_call_id}` : `tool-${i}`,
         kind: 'tool',
         tool: st.tool || 'tool',
+        toolCallId: st.tool_call_id,
         input: st.input || '',
+        output: st.content || '',
         summary: st.summary,
         running: Boolean(streaming),
       });
     } else if (st.kind === 'tool_result') {
       let matched = false;
-      for (let j = out.length - 1; j >= 0; j--) {
-        if (out[j].kind === 'tool' && out[j].running && (!st.tool || out[j].tool === st.tool)) {
-          out[j] = {
-            ...out[j],
+      if (st.tool_call_id) {
+        const idx = out.findIndex((item) => item.kind === 'tool' && item.toolCallId === st.tool_call_id);
+        if (idx >= 0) {
+          out[idx] = {
+            ...out[idx],
             output: st.content || '',
-            summary: st.summary || out[j].summary,
+            summary: st.summary || out[idx].summary,
             exitCode: st.exit_code,
             durationMs: st.duration_ms,
             running: false,
           };
           matched = true;
-          break;
+        }
+      }
+      if (!matched) {
+        for (let j = out.length - 1; j >= 0; j--) {
+          if (out[j].kind === 'tool' && out[j].running && (!st.tool || out[j].tool === st.tool)) {
+            out[j] = {
+              ...out[j],
+              output: st.content || '',
+              summary: st.summary || out[j].summary,
+              exitCode: st.exit_code,
+              durationMs: st.duration_ms,
+              running: false,
+            };
+            matched = true;
+            break;
+          }
         }
       }
       if (!matched) {
         out.push({
-          key: `toolres-${i}`,
+          key: st.tool_call_id ? `toolres-${st.tool_call_id}` : `toolres-${i}`,
           kind: 'tool',
           tool: st.tool || 'tool',
+          toolCallId: st.tool_call_id,
           output: st.content || '',
           summary: st.summary,
           exitCode: st.exit_code,
@@ -502,7 +535,7 @@ function buildLiveTrajectoryItems(
       out.push({
         id: `live:${st.key}`,
         runId,
-        kind: 'assistant',
+        kind: 'thinking',
         lane: 'model',
         subKind: 'thinking',
         status: st.running ? 'running' : 'ok',
@@ -526,7 +559,7 @@ function buildLiveTrajectoryItems(
         output: st.output,
         exitCode: st.exitCode,
         durationMs: st.durationMs || (st.running ? 600 : 250),
-        searchText: `${st.tool || ''} ${st.input || ''} ${st.output || ''}`.toLowerCase(),
+        searchText: `${st.tool || ''} ${toolDisplayName(st.tool, lang)} ${st.input || ''} ${st.output || ''}`.toLowerCase(),
       });
     }
   }
@@ -1043,7 +1076,8 @@ export function TrajectoryView({
                     const pct = swimlane.totalTimedMs > 0 && item.durationMs > 0
                       ? Math.round((item.durationMs / swimlane.totalTimedMs) * 100)
                       : 0;
-                    const tip = `${kindLabel(item.kind, lang)}${item.name ? ` · ${item.name}` : ''}${item.durationMs > 0 ? ` · ${formatDuration(item.durationMs)}` : ''}${pct > 0 ? ` · ${pct}%` : ''}`;
+                    const displayName = item.kind === 'tool' ? toolDisplayName(item.name, lang) : item.name;
+                    const tip = `${kindLabel(item.kind, lang)}${displayName ? ` · ${displayName}` : ''}${item.durationMs > 0 ? ` · ${formatDuration(item.durationMs)}` : ''}${pct > 0 ? ` · ${pct}%` : ''}`;
                     return (
                       <button
                         key={item.id}
@@ -1139,7 +1173,7 @@ export function TrajectoryView({
                 {kindLabel(hoveredItem.kind, lang)}
               </span>
               <span className="truncate font-mono text-zinc-700 dark:text-zinc-200">
-                {hoveredItem.name || hoveredItem.preview}
+                {(hoveredItem.kind === 'tool' ? toolDisplayName(hoveredItem.name, lang) : hoveredItem.name) || hoveredItem.preview}
               </span>
               {hoveredItem.durationMs > 0 && (
                 <span className="shrink-0 font-mono text-zinc-500 dark:text-zinc-400">
@@ -1375,11 +1409,30 @@ export function TrajectoryView({
                         </span>
                       </div>
 
+                      {/* Live Progress Messages (visible normal assistant bubbles before/between tool calls) */}
+                      {(liveTurn.messages ?? [])
+                        .filter((pm) => pm && pm.kind === 'progress' && pm.content?.trim())
+                        .map((pm) => (
+                          <div key={pm.id || pm.content} className="pt-1">
+                            <div className="flex items-start gap-2.5">
+                              <span className="relative z-10 flex h-5 w-4 shrink-0 items-center justify-center">
+                                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                              </span>
+                              <span className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] leading-4 font-medium ${KIND_STYLE.assistant.pill}`}>
+                                {kindLabel('assistant', lang)}
+                              </span>
+                              <div className="min-w-0 flex-1 rounded-lg border border-zinc-200/80 bg-[#F7F8FB] px-3.5 py-2 text-[13px] dark:border-zinc-800 dark:bg-[#0D1017]">
+                                <MarkdownView content={pm.content} onCopy={onCopy} />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
                       {/* Live Paired Steps */}
                       {pairedLiveSteps.map((st) => {
                         const isTool = st.kind === 'tool';
                         const isErr = isTool && st.exitCode !== undefined && st.exitCode !== 0;
-                        const pillStyle = isErr ? KIND_STYLE.error : isTool ? KIND_STYLE.tool : KIND_STYLE.assistant;
+                        const pillStyle = isErr ? KIND_STYLE.error : isTool ? KIND_STYLE.tool : KIND_STYLE.thinking;
                         const isLiveThinking = st.kind === 'thinking' && st.running;
                         const open = isLiveThinking || Boolean(liveStepOpen[st.key]);
                         const inPrev = singleLinePreview(st.input, 120);
@@ -1396,12 +1449,12 @@ export function TrajectoryView({
                                 <span className={`h-1.5 w-1.5 rounded-full ${pillStyle.dot} ${st.running ? 'animate-pulse scale-125' : ''}`} />
                               </span>
                               <span className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] leading-4 font-medium ${pillStyle.pill}`}>
-                                {isTool ? kindLabel('tool', lang) : kindLabel('assistant', lang)}
+                                {isTool ? kindLabel('tool', lang) : kindLabel('thinking', lang)}
                               </span>
                               <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden text-[12.5px] leading-5">
                                 {isTool ? (
                                   <>
-                                    <span className="shrink-0 font-mono font-semibold text-zinc-900 dark:text-zinc-100">{st.tool}</span>
+                                    <span className="shrink-0 font-semibold text-zinc-900 dark:text-zinc-100" title={st.tool}>{toolDisplayName(st.tool, lang)}</span>
                                     {inPrev && <span className="min-w-0 max-w-[46%] truncate font-mono text-[12px] text-zinc-500 dark:text-zinc-400">{inPrev}</span>}
                                     {outPrev && (
                                       <>
@@ -1455,7 +1508,7 @@ export function TrajectoryView({
                         <div className="pt-1">
                           <div className="flex items-start gap-2.5">
                             <span className="relative z-10 flex h-5 w-4 shrink-0 items-center justify-center">
-                              <span className={`h-1.5 w-1.5 rounded-full bg-violet-500 ${liveTurn.streaming ? 'animate-pulse scale-125' : ''}`} />
+                              <span className={`h-1.5 w-1.5 rounded-full bg-indigo-500 ${liveTurn.streaming ? 'animate-pulse scale-125' : ''}`} />
                             </span>
                             <span className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] leading-4 font-medium ${KIND_STYLE.assistant.pill}`}>
                               {kindLabel('assistant', lang)}

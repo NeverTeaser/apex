@@ -193,9 +193,16 @@ func TestRedisClientLockCacheListsStreamsAndPubSub(t *testing.T) {
 		t.Fatalf("expected empty list pop, got ok=%v err=%v", ok, err)
 	}
 
-	// 5. Run stream append + ClusterBus >16KB payload delivery.
-	if err := c1.AppendRunStream(ctx, "run-1", 1, []byte(`{"type":"delta","content":"hi"}`), time.Minute); err != nil {
+	// 5. Run stream append + read replay + ClusterBus >16KB payload delivery.
+	if err := c1.AppendRunStream(ctx, "run-1", 1, []byte(`{"type":"delta","seq":1,"content":"hi"}`), time.Minute); err != nil {
 		t.Fatalf("AppendRunStream failed: %v", err)
+	}
+	if err := c1.AppendRunStream(ctx, "run-1", 5, []byte(`{"type":"message_commit","seq":5,"message_kind":"progress","content":"checking"}`), time.Minute); err != nil {
+		t.Fatalf("AppendRunStream seq 5 failed: %v", err)
+	}
+	replayed, err := c2.ReadRunStream(ctx, "run-1", 1, 100)
+	if err != nil || len(replayed) != 1 || !strings.Contains(string(replayed[0]), `"message_commit"`) {
+		t.Fatalf("ReadRunStream(afterSeq=1) failed: len=%d err=%v", len(replayed), err)
 	}
 	busA, err := NewClusterBus(c1, "apex:ha:test", nil)
 	if err != nil {

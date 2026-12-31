@@ -63,6 +63,9 @@ func (s *HubService) ListArtifacts(ctx context.Context, atespace, task string) (
 			if parts := strings.SplitN(o.Key, "/", 3); len(parts) == 3 {
 				objNS, tname, fname = parts[0], parts[1], parts[2]
 			}
+			if tname == sandboxArtifactTaskBucket {
+				continue
+			}
 			appendIf(&arts, !hasP || domain.PrincipalAllowsAgent(p, tname), protocol.ArtifactInfo{Key: o.Key, Atespace: objNS, Task: tname, Filename: fname, Size: o.Size, DownloadPath: "/rpc/v1/files/artifacts/download?key=" + url.QueryEscape(o.Key), LastModified: o.LastModified})
 		}
 		return s.store.Bucket(), arts, nil
@@ -77,6 +80,25 @@ func (s *HubService) validateArtifactKeyAccess(ctx context.Context, key string, 
 	if parts := strings.SplitN(clean, "/", 3); len(parts) == 3 && parts[0] != "" && parts[1] != "" {
 		if activeNS := domain.ActiveTenantFrom(ctx); activeNS != "" && !strings.EqualFold(parts[0], activeNS) {
 			return "", errForbid("无权在当前租户空间访问该产物")
+		}
+		if parts[1] == sandboxArtifactTaskBucket {
+			if err := s.RequireTenantAccess(ctx, parts[0], "caller"); err != nil {
+				return "", err
+			}
+			callerID, endUserID := callerScopeOf(ctx)
+			if endUserID == "" && domain.IsAdmin(ctx) {
+				return clean, nil
+			}
+			wantPrefix := sandboxArtifactScopeHash(callerID, endUserID) + "/"
+			if !strings.HasPrefix(parts[2], wantPrefix) {
+				return "", errForbid("无权访问其他调用主体或终端用户的沙箱产物")
+			}
+			return clean, nil
+		}
+		if p, ok := domain.AuthPrincipalFrom(ctx); ok && p.AuthType == "api_key" {
+			if !domain.PrincipalHasScope(p, "*") && !domain.PrincipalHasScope(p, "manage") && !domain.PrincipalHasScope(p, "invoke") {
+				return "", errForbid("当前 API Key 权限范围不允许下载 Agent 产物")
+			}
 		}
 		if parts[1] == sharedUploadTaskBucket {
 			return clean, s.RequireTenantAccess(ctx, parts[0], pick(manage, "developer", "caller"))

@@ -4,12 +4,13 @@ import {
   Sparkles, Square, Trash2, Wrench,
 } from 'lucide-react';
 import { hubAPI } from '../lib/api';
-import { runnerDisplayName } from '../lib/format';
+import { runnerDisplayName, toolDisplayName } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type {
-  CopilotAgentProposal, CopilotContext, CopilotMode, ModelConfig, TranscriptStep,
+  CopilotAgentProposal, CopilotContext, CopilotMode, CopilotTeamProposal, ModelConfig, TranscriptStep,
 } from '../types/api';
 import { MarkdownView } from './MarkdownView';
+import { TeamProposalCard } from './TeamProposalCard';
 import { Badge, Btn, CLS, Drawer, Select } from './ui';
 
 interface CopilotTurn {
@@ -18,6 +19,7 @@ interface CopilotTurn {
   content: string;
   steps?: TranscriptStep[];
   proposals?: CopilotAgentProposal[];
+  teamProposals?: CopilotTeamProposal[];
   error?: string;
 }
 
@@ -185,6 +187,8 @@ export function PlatformCopilotDrawer({
   onClose,
   onAgentCreated,
   onOpenAgent,
+  onTeamCreated,
+  onOpenTeam,
   onCopy,
   onNotify,
 }: {
@@ -197,10 +201,12 @@ export function PlatformCopilotDrawer({
   onClose: () => void;
   onAgentCreated: (name: string) => void;
   onOpenAgent: (name: string) => void;
+  onTeamCreated?: (teamID: string) => void;
+  onOpenTeam?: (teamID: string) => void;
   onCopy: (text: string) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [turns, setTurns] = useState<CopilotTurn[]>([]);
   const [draft, setDraft] = useState('');
   const [modelID, setModelID] = useState('');
@@ -211,6 +217,7 @@ export function PlatformCopilotDrawer({
   const abortRef = useRef<AbortController | null>(null);
   const handledNonceRef = useRef<number>(0);
   const scrollBoxRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const stickBottomRef = useRef(true);
 
   const modelOptions = useMemo(() => [
@@ -225,7 +232,7 @@ export function PlatformCopilotDrawer({
     if (el && stickBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [turns.length, turns.at(-1)?.content, turns.at(-1)?.steps?.length, turns.at(-1)?.proposals?.length]);
+  }, [turns.length, turns.at(-1)?.content, turns.at(-1)?.steps?.length, turns.at(-1)?.proposals?.length, turns.at(-1)?.teamProposals?.length]);
 
   const sendMessage = useCallback(async (text: string, opts?: { mode?: CopilotMode; context?: CopilotContext; reset?: boolean }) => {
     const clean = text.trim();
@@ -239,12 +246,13 @@ export function PlatformCopilotDrawer({
     const baseTurns = opts?.reset ? [] : turns;
     const userTurn: CopilotTurn = { id: `u-${Date.now()}`, role: 'user', content: clean };
     const assistantID = `a-${Date.now() + 1}`;
-    let curAssistant: CopilotTurn = { id: assistantID, role: 'assistant', content: '', steps: [], proposals: [] };
+    let curAssistant: CopilotTurn = { id: assistantID, role: 'assistant', content: '', steps: [], proposals: [], teamProposals: [] };
     const nextHistory = [...baseTurns, userTurn];
     setTurns([...nextHistory, curAssistant]);
     setDraft('');
     setStreaming(true);
     setStatusLabel(t('正在分析…', 'Analyzing...'));
+    window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
 
     const apiMessages = nextHistory.map((m) => ({ role: m.role, content: m.content }));
     try {
@@ -279,6 +287,10 @@ export function PlatformCopilotDrawer({
           } else if (evType === 'copilot_proposal' && ev.meta?.proposal) {
             const prop = ev.meta.proposal as CopilotAgentProposal;
             curAssistant = { ...curAssistant, proposals: [...(curAssistant.proposals ?? []), prop] };
+            setTurns([...nextHistory, curAssistant]);
+          } else if (evType === 'copilot_team_proposal' && ev.meta?.team_proposal) {
+            const tprop = ev.meta.team_proposal as CopilotTeamProposal;
+            curAssistant = { ...curAssistant, teamProposals: [...(curAssistant.teamProposals ?? []), tprop] };
             setTurns([...nextHistory, curAssistant]);
           } else if (evType === 'delta') {
             setStatusLabel(t('正在生成建议…', 'Writing response...'));
@@ -341,11 +353,18 @@ export function PlatformCopilotDrawer({
       prompt: t('请找出当前租户最近耗时最长的调用，拆解沙箱启动、模型推理和工具执行耗时瓶颈。', 'Find the slowest recent run in this tenant and break down sandbox boot, LLM, and tool latency.'),
       mode: 'trace_analysis' as CopilotMode,
     },
-    ...(canManage ? [{
-      label: t('对话创建新智能体', 'Create an Agent'),
-      prompt: t('帮我规划并创建一个新智能体，先告诉我当前租户有哪些可用的模型、技能和工作环境。', 'Help me create a new Agent. First inspect available models, skills, and environments in this tenant.'),
-      mode: 'create_agent' as CopilotMode,
-    }] : []),
+    ...(canManage ? [
+      {
+        label: t('对话创建新智能体', 'Create an Agent'),
+        prompt: t('帮我规划并创建一个新智能体，先告诉我当前租户有哪些可用的模型、技能和工作环境。', 'Help me create a new Agent. First inspect available models, skills, and environments in this tenant.'),
+        mode: 'create_agent' as CopilotMode,
+      },
+      {
+        label: t('对话创建 Agent 团队', 'Create an Agent Team'),
+        prompt: t('帮我规划并创建一个多 Agent 协作团队，先告诉我当前租户可用的模型、技能和工作环境，并引导我确定专家分工。', 'Help me design and create an Agent Team. First inspect available models, skills, and environments in this tenant.'),
+        mode: 'create_team' as CopilotMode,
+      },
+    ] : []),
   ], [canManage, t]);
 
   return (
@@ -454,7 +473,7 @@ export function PlatformCopilotDrawer({
                           {m.steps!.map((st, sIdx) => (
                             <div key={sIdx} className="flex items-center justify-between gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
                               <span className="truncate font-medium">
-                                {st.kind === 'thinking' ? t('思考过程', 'Thinking') : st.summary || st.tool}
+                                {st.kind === 'thinking' ? t('思考过程', 'Thinking') : st.summary || toolDisplayName(st.tool, lang)}
                               </span>
                               {st.kind === 'tool_result' && (
                                 <Badge tone={(st.exit_code ?? 0) === 0 ? 'emerald' : 'amber'}>
@@ -475,6 +494,16 @@ export function PlatformCopilotDrawer({
                         proposal={prop}
                         onCreated={onAgentCreated}
                         onOpenAgent={(name) => { onClose(); onOpenAgent(name); }}
+                        onNotify={onNotify}
+                      />
+                    ))}
+
+                    {(m.teamProposals ?? []).map((tprop) => (
+                      <TeamProposalCard
+                        key={tprop.proposal_id}
+                        proposal={tprop}
+                        onCreated={(id) => onTeamCreated?.(id)}
+                        onOpenTeam={(id) => { onClose(); onOpenTeam?.(id); }}
                         onNotify={onNotify}
                       />
                     ))}
@@ -506,9 +535,9 @@ export function PlatformCopilotDrawer({
           className="mt-2 flex shrink-0 items-end gap-2 border-t border-zinc-200/80 pt-3 dark:border-zinc-800"
         >
           <textarea
+            ref={composerRef}
             rows={2}
             value={draft}
-            disabled={streaming}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -516,7 +545,7 @@ export function PlatformCopilotDrawer({
                 if (!streaming && draft.trim()) void sendMessage(draft);
               }
             }}
-            placeholder={t('输入问题，例如分析某条运行轨迹耗时，或描述想创建的智能体', 'Ask to diagnose a trajectory or describe an Agent to create')}
+            placeholder={streaming ? (statusLabel || t('正在分析…', 'Analyzing...')) : t('输入问题，例如分析某条运行轨迹耗时，或描述想创建的智能体', 'Ask to diagnose a trajectory or describe an Agent to create')}
             className={`${CLS.input} min-h-[44px] flex-1 resize-none py-2 text-[13px]`}
           />
           {streaming ? (

@@ -10,7 +10,7 @@ import { SessionConversation } from '../components/SessionConversation';
 import { formatCost, formatTokens, sourceMeta } from '../components/TraceDrawer';
 import { ActionMenu, Badge, Btn, EmptyState, Modal, PageHeader, Pager, SearchInput, Tabs, type ActionMenuItem } from '../components/ui';
 import { getActiveTenant, hubAPI } from '../lib/api';
-import { formatTime } from '../lib/format';
+import { formatTime, getTaskEnv } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import type { SessionDetailTab } from '../lib/urlState';
 import type { AXTask, AXWorkspace, EnvProfile, GlobalSessionSummary, MCPServerItem, MemoryItem, MemorySourceSession, ModelConfig, SkillItem } from '../types/api';
@@ -57,6 +57,7 @@ export function SessionsPage({
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [mcpServers, setMCPServers] = useState<MCPServerItem[]>([]);
   const [selectedForDream, setSelectedForDream] = useState<GlobalSessionSummary[]>([]);
+  const [selectingAgentAll, setSelectingAgentAll] = useState(false);
   const [dreamOpen, setDreamOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(() => scope.tab === 'chat');
   const pendingComposerOpenRef = useRef(false);
@@ -102,7 +103,40 @@ export function SessionsPage({
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
   const taskNameSet = useMemo(() => new Set(tasks.map((item) => item.metadata.name)), [tasks]);
   const taskMap = useMemo(() => new Map(tasks.map((item) => [item.metadata.name, item])), [tasks]);
+  const modelMap = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
+  const modelByModelID = useMemo(() => new Map(models.map((m) => [m.model_id, m])), [models]);
   const memoryMap = useMemo(() => new Map(memories.map((m) => [m.id, m])), [memories]);
+
+  const resolveSessionModel = useCallback((s: GlobalSessionSummary): { primary: string; secondary?: string } => {
+    const lastModel = s.last_model?.trim() || '';
+    if (lastModel) {
+      const cfg = (s.model_config_id ? modelMap.get(s.model_config_id) : undefined) || modelByModelID.get(lastModel);
+      if (cfg && cfg.model_id === lastModel && cfg.name && cfg.name !== lastModel) {
+        return { primary: cfg.name, secondary: lastModel };
+      }
+      return { primary: lastModel };
+    }
+    if (s.model_config_id) {
+      const cfg = modelMap.get(s.model_config_id);
+      if (cfg) {
+        return { primary: cfg.name || cfg.model_id, secondary: cfg.name && cfg.model_id && cfg.name !== cfg.model_id ? cfg.model_id : undefined };
+      }
+      return { primary: s.model_config_id };
+    }
+    const task = taskMap.get(s.task_name);
+    if (task) {
+      const rawCfgID = getTaskEnv(task, 'AI_MODEL_CONFIG_ID');
+      const rawAIModel = getTaskEnv(task, 'AI_MODEL');
+      const cfgID = rawCfgID && rawCfgID !== '-' ? rawCfgID : '';
+      const aiModel = rawAIModel && rawAIModel !== '-' ? rawAIModel : '';
+      const cfg = (cfgID ? modelMap.get(cfgID) : undefined) || (aiModel ? modelByModelID.get(aiModel) : undefined);
+      if (cfg) {
+        return { primary: cfg.name || cfg.model_id, secondary: cfg.name && cfg.model_id && cfg.name !== cfg.model_id ? cfg.model_id : undefined };
+      }
+      if (aiModel) return { primary: aiModel };
+    }
+    return { primary: '-' };
+  }, [modelMap, modelByModelID, taskMap]);
 
   const loadLibrary = useCallback(async () => {
     try {
@@ -240,8 +274,77 @@ export function SessionsPage({
 
   const toggleDreamPick = useCallback((s: GlobalSessionSummary) => {
     const k = skey(s);
-    setSelectedForDream((prev) => (prev.some((x) => skey(x) === k) ? prev.filter((x) => skey(x) !== k) : [...prev, s]));
-  }, []);
+    setSelectedForDream((prev) => {
+      if (prev.some((x) => skey(x) === k)) return prev.filter((x) => skey(x) !== k);
+      if (prev.length >= 50) {
+        onNotify(t('单次记忆提炼最多选择 50 个会话', 'Up to 50 sessions can be selected for Dreaming'), 'err');
+        return prev;
+      }
+      return [...prev, s];
+    });
+  }, [onNotify, t]);
+
+  const allVisiblePicked = useMemo(
+    () => visibleRows.length > 0 && visibleRows.every((s) => selectedDreamKeys.has(skey(s))),
+    [visibleRows, selectedDreamKeys],
+  );
+
+  const togglePickVisiblePage = useCallback(() => {
+    if (allVisiblePicked) {
+      const pageSet = new Set(visibleRows.map(skey));
+      setSelectedForDream((prev) => prev.filter((x) => !pageSet.has(skey(x))));
+      return;
+    }
+    setSelectedForDream((prev) => {
+      const seen = new Set(prev.map(skey));
+      const next = [...prev];
+      for (const s of visibleRows) {
+        if (next.length >= 50) break;
+        const k = skey(s);
+        if (!seen.has(k)) {
+          seen.add(k);
+          next.push(s);
+        }
+      }
+      return next;
+    });
+  }, [allVisiblePicked, visibleRows]);
+
+  const handleSelectAllForFilteredAgent = useCallback(async () => {
+    if (!listFilterTask || selectingAgentAll) return;
+    setSelectingAgentAll(true);
+    try {
+      const res = await hubAPI.listGlobalSessions({ task: listFilterTask, limit: 60 });
+      const candidates = (res.sessions || []).filter((s) => (s.message_count || 0) > 0 || (s.run_count || 0) > 0);
+      if (!candidates.length) {
+        onNotify(t('该 Agent 暂无可提炼的会话', 'No sessions with messages for this Agent'), 'err');
+        return;
+      }
+      const limited = candidates.slice(0, 50);
+      setSelectedForDream((prev) => {
+        const seen = new Set(prev.map(skey));
+        const next = [...prev];
+        for (const s of limited) {
+          if (next.length >= 50) break;
+          const k = skey(s);
+          if (!seen.has(k)) {
+            seen.add(k);
+            next.push(s);
+          }
+        }
+        return next;
+      });
+      if (candidates.length > 50) {
+        onNotify(t('已选中该 Agent 最近 50 个会话，单次最多支持 50 个', 'Selected latest 50 sessions for this Agent, max 50 per run'), 'ok');
+      } else {
+        onNotify(t('已全选 {agent} 的 {n} 个会话', 'Selected all {n} sessions for {agent}', { agent: listFilterTask, n: limited.length }), 'ok');
+      }
+    } catch (err) {
+      onNotify(t('加载 Agent 会话失败：{err}', 'Failed to load Agent sessions: {err}', { err: (err as Error).message }), 'err');
+    } finally {
+      setSelectingAgentAll(false);
+    }
+  }, [listFilterTask, selectingAgentAll, onNotify, t]);
 
   const dreamPreselected = useMemo<MemorySourceSession[]>(() => selectedForDream.map((s) => ({
     atespace: s.atespace, task_name: s.task_name, session_id: s.session_id, title: s.title,
@@ -250,7 +353,18 @@ export function SessionsPage({
   const columns = useMemo<ColumnDef<GlobalSessionSummary, unknown>[]>(() => [
     {
       id: 'pick',
-      header: () => <span className="sr-only">{t('选择', 'Select')}</span>,
+      header: () => (
+        <button
+          type="button"
+          aria-label={allVisiblePicked ? t('取消全选当前页', 'Deselect page') : t('全选当前页', 'Select page')}
+          aria-pressed={allVisiblePicked}
+          title={allVisiblePicked ? t('取消全选当前页', 'Deselect page') : t('全选当前页', 'Select page')}
+          onClick={togglePickVisiblePage}
+          className={`grid h-4 w-4 place-items-center rounded-sm border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/35 ${allVisiblePicked ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500' : 'border-zinc-300 bg-white hover:border-indigo-400 dark:border-zinc-700 dark:bg-[#161923]'}`}
+        >
+          {allVisiblePicked && <Check className="h-2.5 w-2.5" />}
+        </button>
+      ),
       enableSorting: false,
       meta: { className: 'w-10', align: 'center' },
       cell: ({ row: { original: s } }) => {
@@ -303,7 +417,7 @@ export function SessionsPage({
     {
       id: 'instance',
       header: t('所属 Agent', 'Agent'),
-      meta: { className: 'w-[18%]' },
+      meta: { className: 'w-[16%]' },
       accessorFn: (r) => r.task_name,
       cell: ({ row: { original: s } }) => {
         const avail = taskNameSet.has(s.task_name);
@@ -331,9 +445,34 @@ export function SessionsPage({
       },
     },
     {
+      id: 'model',
+      header: t('模型', 'Model'),
+      meta: { className: 'w-[16%]' },
+      accessorFn: (r) => {
+        const m = resolveSessionModel(r);
+        return `${m.primary} ${m.secondary || ''}`;
+      },
+      cell: ({ row: { original: s } }) => {
+        const m = resolveSessionModel(s);
+        const tooltip = m.secondary ? `${m.primary} · ${m.secondary}` : m.primary;
+        return (
+          <div className="min-w-0 space-y-0.5" title={tooltip}>
+            <div className={`truncate text-[12px] font-medium ${m.primary === '-' ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-800 dark:text-zinc-200'}`}>
+              {m.primary}
+            </div>
+            {m.secondary && (
+              <div className="truncate font-mono text-[10.5px] text-zinc-500 dark:text-zinc-400">
+                {m.secondary}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
       id: 'usage',
       header: t('用量与费用', 'Usage & Cost'),
-      meta: { className: 'w-[20%]' },
+      meta: { className: 'w-[17%]' },
       accessorFn: (r) => r.total_tokens || r.message_count,
       cell: ({ row: { original: s } }) => (
         <div className="space-y-0.5 font-mono text-[11.5px] tabular-nums">
@@ -349,7 +488,7 @@ export function SessionsPage({
     {
       id: 'updated',
       header: t('最近活跃', 'Last Active'),
-      meta: { className: 'w-[14%]' },
+      meta: { className: 'w-[12%]' },
       accessorFn: (r) => r.last_updated_at,
       cell: ({ row: { original: s } }) => (
         <span className="whitespace-nowrap font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
@@ -373,7 +512,7 @@ export function SessionsPage({
         </div>
       ),
     },
-  ], [lang, onOpenAgent, openSessionDetail, selectedDreamKeys, t, taskNameSet, toggleDreamPick]);
+  ], [allVisiblePicked, lang, onOpenAgent, openSessionDetail, resolveSessionModel, selectedDreamKeys, t, taskNameSet, toggleDreamPick, togglePickVisiblePage]);
 
   const openNewModal = () => {
     void loadLibrary();
@@ -521,7 +660,7 @@ export function SessionsPage({
               <SearchInput
                 value={query}
                 onChange={(v) => { setQuery(v); setPage(0); }}
-                placeholder={t('搜索会话 ID、Agent 或最近消息', 'Search session ID, Agent, or latest message')}
+                placeholder={t('搜索会话 ID、Agent、模型或最近消息', 'Search session ID, Agent, model, or message')}
                 className="w-72 max-w-full"
               />
               <InstancePicker
@@ -536,6 +675,12 @@ export function SessionsPage({
                 }}
                 className="w-52"
               />
+              {listFilterTask && (
+                <Btn size="sm" disabled={selectingAgentAll} onClick={() => void handleSelectAllForFilteredAgent()}>
+                  {selectingAgentAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-indigo-500" />}
+                  {t('全选该 Agent 会话', 'Select All Agent Sessions')}
+                </Btn>
+              )}
               <Tabs
                 value={statusFilter}
                 onChange={setStatusFilter}
@@ -573,7 +718,7 @@ export function SessionsPage({
               />
             ) : null}
             loading={loading && !pageRows.length}
-            tableClassName="table-fixed min-w-[780px]"
+            tableClassName="table-fixed min-w-[880px]"
             emptyNode={(
               <EmptyState
                 compact
@@ -665,6 +810,8 @@ export function SessionsPage({
 
       <DreamModal
         open={dreamOpen}
+        tasks={tasks}
+        defaultAgent={listFilterTask}
         models={models}
         memories={memories}
         preselectedSessions={dreamPreselected}

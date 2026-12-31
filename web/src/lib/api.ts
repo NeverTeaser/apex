@@ -119,13 +119,21 @@ async function consumeSSE(res: Response, onEvent: SSEHandler): Promise<void> {
     const chunks = buf.split('\n\n');
     buf = chunks.pop() ?? '';
     for (const chunk of chunks) {
-      let evType = 'message', dataStr = '';
+      let evType = 'message', dataStr = '', evID = '';
       for (const line of chunk.split('\n')) {
-        if (line.startsWith('event:')) evType = line.slice(6).trim();
+        if (line.startsWith('id:')) evID = line.slice(3).trim();
+        else if (line.startsWith('event:')) evType = line.slice(6).trim();
         else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
       }
       if (!dataStr) continue;
-      try { onEvent(evType, JSON.parse(dataStr) as T.BridgeSSEEvent); } catch { /* ignore keepalive */ }
+      try {
+        const parsed = JSON.parse(dataStr) as T.BridgeSSEEvent;
+        if (evID && parsed && typeof parsed === 'object' && parsed.seq == null) {
+          const n = Number(evID);
+          if (Number.isFinite(n) && n > 0) parsed.seq = n;
+        }
+        onEvent(evType, parsed);
+      } catch { /* ignore keepalive */ }
     }
   }
 }
@@ -394,7 +402,8 @@ export const hubAPI = {
         onEvent(evType, payload);
         return;
       }
-      if (typeof payload.meta?.seq === 'number' && payload.meta.seq > lastSeq) lastSeq = payload.meta.seq;
+      const evSeq = typeof payload.seq === 'number' ? payload.seq : payload.meta?.seq;
+      if (typeof evSeq === 'number' && evSeq > lastSeq) lastSeq = evSeq;
       if (evType === 'done' || evType === 'error') finished = true;
       onEvent(evType, payload);
     };
@@ -436,4 +445,36 @@ export const hubAPI = {
   ) => {
     await rpcStream('copilot.chat', req as Record<string, unknown>, onEvent, signal);
   },
+
+  listSandboxTemplates: () => rpcCall<{ items: T.SandboxTemplateItem[] }>('sandboxTemplate.list'),
+  upsertSandboxTemplate: (p: Record<string, unknown>) => rpcCall<T.SandboxTemplateItem>('sandboxTemplate.upsert', p),
+  deleteSandboxTemplate: (name: string) => rpcCall<{ deleted: boolean }>('sandboxTemplate.delete', { name }),
+  listSandboxExecutions: (limit = 30) => rpcCall<{ executions: T.SandboxExecutionItem[] }>('sandbox.list', { limit }),
+  listSandboxInstances: () => rpcCall<{ instances: T.SandboxInstanceItem[] }>('sandbox.instances'),
+  getSandboxInstance: (taskName: string) => rpcCall<T.SandboxInstanceDetail>('sandbox.instance', { task_name: taskName }),
+  destroySandboxInstance: (taskName: string) => rpcCall<{ deleted: boolean }>('sandbox.destroy', { task_name: taskName }),
+  debugSandboxInstance: (p: { task_name: string; command: string[]; workdir?: string; timeout_seconds?: number }) =>
+    rpcCall<T.SandboxDebugExecResult>('sandbox.debugExec', p as Record<string, unknown>),
+  getSandboxPolicy: () => rpcCall<T.SandboxPolicy>('sandbox.getPolicy'),
+  updateSandboxPolicy: (p: {
+    ephemeral_idle_seconds?: number;
+    persistent_idle_seconds?: number;
+    storage_warm_idle_seconds?: number;
+    default_warm_pool_size?: number;
+    reset?: boolean;
+  }) => rpcCall<T.SandboxPolicy>('sandbox.updatePolicy', p as Record<string, unknown>),
+  execSandbox: (p: Record<string, unknown>) => rpcCall<T.SandboxExecutionItem>('sandbox.exec', p),
+  getSandboxStatus: (execID: string) => rpcCall<T.SandboxExecutionItem>('sandbox.status', { exec_id: execID }),
+  cancelSandboxExec: (execID: string) => rpcCall<T.SandboxExecutionItem>('sandbox.cancel', { exec_id: execID }),
+  listStorageSpaces: (limit = 50) => rpcCall<{ spaces: T.StorageSpaceItem[] }>('files.spaces', { limit }),
+  listStorageFiles: (p: { storage_id?: string; storage_key?: string; prefix?: string; version?: number; limit?: number }) =>
+    rpcCall<T.StorageListResult>('files.list', p as Record<string, unknown>),
+  readStorageFile: (p: { storage_id?: string; storage_key?: string; path: string; version?: number; encoding?: string }) =>
+    rpcCall<T.StorageReadResult>('files.read', p as Record<string, unknown>),
+  writeStorageFile: (p: { storage_id?: string; storage_key?: string; path: string; content?: string; content_base64?: string; expected_version?: number }) =>
+    rpcCall<T.StorageWriteResult>('files.write', p as Record<string, unknown>),
+  deleteStorageFile: (p: { storage_id?: string; storage_key?: string; path: string; expected_version?: number }) =>
+    rpcCall<T.StorageDeleteResult>('files.delete', p as Record<string, unknown>),
+  publishStorageFile: (p: { storage_id?: string; storage_key?: string; path: string; version?: number; filename?: string }) =>
+    rpcCall<T.ArtifactInfo>('files.publish', p as Record<string, unknown>),
 };

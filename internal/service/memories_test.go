@@ -10,6 +10,7 @@ import (
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
+	"github.com/NeverTeaser/apex/internal/engine/harness"
 	"github.com/NeverTeaser/apex/internal/service"
 	"github.com/NeverTeaser/apex/internal/testutil"
 	"github.com/NeverTeaser/apex/pkg/protocol"
@@ -538,5 +539,86 @@ func TestPersonalMemoryScopePaginationAndMerge(t *testing.T) {
 	}
 	if _, err := svc.UpsertMemory(a, stale); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("stale save after delete: %v", err)
+	}
+}
+
+func TestAgentDefaultMemoriesEnrichAndMerge(t *testing.T) {
+	svc, meta, _ := newMemoryTestSvc()
+	svc.WithHarnessEngine(&harness.Engine{})
+	ctx := adminCtx("default")
+
+	memDefault, err := svc.UpsertMemory(ctx, domain.UpsertMemoryRequest{
+		Name:    "Agent Default SOP",
+		Content: "always inspect logs before restarting",
+	})
+	if err != nil {
+		t.Fatalf("upsert default memory: %v", err)
+	}
+	memSession, err := svc.UpsertMemory(ctx, domain.UpsertMemoryRequest{
+		Name:    "Session Extra Note",
+		Content: "focus on production latency",
+	})
+	if err != nil {
+		t.Fatalf("upsert session memory: %v", err)
+	}
+
+	task, err := svc.CreateTask(ctx, domain.CreateTaskRequest{
+		Name:        "mem-agent",
+		Atespace:    "default",
+		GatewayName: "default-gw",
+		Runner:      "builtin-react",
+		Model:       "gpt-4o",
+		MemoryIDs:   []string{memDefault.ID},
+	})
+	if err != nil {
+		t.Fatalf("create harness agent with memory_ids: %v", err)
+	}
+	if task == nil {
+		t.Fatalf("expected non-nil task")
+	}
+	ha, err := meta.GetHarnessAgent(ctx, "default", "mem-agent")
+	if err != nil || ha == nil {
+		t.Fatalf("expected harness agent stored, err=%v", err)
+	}
+	if len(ha.MemoryIDs) != 1 || ha.MemoryIDs[0] != memDefault.ID {
+		t.Fatalf("expected HarnessAgent.MemoryIDs=[%q], got %+v", memDefault.ID, ha.MemoryIDs)
+	}
+
+	// Verify AX_MEMORY_IDS env is projected onto the task response.
+	var foundEnv string
+	if spec, ok := task["spec"].(map[string]any); ok {
+		if envs, ok := spec["env"].([]any); ok {
+			for _, raw := range envs {
+				if m, ok := raw.(map[string]any); ok && m["name"] == "AX_MEMORY_IDS" {
+					foundEnv, _ = m["value"].(string)
+				}
+			}
+		}
+	}
+	if foundEnv != memDefault.ID {
+		t.Fatalf("expected AX_MEMORY_IDS=%q, got %q", memDefault.ID, foundEnv)
+	}
+
+	// Brand-new session without explicit SessionConfig should still receive agent default memories.
+	var dlFresh protocol.DownlinkMessage
+	svc.EnrichDownlinkForSession(ctx, "default", "mem-agent", "brand-new-session", &dlFresh)
+	if len(dlFresh.Memories) != 1 || dlFresh.Memories[0].ID != memDefault.ID {
+		t.Fatalf("expected agent default memory on fresh session, got %+v", dlFresh.Memories)
+	}
+
+	// Session with its own memory should merge with agent default memory without duplicates.
+	if _, err := svc.CreateTaskSessionWithConfig(ctx, "default", "mem-agent", domain.CreateSessionRequest{
+		SessionID: "sess-merged",
+		MemoryIDs: []string{memDefault.ID, memSession.ID},
+	}); err != nil {
+		t.Fatalf("create session config: %v", err)
+	}
+	var dlMerged protocol.DownlinkMessage
+	svc.EnrichDownlinkForSession(ctx, "default", "mem-agent", "sess-merged", &dlMerged)
+	if len(dlMerged.Memories) != 2 {
+		t.Fatalf("expected 2 merged memories, got %+v", dlMerged.Memories)
+	}
+	if dlMerged.Memories[0].ID != memDefault.ID || dlMerged.Memories[1].ID != memSession.ID {
+		t.Fatalf("unexpected merged memory order: %+v", dlMerged.Memories)
 	}
 }

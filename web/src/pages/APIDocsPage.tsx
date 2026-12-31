@@ -144,6 +144,7 @@ function schemaTypeText(s?: RPCMethodSchema): string {
 
 const RPC_CATEGORY_DEFS = [
   { id: 'execution', zh: '执行与会话', en: 'Execution & Sessions', groups: ['agent', 'session', 'run', 'approval', 'team', 'copilot'] },
+  { id: 'sandbox', zh: '通用沙箱与文件', en: 'Sandbox & Files', groups: ['sandbox', 'files'] },
   { id: 'capabilities', zh: '能力与存储', en: 'Capabilities & Storage', groups: ['skill', 'mcp', 'memory', 'workspace', 'artifact'] },
   { id: 'runtime', zh: '平台与配置', en: 'Runtime & Config', groups: ['model', 'gateway', 'template', 'envProfile', 'system'] },
   { id: 'automation', zh: '自动化集成', en: 'Automation', groups: ['trigger', 'webhook'] },
@@ -287,6 +288,7 @@ export function APIDocsPage({
 
   const protocolEndpoints = useMemo<EndpointRow[]>(() => [
     ['POST', `${FULL_RPC_BASE}/files/upload`, t('Multipart 上传多模态图片或 PDF 输入文件', 'Upload multimodal image or PDF input via multipart form')],
+    ['POST', `${FULL_RPC_BASE}/sandbox/files/upload`, t('Multipart 上传沙箱临时输入文件，返回 file_ref', 'Upload temporary sandbox input file via multipart form and return file_ref')],
     ['GET', `${FULL_RPC_BASE}/files/artifacts/download?key=<key>`, t('下载产物二进制文件，inline=1 可在沙箱内预览', 'Download artifact binary; pass inline=1 for sandboxed preview')],
     ['POST', `${FULL_RPC_BASE}/files/workspaces/upload`, t('Multipart 上传工作环境文件或压缩包', 'Upload environment files or archive via multipart form')],
     ['POST', `${FULL_RPC_BASE}/files/skills/upload-zip`, t('Multipart 上传技能 Zip 包', 'Upload skill zip package via multipart form')],

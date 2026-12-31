@@ -103,7 +103,44 @@ func (reg *rpcRegistry) isInvokeMethod(path string) bool {
 		return false
 	}
 	m, ok := reg.methods[name]
-	return ok && m.Scope == "invoke"
+	if !ok {
+		return false
+	}
+	switch m.Scope {
+	case "invoke", "sandbox:exec", "files:read", "files:write", "files:upload":
+		return true
+	default:
+		return false
+	}
+}
+
+func (reg *rpcRegistry) allowsScopes(path string, scopes []string) bool {
+	name := strings.TrimPrefix(path, "/rpc/v1/")
+	if name == "" || strings.Contains(name, "/") {
+		return false
+	}
+	m, ok := reg.methods[name]
+	if !ok {
+		return false
+	}
+	switch m.Scope {
+	case "public":
+		return true
+	case "invoke":
+		return hasScope(scopes, "invoke")
+	case "sandbox:exec":
+		return hasScope(scopes, "sandbox:exec") || hasScope(scopes, "invoke")
+	case "files:read":
+		return hasScope(scopes, "files:read") || hasScope(scopes, "files:write") || hasScope(scopes, "sandbox:exec") || hasScope(scopes, "invoke")
+	case "files:write":
+		return hasScope(scopes, "files:write") || hasScope(scopes, "invoke")
+	case "files:upload":
+		return hasScope(scopes, "files:write") || hasScope(scopes, "sandbox:exec") || hasScope(scopes, "invoke")
+	case "sandbox:admin":
+		return hasScope(scopes, "sandbox:admin")
+	default:
+		return false
+	}
 }
 
 func (reg *rpcRegistry) isPublicMethod(path string) bool {

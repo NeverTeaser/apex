@@ -203,10 +203,10 @@ func (s *Store) GetSessionConfig(ctx context.Context, atespace, taskName, sessio
 	var memRaw, envProfRaw, extraEnvRaw, skillsRaw, mcpsRaw, collabAllowedRaw []byte
 	var collabEnabled sql.NullBool
 	var compactedBefore, snapUpdated sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT title, workspace_name, sandbox_isolation, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, system_prompt_mode, collab_enabled, collab_allowed_agents_json, model_config_id, reasoning_effort, max_steps, snapshot_key, snapshot_size, snapshot_sha256, snapshot_dirty, snapshot_updated_at, compaction_summary, compacted_before, compaction_count
+	err := s.db.QueryRowContext(ctx, `SELECT title, workspace_name, sandbox_isolation, memory_ids_json, env_profile_ids_json, extra_env_json, skill_ids_json, mcp_bindings_json, system_prompt, system_prompt_mode, collab_enabled, collab_allowed_agents_json, model_config_id, reasoning_effort, max_steps, snapshot_key, snapshot_size, snapshot_sha256, snapshot_dirty, snapshot_updated_at, COALESCE(sandbox_lease_gen,0), COALESCE(sandbox_startup_done,FALSE), COALESCE(sandbox_recovery_state,''), COALESCE(sandbox_recovery_error,''), compaction_summary, compacted_before, compaction_count
 		FROM task_sessions WHERE atespace=$1 AND task_name=$2 AND session_id=$3`,
 		atespace, taskName, defaultStr(sessionID, "default")).
-		Scan(&cfg.Title, &cfg.WorkspaceName, &cfg.SandboxIsolation, &memRaw, &envProfRaw, &extraEnvRaw, &skillsRaw, &mcpsRaw, &cfg.SystemPrompt, &cfg.SystemPromptMode, &collabEnabled, &collabAllowedRaw, &cfg.ModelConfigID, &cfg.ReasoningEffort, &cfg.MaxSteps, &cfg.SnapshotKey, &cfg.SnapshotSize, &cfg.SnapshotSHA256, &cfg.SnapshotDirty, &snapUpdated, &cfg.CompactionSummary, &compactedBefore, &cfg.CompactionCount)
+		Scan(&cfg.Title, &cfg.WorkspaceName, &cfg.SandboxIsolation, &memRaw, &envProfRaw, &extraEnvRaw, &skillsRaw, &mcpsRaw, &cfg.SystemPrompt, &cfg.SystemPromptMode, &collabEnabled, &collabAllowedRaw, &cfg.ModelConfigID, &cfg.ReasoningEffort, &cfg.MaxSteps, &cfg.SnapshotKey, &cfg.SnapshotSize, &cfg.SnapshotSHA256, &cfg.SnapshotDirty, &snapUpdated, &cfg.SandboxLeaseGen, &cfg.SandboxStartupDone, &cfg.SandboxRecoveryState, &cfg.SandboxRecoveryError, &cfg.CompactionSummary, &compactedBefore, &cfg.CompactionCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -14,21 +14,21 @@ import (
 )
 
 func (s *Server) handleCollabListAgents(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
 	writeJSON(w, http.StatusOK, map[string]any{"agents": s.svc.ListCollabAgentsForSession(r.Context(), strings.TrimSpace(q.Get("atespace")), strings.TrimSpace(q.Get("team")), strings.TrimSpace(q.Get("caller")), strings.TrimSpace(q.Get("caller_agent")), strings.TrimSpace(q.Get("session_id")), strings.TrimSpace(q.Get("parent_run_id")))})
 }
 func (s *Server) handleCollabCallAgent(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		handleDecode(w, r, func(req domain.CollabCallRequest) (domain.CollabCallResult, error) {
 			return s.svc.CallSubAgent(r.Context(), req)
 		})
 	}
 }
 func (s *Server) handleCollabProbeRun(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -49,7 +49,7 @@ func (s *Server) handleCollabProbeRun(w http.ResponseWriter, r *http.Request) {
 	respond(w, res, err)
 }
 func (s *Server) handleCollabBoardRead(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -64,7 +64,7 @@ func (s *Server) handleCollabBoardRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"team_id": teamID, "messages": s.svc.GetTeamBoard(ctx, teamID, queryInt(r, "limit", 20))})
 }
 func (s *Server) handleCollabBoardPost(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		type bridgeBoardPostReq struct {
 			TeamID    string          `json:"team_id"`
 			SessionID string          `json:"session_id,omitempty"`
@@ -115,10 +115,16 @@ func (s *Server) handleCollabBoardPost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (s *Server) handleBridgeDownloadArtifact(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	claims, ok := s.requireBridgeAuthClaims(w, r)
+	if !ok {
 		return
 	}
-	data, ct, err := s.svc.DownloadArtifact(r.Context(), strings.TrimSpace(r.URL.Query().Get("key")))
+	key := strings.TrimSpace(r.URL.Query().Get("key"))
+	if err := s.svc.AuthorizeBridgeArtifactDownload(r.Context(), claims, key); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	data, ct, err := s.svc.DownloadArtifact(r.Context(), key)
 	if err != nil {
 		writeDomainError(w, err)
 		return

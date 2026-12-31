@@ -156,3 +156,81 @@ func TestCopilotStreamTraceAnalysisAndAgentProposal(t *testing.T) {
 		t.Fatalf("expected cross-tenant trace read inside copilot to be blocked")
 	}
 }
+
+func TestCopilotStreamTeamProposalAndCreate(t *testing.T) {
+	var callNum atomic.Int32
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := callNum.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		send := func(payload string) {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		switch n {
+		case 1:
+			send(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc_t1","type":"function","function":{"name":"platform_propose_team","arguments":"{\"id\":\"qa-review-team\",\"name\":\"质量审查团队\",\"description\":\"多角色代码与安全评审\",\"summary\":\"配置架构师与测试专家协作\",\"model_config_id\":\"m-ipms\",\"roster\":[{\"name\":\"architect-1\",\"title\":\"架构师\",\"description\":\"评审系统设计\",\"skill_ids\":[\"sk-csv\"],\"auto_join\":true},{\"name\":\"coordinator\",\"title\":\"测试专家\",\"description\":\"编写边界测试\"}]}"}}]}}]}`)
+			send(`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`)
+		default:
+			send(`{"choices":[{"delta":{"content":"已生成质量审查团队方案，请确认创建。"}}]}`)
+			send(`{"choices":[{"delta":{},"finish_reason":"stop"}]}`)
+		}
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}))
+	defer llmSrv.Close()
+
+	meta, ax, obj := testutil.NewMemMeta(), testutil.NewMemAX(), testutil.NewMemObj()
+	meta.Tenants["ipms"] = domain.Tenant{ID: "ipms", Slug: "ipms", Name: "IPMS"}
+	_ = meta.UpsertTenantMember(context.Background(), "ipms", "u-dev", "developer")
+	meta.Models["m-ipms"] = domain.ModelConfig{
+		ID: "m-ipms", Name: "IPMS Fast", ModelID: "fast-1", BaseURL: llmSrv.URL + "/v1",
+		TenantID: "ipms", IsDefault: true, APIProtocol: "openai-completions",
+	}
+	meta.Skills["sk-csv"] = domain.Skill{ID: "sk-csv", TenantID: "ipms", Name: "CSV Helper", Slug: "csv-helper"}
+
+	svc := service.NewHubService(
+		config.Config{DefaultAtespace: "default"},
+		ax, nil, obj, service.NewSessionHub(), nil, "",
+	).WithMetadataStore(meta).WithHarnessEngine(harness.NewEngine(8, nil))
+
+	devCtx := domain.WithActiveTenant(domain.WithAuthPrincipal(context.Background(), domain.AuthPrincipal{
+		AuthType: "session",
+		User:     domain.User{ID: "u-dev", Username: "ipms-dev", Role: "member"},
+	}), "ipms")
+
+	var proposals []domain.CopilotTeamProposal
+	err := svc.RunCopilotStream(devCtx, "ipms", domain.CopilotChatRequest{
+		Mode:     "create_team",
+		Messages: []domain.CopilotMessage{{Role: "user", Content: "帮我创建一个代码质量审查团队"}},
+	}, func(ev protocol.BridgeEvent) {
+		if ev.Type == "copilot_team_proposal" && ev.Meta != nil {
+			if raw, err := json.Marshal(ev.Meta["team_proposal"]); err == nil {
+				var p domain.CopilotTeamProposal
+				if json.Unmarshal(raw, &p) == nil {
+					proposals = append(proposals, p)
+				}
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("RunCopilotStream team failed: %v", err)
+	}
+	if len(proposals) != 1 {
+		t.Fatalf("expected 1 team proposal, got %d", len(proposals))
+	}
+	tp := proposals[0]
+	if tp.Request.ID != "qa-review-team" || len(tp.Request.Roster) != 2 {
+		t.Fatalf("unexpected team proposal: %+v", tp)
+	}
+	if tp.Request.Roster[0].Name != "architect" || tp.Request.Roster[1].Name != "specialist" {
+		t.Fatalf("expected sanitized callsigns without -digits or reserved names, got %+v", tp.Request.Roster)
+	}
+	if _, err := svc.CreateTeam(devCtx, tp.Request); err != nil {
+		t.Fatalf("CreateTeam from copilot team proposal failed: %v", err)
+	}
+}

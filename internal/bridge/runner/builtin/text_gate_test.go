@@ -23,8 +23,8 @@ func sampleOpenAIToolDef() []map[string]any {
 	}}
 }
 
-func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
-	t.Run("openai-responses", func(t *testing.T) {
+func TestPreToolTextGateStreamsProgressByDefaultAndGatesStructuredOutput(t *testing.T) {
+	t.Run("openai-responses-streams-progress", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, strings.Join([]string{
@@ -63,15 +63,15 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 				thinks.WriteString(ev.Content)
 			}
 		}
-		if deltas.Len() != 0 {
-			t.Fatalf("expected zero EventDelta when tool_call follows pre-tool narration, got %q", deltas.String())
+		if !strings.Contains(deltas.String(), "我先查询一下车型配置表") {
+			t.Fatalf("expected pre-tool progress text streamed as EventDelta, got %q", deltas.String())
 		}
-		if !strings.Contains(thinks.String(), "我先查询一下车型配置表") {
-			t.Fatalf("expected pre-tool narration demoted to EventThinking, got %q", thinks.String())
+		if thinks.Len() != 0 {
+			t.Fatalf("expected zero EventThinking demotion in normal mode, got %q", thinks.String())
 		}
 	})
 
-	t.Run("openai-completions", func(t *testing.T) {
+	t.Run("openai-completions-gates-structured-json", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, strings.Join([]string{
@@ -85,10 +85,11 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 		var events []protocol.BridgeEvent
 		var usage runtime.TurnUsageAccumulator
 		msg, err := CallLLMStream(t.Context(), srv.Client(), LLMStreamRequest{
-			ReqID:    "r-gate-chat",
-			ModelCfg: bridgecfg.ModelConfig{Protocol: "openai-completions", BaseURL: srv.URL, APIKey: "sk-test", Model: "qwen-plus", ReasoningEffort: "none"},
-			Messages: []LLMMessage{{Role: "user", Content: "ls"}},
-			Tools:    sampleOpenAIToolDef(),
+			ReqID:          "r-gate-chat",
+			ModelCfg:       bridgecfg.ModelConfig{Protocol: "openai-completions", BaseURL: srv.URL, APIKey: "sk-test", Model: "qwen-plus", ReasoningEffort: "none"},
+			Messages:       []LLMMessage{{Role: "user", Content: "ls"}},
+			Tools:          sampleOpenAIToolDef(),
+			ResponseFormat: &protocol.ResponseFormat{Type: "json_object"},
 		}, &usage, func(ev protocol.BridgeEvent) { events = append(events, ev) })
 		if err != nil {
 			t.Fatalf("CallLLMStream failed: %v", err)
@@ -98,12 +99,12 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 		}
 		for _, ev := range events {
 			if ev.Type == protocol.EventDelta {
-				t.Fatalf("unexpected EventDelta during tool step: %q", ev.Content)
+				t.Fatalf("unexpected EventDelta during structured-output tool step: %q", ev.Content)
 			}
 		}
 	})
 
-	t.Run("anthropic-messages", func(t *testing.T) {
+	t.Run("anthropic-messages-streams-progress", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, strings.Join([]string{
@@ -131,14 +132,18 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 		if len(msg.ToolCalls) != 1 {
 			t.Fatalf("expected 1 tool call, got %+v", msg.ToolCalls)
 		}
+		var deltas strings.Builder
 		for _, ev := range events {
 			if ev.Type == protocol.EventDelta {
-				t.Fatalf("unexpected EventDelta during anthropic tool step: %q", ev.Content)
+				deltas.WriteString(ev.Content)
 			}
+		}
+		if !strings.Contains(deltas.String(), "我先读取配置表") {
+			t.Fatalf("expected anthropic pre-tool progress delta, got %q", deltas.String())
 		}
 	})
 
-	t.Run("responses-web-search-still-emits-final-delta", func(t *testing.T) {
+	t.Run("responses-web-search-preserves-pre-search-and-final-delta", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, strings.Join([]string{
@@ -151,7 +156,7 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		var deltas strings.Builder
+		var evs []protocol.BridgeEvent
 		var usage runtime.TurnUsageAccumulator
 		_, err := CallLLMStream(t.Context(), srv.Client(), LLMStreamRequest{
 			ReqID:     "r-gate-ws",
@@ -159,16 +164,24 @@ func TestPreToolTextGateSuppressesPrematureDeltaAcrossProtocols(t *testing.T) {
 			WebSearch: true,
 			Messages:  []LLMMessage{{Role: "user", Content: "A10"}},
 			Tools:     sampleOpenAIToolDef(),
-		}, &usage, func(ev protocol.BridgeEvent) {
-			if ev.Type == protocol.EventDelta {
-				deltas.WriteString(ev.Content)
-			}
-		})
+		}, &usage, func(ev protocol.BridgeEvent) { evs = append(evs, ev) })
 		if err != nil {
 			t.Fatalf("CallLLMStream failed: %v", err)
 		}
-		if got := deltas.String(); got != "最终结论：A10 有 5 款车型。" {
-			t.Fatalf("expected only post-search final answer in EventDelta, got %q", got)
+		var sawPre, sawWS, sawFinal bool
+		for _, ev := range evs {
+			if ev.Type == protocol.EventDelta && strings.Contains(ev.Content, "我先搜索一下") {
+				sawPre = true
+			}
+			if ev.Type == protocol.EventToolCall && ev.Tool == "web_search" && ev.ToolCallID == "ws_1" {
+				sawWS = true
+			}
+			if ev.Type == protocol.EventDelta && strings.Contains(ev.Content, "最终结论") {
+				sawFinal = true
+			}
+		}
+		if !sawPre || !sawWS || !sawFinal {
+			t.Fatalf("expected pre-search delta, web_search tool_call with id, and final delta; got pre=%v ws=%v final=%v", sawPre, sawWS, sawFinal)
 		}
 	})
 }

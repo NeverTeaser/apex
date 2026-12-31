@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/NeverTeaser/apex/pkg/protocol"
@@ -118,5 +119,19 @@ func TestPublisherAllScenarios(t *testing.T) {
 	p4.SyncOutputs(context.Background(), "req-filter")
 	if uploads.Load() != 2 {
 		t.Fatalf("expected exactly 2 clean artifacts uploaded (keep.py, sub/report.md), got %d", uploads.Load())
+	}
+}
+
+func TestPublisherRejectsFIFO(t *testing.T) {
+	ws := t.TempDir()
+	fifoPath := filepath.Join(ws, "outputs", "pipe.fifo")
+	_ = os.MkdirAll(filepath.Dir(fifoPath), 0o755)
+	if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	p := NewPublisher("http://127.0.0.1:1", "tok", "default", "agent-1", ws)
+	_, err := p.PublishFile(context.Background(), "req-fifo", "outputs/pipe.fifo", "")
+	if err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("expected FIFO to be rejected as non-regular file without blocking, got %v", err)
 	}
 }

@@ -9,8 +9,16 @@ import (
 )
 
 var (
-	scopeRanks = map[string]int{"*": 3, "manage": 2, "invoke": 1}
-	rankRoles  = [4]string{"", "caller", "developer", "admin"}
+	scopeRanks = map[string]int{
+		"*":             3,
+		"manage":        2,
+		"sandbox:admin": 2,
+		"invoke":        1,
+		"sandbox:exec":  1,
+		"files:write":   1,
+		"files:read":    1,
+	}
+	rankRoles = [4]string{"", "caller", "developer", "admin"}
 )
 
 func capRoleByKeyScopes(baseRole string, scopes []string) string {

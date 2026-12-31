@@ -60,7 +60,7 @@ func (s *HubService) buildSandboxMCPServer(ctx context.Context, m domain.MCPServ
 	var headers map[string]string
 	if isHTTP && platformHost != "" {
 		sandboxEndpoint = fmt.Sprintf("http://%s:%d/internal/bridge/mcp/%s", platformHost, pick(s.cfg.PlatformPort > 0, s.cfg.PlatformPort, 8080), url.PathEscape(m.ID))
-		if tok := strings.TrimSpace(s.cfg.BridgeToken); tok != "" {
+		if tok := s.ScopedMCPBridgeToken(s.cfg.DefaultAtespace, m.ID); tok != "" {
 			headers = map[string]string{"X-Bridge-Token": tok}
 		}
 	} else if isHTTP {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity, Bell, Bot, Box, Brain, Building2, Clock, Cpu, FileCode2, FolderGit2, KeyRound,
   Languages, MessagesSquare, Moon, Network, Plus, Puzzle, Search, Server, ShieldAlert,
-  SlidersHorizontal, Sparkles, Sun, Wrench,
+  SlidersHorizontal, Sparkles, Sun, Terminal, Wrench,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { SidebarItem } from '../lib/urlState';
@@ -171,6 +171,7 @@ export function CommandPalette({
       },
     ];
 
+    const isTenantAdmin = isAdmin || tenants.find((tn) => tn.slug === activeTenant)?.member_role === 'admin';
     const navDefs: Array<{ id: SidebarItem; label: string; icon: ReactNode; kw: string }> = [
       { id: 'hub', label: t('Agent', 'Agents'), icon: <Bot className="h-4 w-4" />, kw: 'hub agents 列表' },
       { id: 'sessions', label: t('会话', 'Sessions'), icon: <MessagesSquare className="h-4 w-4" />, kw: 'sessions chat 会话' },
@@ -181,9 +182,10 @@ export function CommandPalette({
       { id: 'workspaces', label: t('工作环境', 'Environments'), icon: <FolderGit2 className="h-4 w-4" />, kw: 'workspaces environments 工作环境 工作区' },
       { id: 'artifacts', label: t('运行产物', 'Run Artifacts'), icon: <Box className="h-4 w-4" />, kw: 'artifacts files 产物' },
       { id: 'platform', label: t('模型与网关', 'Models & Gateways'), icon: <Cpu className="h-4 w-4" />, kw: 'models gateways platform 模型 网关' },
-      { id: 'runtimes', label: t('运行时', 'Runtimes'), icon: <Puzzle className="h-4 w-4" />, kw: 'runtimes templates acp omp pi 运行时' },
+      { id: 'runtimes', label: t('Agent 运行时', 'Agent Runtimes'), icon: <Puzzle className="h-4 w-4" />, kw: 'runtimes templates acp omp pi 运行时 沙箱' },
       { id: 'env-profiles', label: t('环境变量', 'Env Profiles'), icon: <SlidersHorizontal className="h-4 w-4" />, kw: 'env profiles secrets 环境变量' },
       { id: 'webhooks', label: t('自动化与回调', 'Automations'), icon: <Bell className="h-4 w-4" />, kw: 'webhooks triggers automations 回调 触发器 自动化' },
+      ...(isTenantAdmin ? [{ id: 'sandboxes' as const, label: t('通用沙箱', 'Sandboxes'), icon: <Terminal className="h-4 w-4" />, kw: 'sandboxes exec storage files 沙箱 持久化' }] : []),
       ...(isAdmin ? [{ id: 'resources' as const, label: t('系统资源', 'System Resources'), icon: <Server className="h-4 w-4" />, kw: 'resources cluster nodes pods 系统资源' }] : []),
       { id: 'auth', label: t('租户与密钥', 'Tenants & Keys'), icon: <KeyRound className="h-4 w-4" />, kw: 'auth tenants users keys 租户 密钥 用户' },
       { id: 'apidocs', label: t('开发者文档', 'Developer Docs'), icon: <FileCode2 className="h-4 w-4" />, kw: 'docs api rpc a2a sdk 文档' },

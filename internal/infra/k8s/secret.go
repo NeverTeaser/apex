@@ -48,7 +48,10 @@ func buildCoreDNSTemplateBlock(aliasZone string) string {
 // appends a template server block for aliasZone and returns handled=true.
 func (c *Client) ensureStandardCoreDNSTemplate(ctx context.Context, aliasZone string) (handled bool, err error) {
 	status, data, gerr := c.doK8s(ctx, http.MethodGet, "kube-system/configmaps/coredns", nil, true, "get configmap kube-system/coredns")
-	if gerr != nil || status == http.StatusNotFound {
+	if gerr != nil {
+		return false, gerr
+	}
+	if status == http.StatusNotFound {
 		return false, nil
 	}
 	corefile := data["Corefile"]

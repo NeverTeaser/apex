@@ -67,7 +67,7 @@ export interface AgentForm {
   toolPreset: ToolPreset; enabledTools: string[];
   toolPermissions: Record<string, ToolPermissionAction>; customPermRules: CustomPermRule[];
   extraEnvText: string; showAdvancedEnv: boolean; selectedEnvProfileIDs: string[];
-  selectedLibSkillIDs: string[]; skillSearch: string; showInlineSkill: boolean;
+  selectedLibSkillIDs: string[]; selectedMemoryIDs: string[]; skillSearch: string; showInlineSkill: boolean;
   selectedMCPBindings: Record<string, string[]>; showCustomMCPJSON: boolean; mcpJSON: string;
   skillName: string; skillContent: string; extraSkills: TemplateSkill[];
   enableCollab: boolean; collabScope: 'all' | 'selected'; collabAllowedAgents: string[];
@@ -78,7 +78,7 @@ export const makeDefaultForm = (gw: string, model: string, cpuLimit: string, mem
   cpuLimit, memoryLimit, resourceTier: matchTier(cpuLimit, memoryLimit), model, reasoningEffort: '', webSearch: false, systemPrompt: '',
   toolPreset: 'full', enabledTools: ALL_TOOLS, toolPermissions: {}, customPermRules: [],
   extraEnvText: '', showAdvancedEnv: false, selectedEnvProfileIDs: [],
-  selectedLibSkillIDs: [], skillSearch: '', showInlineSkill: false, selectedMCPBindings: {}, showCustomMCPJSON: false,
+  selectedLibSkillIDs: [], selectedMemoryIDs: [], skillSearch: '', showInlineSkill: false, selectedMCPBindings: {}, showCustomMCPJSON: false,
   mcpJSON: '', skillName: '', skillContent: '', extraSkills: [], enableCollab: false, collabScope: 'all', collabAllowedAgents: [],
 });
 
@@ -180,6 +180,7 @@ export function hydrateTaskBase(
     extraEnvText: customEnv.join('\n'),
     showAdvancedEnv: customEnv.length > 0,
     selectedEnvProfileIDs: envVal(task, 'AX_ENV_PROFILE_IDS').split(',').map((s) => s.trim()).filter(Boolean),
+    selectedMemoryIDs: envVal(task, 'AX_MEMORY_IDS').split(',').map((s) => s.trim()).filter(Boolean),
     enableCollab: envVal(task, 'AX_ENABLE_COLLAB') === '1' || task.metadata.labels?.collab === 'enabled',
     collabAllowedAgents: allowedCollab,
     collabScope: allowedCollab.length > 0 ? 'selected' : 'all',

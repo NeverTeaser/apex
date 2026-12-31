@@ -26,6 +26,8 @@ import { LoginPage } from './pages/LoginPage';
 import { ObservabilityPage, type ObservabilityPageTab } from './pages/ObservabilityPage';
 import { PlatformConfigPage, type PlatformTab } from './pages/PlatformConfigPage';
 import { RuntimesPage } from './pages/RuntimesPage';
+import type { SandboxDetailTab } from './components/SandboxDetailView';
+import { SandboxesPage, type SandboxPageTab } from './pages/SandboxesPage';
 import { SystemResourcesPage } from './pages/SystemResourcesPage';
 import { SDKPage } from './pages/SDKPage';
 import { SessionsPage, type SessionScope } from './pages/SessionsPage';
@@ -50,6 +52,8 @@ const SELECTED_TASK_KEY = 'apex_selected_task';
 const DOC_SECTIONS = new Set<DocSection>(['rpc', 'a2a', 'sdk', 'protocols', 'skill', 'spec', 'openapi']);
 const PLATFORM_TABS = new Set<PlatformTab>(['models', 'gw']);
 const OBS_TABS = new Set<ObservabilityPageTab>(['overview', 'traces']);
+const SANDBOX_TABS = new Set<SandboxPageTab>(['instances', 'execute', 'files', 'templates']);
+const SANDBOX_DETAIL_TABS = new Set<SandboxDetailTab>(['overview', 'files', 'debug']);
 
 function readInitialURLState() {
   const savedTask = localStorage.getItem(SELECTED_TASK_KEY);
@@ -70,6 +74,7 @@ export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenantsLoaded, setTenantsLoaded] = useState(false);
   const [activeTenant, setActiveTenantState] = useState<string>(() => {
     if (initURL.tenant) { setActiveTenant(initURL.tenant); return initURL.tenant; }
     return getActiveTenant();
@@ -104,6 +109,17 @@ export function App() {
   ));
   const [obsTab, setObsTab] = useState<ObservabilityPageTab>(() => (
     initURL.view === 'observability' && initURL.tab && OBS_TABS.has(initURL.tab as ObservabilityPageTab) ? (initURL.tab as ObservabilityPageTab) : 'overview'
+  ));
+  const [sandboxTab, setSandboxTab] = useState<SandboxPageTab>(() => (
+    initURL.view === 'sandboxes' && !initURL.task && initURL.tab && SANDBOX_TABS.has(initURL.tab as SandboxPageTab) ? (initURL.tab as SandboxPageTab) : 'instances'
+  ));
+  const [sandboxInstance, setSandboxInstance] = useState<{ taskName: string; tab: SandboxDetailTab } | null>(() => (
+    initURL.view === 'sandboxes' && initURL.task
+      ? {
+          taskName: initURL.task,
+          tab: initURL.tab && SANDBOX_DETAIL_TABS.has(initURL.tab as SandboxDetailTab) ? (initURL.tab as SandboxDetailTab) : 'overview',
+        }
+      : null
   ));
   const [selectedTask, setSelectedTask] = useState<string | null>(() => initURL.task || localStorage.getItem(SELECTED_TASK_KEY));
   const [selectedTeamID, setSelectedTeamID] = useState<string>(() => (initURL.view === 'collab' ? initURL.team || '' : ''));
@@ -162,6 +178,7 @@ export function App() {
   const tabs: Partial<Record<NavView, string>> = {
     sessions: sessionScope.sessionID && sessionScope.tab && sessionScope.tab !== 'traces' ? sessionScope.tab : undefined,
     capabilities: capInitialTab, collab: collabFlowTab, storage: storageTab,
+    sandboxes: sandboxInstance ? sandboxInstance.tab : sandboxTab,
     platform: platformTab, observability: obsTab, apidocs: docsSection,
   };
   const activeTab = tabs[view];
@@ -174,6 +191,7 @@ export function App() {
     view === 'sessions' ? (sessionScope.sessionID ? `${sessionScope.task || ''}:${sessionScope.sessionID}` : '') : '',
     view === 'collab' ? `${selectedTeamID}:${collabSessionID}` : '',
     view === 'storage' ? storageTab : '',
+    view === 'sandboxes' ? `${sandboxInstance?.taskName || ''}:${sandboxInstance ? sandboxInstance.tab : sandboxTab}` : '',
   ].join('|');
 
   // Synchronize current navigation & selection state into the URL query string
@@ -189,14 +207,20 @@ export function App() {
     writeAppURLState({
       view,
       tenant: activeTenant,
-      task: view === 'sessions' ? sessionScope.task : view === 'agent-create' ? (editTargetName || undefined) : selectedTask || undefined,
+      task: view === 'sessions'
+        ? sessionScope.task
+        : view === 'sandboxes'
+          ? (sandboxInstance?.taskName || undefined)
+          : view === 'agent-create'
+            ? (editTargetName || undefined)
+            : selectedTask || undefined,
       session: view === 'sessions' ? sessionScope.sessionID : view === 'collab' ? (selectedTeamID && collabSessionID ? collabSessionID : undefined) : undefined,
       team: view === 'collab' ? selectedTeamID || undefined : undefined,
       filter: view === 'storage' && activeTab === 'artifacts' ? artifactFilter || undefined : undefined,
       tab: activeTab,
       standalone: (view === 'apidocs' || view === 'sdk') && initURL.standalone ? true : undefined,
     }, mode);
-  }, [primaryRouteKey, view, activeTenant, selectedTask, editTargetName, selectedTeamID, collabSessionID, sessionScope, activeTab, artifactFilter, initURL.standalone]);
+  }, [primaryRouteKey, view, activeTenant, selectedTask, editTargetName, selectedTeamID, collabSessionID, sessionScope, sandboxInstance, activeTab, artifactFilter, initURL.standalone]);
 
   const resetTenantState = useCallback(() => {
     refreshGenRef.current += 1;
@@ -204,6 +228,7 @@ export function App() {
     setSelectedTeamID('');
     setCollabSessionID('');
     setSessionScope({});
+    setSandboxInstance(null);
     setArtifactFilter('');
     setEditorState({});
     setIntegrateTask(null);
@@ -228,6 +253,8 @@ export function App() {
       const st = readAppURLState('hub', localStorage.getItem(SELECTED_TASK_KEY));
       const nextTenant = st.tenant || 'default';
       const nextStorageTab: StorageTab = st.tab === 'artifacts' ? 'artifacts' : 'workspaces';
+      const nextSandboxTab: SandboxPageTab = !st.task && st.tab && SANDBOX_TABS.has(st.tab as SandboxPageTab) ? (st.tab as SandboxPageTab) : 'instances';
+      const nextSandboxDetailTab: SandboxDetailTab = st.task && st.tab && SANDBOX_DETAIL_TABS.has(st.tab as SandboxDetailTab) ? (st.tab as SandboxDetailTab) : 'overview';
       poppedRouteKeyRef.current = [
         st.view,
         nextTenant,
@@ -235,6 +262,7 @@ export function App() {
         st.view === 'sessions' ? (st.session ? `${st.task || ''}:${st.session}` : '') : '',
         st.view === 'collab' ? `${st.team || ''}:${st.session || ''}` : '',
         st.view === 'storage' ? nextStorageTab : '',
+        st.view === 'sandboxes' ? `${st.task || ''}:${st.task ? nextSandboxDetailTab : nextSandboxTab}` : '',
       ].join('|');
       if (nextTenant !== activeTenant) {
         setActiveTenant(nextTenant);
@@ -245,7 +273,17 @@ export function App() {
       if (st.view === 'agent-create') {
         setEditorState(st.task ? { editTaskName: st.task, returnView: 'hub' } : { returnView: 'hub' });
       }
-      if (st.task !== undefined && st.view !== 'agent-create') setSelectedTask(st.task || null);
+      if (st.task !== undefined && st.view !== 'agent-create' && st.view !== 'sandboxes') setSelectedTask(st.task || null);
+      if (st.view === 'sandboxes') {
+        if (st.task) {
+          setSandboxInstance({ taskName: st.task, tab: nextSandboxDetailTab });
+        } else {
+          setSandboxInstance(null);
+          setSandboxTab(nextSandboxTab);
+        }
+      } else {
+        setSandboxInstance(null);
+      }
       if (st.view === 'collab') {
         setSelectedTeamID(st.team || '');
         setCollabSessionID(st.session || '');
@@ -313,6 +351,7 @@ export function App() {
 
   const syncTenantsFromList = useCallback((list: Tenant[]) => {
     setTenants(list);
+    setTenantsLoaded(true);
     if (!list.length) return;
     const saved = getActiveTenant();
     const match = list.find((t) => t.slug === saved) || list[0];
@@ -334,6 +373,7 @@ export function App() {
     if (gen !== refreshGenRef.current || reqTenant !== getActiveTenant()) return;
     setInitialLoading(false);
     if (tenantsRes.status === 'fulfilled') syncTenantsFromList(tenantsRes.value.tenants || []);
+    else setTenantsLoaded(true);
     if (infoRes.status === 'fulfilled') setSysInfo(infoRes.value);
     if (tasksRes.status === 'fulfilled') setTasks(tasksRes.value.tasks || []);
     if (teamsRes.status === 'fulfilled') setTeams(teamsRes.value.teams || []);
@@ -389,10 +429,11 @@ export function App() {
           if (meRes.value.tenants?.length) syncTenantsFromList(meRes.value.tenants);
         } else {
           setCurrentUser(null);
+          setTenantsLoaded(false);
         }
       })
       .finally(() => { if (active) setAuthReady(true); });
-    const onUnauthorized = () => setCurrentUser(null);
+    const onUnauthorized = () => { setCurrentUser(null); setTenants([]); setTenantsLoaded(false); };
     window.addEventListener('apex:unauthorized', onUnauthorized);
     return () => { active = false; window.removeEventListener('apex:unauthorized', onUnauthorized); };
   }, [syncTenantsFromList]);
@@ -428,6 +469,8 @@ export function App() {
   const handleLogout = useCallback(async () => {
     try { await hubAPI.logout(); } catch { /* ignore */ }
     setCurrentUser(null);
+    setTenants([]);
+    setTenantsLoaded(false);
     setView('hub');
   }, []);
 
@@ -544,6 +587,17 @@ export function App() {
       autoPrompt: t('我想创建一个新的智能体，请先帮我查看当前租户可用的模型、技能和工作环境，并引导我确认配置。', 'I want to create a new Agent. Inspect available models, skills, and environments in this tenant and guide me through configuration.'),
     });
   }, [openCopilot, t]);
+  const openCopilotCreateTeam = useCallback(() => {
+    openCopilot({
+      mode: 'create_team',
+      autoPrompt: t('我想创建一个新的 Agent 团队，请先帮我查看当前租户可用的模型、技能和工作环境，并引导我设计专家角色分工。', 'I want to create a new Agent Team. Inspect available models, skills, and environments in this tenant and help design the specialist roster.'),
+    });
+  }, [openCopilot, t]);
+  const openTeam = useCallback((teamID: string) => {
+    setSelectedTeamID(teamID);
+    setCollabSessionID('');
+    setView('collab');
+  }, []);
   const filterArtifacts = (name: string) => { setArtifactFilter(name); setStorageTab('artifacts'); setView('storage'); };
   const activeItem = sidebarItemFor(view, activeTab);
   const selectSidebarItem = useCallback((item: SidebarItem) => {
@@ -566,6 +620,9 @@ export function App() {
           return setView('platform');
         case 'observability':
           setObsTab('overview');
+          break;
+        case 'sandboxes':
+          setSandboxInstance(null);
           break;
       }
       setView(item);
@@ -590,17 +647,22 @@ export function App() {
   };
   const openRecreate = (task: AXTask) => openCreate({ recreateTask: task, editTaskName: task.metadata.name });
   const openDeployTemplate = (tplID: string) => openCreate({ preset: tplID, lockRunner: true });
-  const navigateToTarget = (target: 'skills' | 'mcps' | 'env-profiles') => {
+  const navigateToTarget = (target: 'skills' | 'mcps' | 'env-profiles' | 'memories') => {
     if (target === 'env-profiles') {
       return setView('env-profiles');
+    }
+    if (target === 'memories') {
+      return setView('memories');
     }
     setCapInitialTab(target);
     setView('capabilities');
   };
-  const openLibraryTargetInNewTab = useCallback((target: 'skills' | 'mcps' | 'env-profiles') => {
+  const openLibraryTargetInNewTab = useCallback((target: 'skills' | 'mcps' | 'env-profiles' | 'memories') => {
     const search = target === 'env-profiles'
       ? buildAppURLSearch({ view: 'env-profiles', tenant: activeTenant })
-      : buildAppURLSearch({ view: 'capabilities', tenant: activeTenant, tab: target });
+      : target === 'memories'
+        ? buildAppURLSearch({ view: 'memories', tenant: activeTenant })
+        : buildAppURLSearch({ view: 'capabilities', tenant: activeTenant, tab: target });
     const win = window.open(`${APP_HOME}${search}`, '_blank', 'noopener,noreferrer');
     if (!win) {
       closeCreate();
@@ -612,13 +674,18 @@ export function App() {
   const models = sysInfo?.models ?? [];
   const isAdmin = currentUser?.role === 'admin';
   const tenantRole = tenants.find((t) => t.slug === activeTenant)?.member_role;
+  const isTenantAdmin = Boolean(isAdmin || tenantRole === 'admin');
   useEffect(() => {
     if (view === 'resources' && currentUser && !isAdmin) {
       forceReplaceRef.current = true;
       setObsTab('overview');
       setView('observability');
     }
-  }, [view, currentUser, isAdmin]);
+    if (view === 'sandboxes' && currentUser && !isAdmin && tenantsLoaded && !isTenantAdmin) {
+      forceReplaceRef.current = true;
+      setView('hub');
+    }
+  }, [view, currentUser, isAdmin, tenantsLoaded, isTenantAdmin]);
 
   const toastOverlay = (
     <div role="region" aria-label={t('系统通知', 'Notifications')} aria-live="polite" className="fixed right-5 bottom-5 z-50 flex max-w-md flex-col gap-2">
@@ -683,7 +750,7 @@ export function App() {
       <LoginPage
         brandName={effectiveBrand} theme={theme} onToggleTheme={toggleTheme}
         onOpenDocs={() => { setDocsSection('rpc'); setGuestDocsOpen(true); setView('apidocs'); }}
-        onLoggedIn={(u) => { setGuestDocsOpen(false); setInitialLoading(true); setCurrentUser(u); notify(t('已登录：{name}', 'Signed in as {name}', { name: u.display_name || u.username }), 'ok'); }}
+        onLoggedIn={(u) => { setGuestDocsOpen(false); setTenants([]); setTenantsLoaded(false); setInitialLoading(true); setCurrentUser(u); notify(t('已登录：{name}', 'Signed in as {name}', { name: u.display_name || u.username }), 'ok'); }}
       />
     );
   }
@@ -739,9 +806,26 @@ export function App() {
               onNotify={notify}
             />
           )}
-          {view === 'memories' && <MemoriesPage key={activeTenant} models={models} isAdmin={isAdmin} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onNotify={notify} />}
+          {view === 'memories' && <MemoriesPage key={activeTenant} tasks={tasks} models={models} isAdmin={isAdmin} canManage={isAdmin || ['admin', 'developer'].includes(tenantRole || '')} onNotify={notify} />}
+          {view === 'sandboxes' && isTenantAdmin && (
+            <SandboxesPage
+              key={activeTenant}
+              gateways={gateways}
+              defaultGateway={defaultGateway}
+              canManage={isTenantAdmin}
+              isAdmin={Boolean(isAdmin)}
+              tab={sandboxTab}
+              onTabChange={setSandboxTab}
+              selectedInstance={sandboxInstance}
+              onSelectedInstanceChange={setSandboxInstance}
+              onSwitchToRuntimes={() => setView('runtimes')}
+              onSwitchToEnvProfiles={() => setView('env-profiles')}
+              onPreviewArtifact={setPreviewTarget}
+              onNotify={notify}
+            />
+          )}
           {view === 'capabilities' && <CapabilitiesPage gateways={gateways} defaultGateway={defaultGateway} initialTab={capInitialTab} onTabChange={setCapInitialTab} isAdmin={isAdmin} canManage={isAdmin || tenantRole !== 'caller'} onNotify={notify} />}
-          {view === 'collab' && <CollabPage teams={teams} templates={templates} models={models} gateways={gateways} workspaces={workspaces} defaultGateway={defaultGateway} selectedTeamID={selectedTeamID} onSelectTeamID={(id) => { setSelectedTeamID(id); if (!id) setCollabSessionID(''); }} selectedSessionID={collabSessionID} onSelectSessionID={setCollabSessionID} flowTab={collabFlowTab} onFlowTabChange={setCollabFlowTab} isAdmin={isAdmin} onRefresh={refreshAll} onOpenDebug={openDebug} onOpenIntegrateTeam={setIntegrateTeam} onPreviewArtifact={setPreviewTarget} onNotify={notify} />}
+          {view === 'collab' && <CollabPage teams={teams} templates={templates} models={models} gateways={gateways} workspaces={workspaces} defaultGateway={defaultGateway} selectedTeamID={selectedTeamID} onSelectTeamID={(id) => { setSelectedTeamID(id); if (!id) setCollabSessionID(''); }} selectedSessionID={collabSessionID} onSelectSessionID={setCollabSessionID} flowTab={collabFlowTab} onFlowTabChange={setCollabFlowTab} isAdmin={isAdmin} onRefresh={refreshAll} onOpenCopilotCreateTeam={isAdmin || ['admin', 'developer'].includes(tenantRole || '') ? openCopilotCreateTeam : undefined} onOpenDebug={openDebug} onOpenIntegrateTeam={setIntegrateTeam} onPreviewArtifact={setPreviewTarget} onNotify={notify} />}
           {view === 'hub' && <AgentHubPage tasks={tasks} artifactCount={artifacts.length} loading={initialLoading} isAdmin={isAdmin} onRefresh={refreshAll} onOpenCreate={() => openCreate()} onOpenCopilotCreate={isAdmin || ['admin', 'developer'].includes(tenantRole || '') ? openCopilotCreateAgent : undefined} onOpenDetail={openAgent} onOpenIntegrate={setIntegrateTask} onOpenDebug={openDebug} onFilterArtifacts={filterArtifacts} onTaskAction={handleTaskAction} onBatchTaskAction={handleBatchTaskAction} onRecreateTask={openRecreate} onDeleteTask={handleDeleteTask} />}
           {view === 'agent-detail' && selectedTask && (
             <AgentDetailPage
@@ -848,6 +932,7 @@ export function App() {
               onOpenRegister={() => setRegisterOpen(true)}
               onDeployTemplate={openDeployTemplate}
               onSwitchToEnvProfiles={() => setView('env-profiles')}
+              onSwitchToSandboxes={isTenantAdmin ? () => setView('sandboxes') : undefined}
               onCopy={copyText}
               onNotify={notify}
             />
@@ -859,6 +944,7 @@ export function App() {
               isAdmin={isAdmin}
               canManage={isAdmin || tenantRole === 'admin' || tenantRole === 'developer'}
               onSwitchToRuntimes={() => setView('runtimes')}
+              onSwitchToSandboxes={isTenantAdmin ? () => setView('sandboxes') : undefined}
               onNotify={notify}
             />
           )}
@@ -930,6 +1016,8 @@ export function App() {
         onClose={() => setCopilotOpen(false)}
         onAgentCreated={() => { refreshAll(); }}
         onOpenAgent={openAgent}
+        onTeamCreated={() => { refreshAll(); }}
+        onOpenTeam={openTeam}
         onCopy={copyText}
         onNotify={notify}
       />

@@ -53,7 +53,7 @@ func parseBridgeArtifacts(raw json.RawMessage) []protocol.ArtifactInfo {
 }
 
 func (s *Server) handleSwarmAdd(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		handleDecode(w, r, func(req domain.SwarmAddRequest) (domain.SwarmAddResult, error) {
 			return s.svc.SwarmAdd(r.Context(), req)
 		})
@@ -61,7 +61,7 @@ func (s *Server) handleSwarmAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmPost(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	type bridgeSwarmPostReq struct {
@@ -87,7 +87,7 @@ func (s *Server) handleSwarmPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmRead(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -103,7 +103,7 @@ func (s *Server) handleSwarmRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmWait(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -119,7 +119,7 @@ func (s *Server) handleSwarmWait(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmStatus(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -128,7 +128,7 @@ func (s *Server) handleSwarmStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmTitle(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	type reqT struct {
@@ -143,7 +143,7 @@ func (s *Server) handleSwarmTitle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmPlan(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBridgeAuth(w, r) {
+	if !s.requireAgentBridgeAuth(w, r) {
 		return
 	}
 	type reqT struct {
@@ -162,7 +162,7 @@ func (s *Server) handleSwarmPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmModel(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		handleDecode(w, r, func(req domain.SwarmModelRequest) (map[string]any, error) {
 			return s.svc.SwarmModel(r.Context(), req)
 		})
@@ -170,7 +170,7 @@ func (s *Server) handleSwarmModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmKill(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		handleDecode(w, r, func(req domain.SwarmKillRequest) (map[string]any, error) {
 			return s.svc.SwarmKill(r.Context(), req)
 		})
@@ -178,7 +178,7 @@ func (s *Server) handleSwarmKill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmChannel(w http.ResponseWriter, r *http.Request) {
-	if s.requireBridgeAuth(w, r) {
+	if s.requireAgentBridgeAuth(w, r) {
 		handleDecode(w, r, func(req domain.SwarmChannelRequest) (map[string]any, error) {
 			return s.svc.SwarmChannel(r.Context(), req)
 		})

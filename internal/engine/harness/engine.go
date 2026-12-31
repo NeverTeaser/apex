@@ -41,7 +41,7 @@ type (
 
 	SandboxToolCall struct {
 		ReqID, Atespace, TaskName, SessionID string
-		ToolName, ToolArgs                   string
+		ToolName, ToolCallID, ToolArgs       string
 		Skills                               []SkillDoc
 		Env                                  map[string]string
 		InputArtifacts                       []string
@@ -65,6 +65,7 @@ type (
 		UserMessage                          string
 		UserAttachments                      []builtin.LLMAttachment
 		ResponseFormat                       *protocol.ResponseFormat
+		SuppressProgressPrompt               bool
 		ModelCfg                             bridgecfg.ModelConfig
 		Model                                string
 		AuthHeaderName, AuthHeaderPrefix     string
@@ -236,7 +237,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		if step > 0 {
 			msgs = compactor.ensureStepBudget(ctx, e, req, model, upstreamSID, msgs, stepEmit)
 		}
-		callStream := func(m []builtin.LLMMessage, tools []map[string]any, clock *stepPhaseClock) (builtin.LLMMessage, error) {
+		callStream := func(m []builtin.LLMMessage, tools []map[string]any, clock *stepPhaseClock, sEmit runtime.EmitFunc) (builtin.LLMMessage, error) {
 			return builtin.CallLLMStream(ctx, e.httpClient, builtin.LLMStreamRequest{
 				ReqID:             req.ReqID,
 				SessionID:         sid,
@@ -253,11 +254,12 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 				Messages:          m,
 				Tools:             tools,
 				ResponseFormat:    req.ResponseFormat,
-			}, &usage, wrapStepPhaseEmit(clock, stepEmit))
+			}, &usage, wrapStepPhaseEmit(clock, sEmit))
 		}
 		var stepClock stepPhaseClock
+		msgTracker := newStepMessageTracker(req.ReqID, sid, stepNum)
 		llmStart, usageBefore := time.Now(), usage
-		msg, err := callStream(msgs, openAITools, &stepClock)
+		msg, err := callStream(msgs, openAITools, &stepClock, msgTracker.wrapEmit(stepEmit))
 		if err != nil && isContextOverflowError(err) {
 			// Tier 3: Overflow recovery — aggressively micro-compact & summarize once and retry step.
 			microCompactToolResults(msgs, 1)
@@ -269,8 +271,9 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 					Content: "上下文超限，已自动压缩并重试…", Meta: map[string]any{"persist": true},
 				})
 				stepClock = stepPhaseClock{}
+				msgTracker = newStepMessageTracker(req.ReqID, sid, stepNum)
 				llmStart, usageBefore = time.Now(), usage
-				msg, err = callStream(msgs, openAITools, &stepClock)
+				msg, err = callStream(msgs, openAITools, &stepClock, msgTracker.wrapEmit(stepEmit))
 			}
 		}
 		if err != nil {
@@ -279,6 +282,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		emitLLMStepEvent(stepEmit, req.ReqID, sid, model, stepNum, llmStart, stepClock, usageBefore, usage, msg)
 		msgs = append(msgs, msg)
 		if len(msg.ToolCalls) == 0 {
+			msgTracker.commit(stepEmit, "final", msg.Content)
 			doneMeta := usage.ToDoneMeta(model)
 			doneMeta["step_count"] = stepNum
 			stepEmit(protocol.BridgeEvent{
@@ -290,6 +294,10 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 			})
 			return nil
 		}
+		// Publish pre-tool progress message BEFORE dispatching any tool call.
+		if !msgTracker.commit(stepEmit, "progress", msg.Content) {
+			emitSilentToolFallback(stepEmit, req.ReqID, sid, stepNum, msg.ToolCalls)
+		}
 
 		parallel := len(msg.ToolCalls) > 1 && !slices.ContainsFunc(msg.ToolCalls, func(tc builtin.LLMToolCall) bool {
 			return !isReadOnlyHarnessTool(tc.Function.Name) || evaluateHarnessToolPolicy(req, tc.Function.Name) == runtime.ToolActionAsk
@@ -300,12 +308,13 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 		var wg sync.WaitGroup
 		for i, tc := range msg.ToolCalls {
 			stepEmit(protocol.BridgeEvent{
-				ReqID:     req.ReqID,
-				Type:      protocol.EventToolCall,
-				Tool:      tc.Function.Name,
-				ToolInput: tc.Function.Arguments,
-				SessionID: sid,
-				Runner:    RunnerName,
+				ReqID:      req.ReqID,
+				Type:       protocol.EventToolCall,
+				Tool:       tc.Function.Name,
+				ToolCallID: tc.ID,
+				ToolInput:  tc.Function.Arguments,
+				SessionID:  sid,
+				Runner:     RunnerName,
 			})
 			runOne := func() {
 				t0 := time.Now()
@@ -320,7 +329,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 						return
 					}
 				}
-				outs[i], codes[i], arts[i] = executeHarnessTool(ctx, req, sid, skillMap, memoryMap, mcpSess, allowedSandboxTools, tc.Function.Name, tc.Function.Arguments, stepEmit)
+				outs[i], codes[i], arts[i] = executeHarnessTool(ctx, req, sid, skillMap, memoryMap, mcpSess, allowedSandboxTools, tc.Function.Name, tc.ID, tc.Function.Arguments, stepEmit)
 				durs[i] = time.Since(t0).Milliseconds()
 			}
 			if parallel {
@@ -347,6 +356,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 				ReqID:      req.ReqID,
 				Type:       protocol.EventToolResult,
 				Tool:       tc.Function.Name,
+				ToolCallID: tc.ID,
 				Content:    outs[i],
 				ExitCode:   &codes[i],
 				DurationMs: durs[i],
@@ -374,6 +384,7 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 			})
 			sumStep := stepNum + 1
 			sumEmit := wrapStepEmit(sumStep, emit)
+			sumTracker := newStepMessageTracker(req.ReqID, sid, sumStep)
 			var sumClock stepPhaseClock
 			sumStart, sumBefore := time.Now(), usage
 			sumMsg, sumErr := builtin.CallLLMStream(ctx, e.httpClient, builtin.LLMStreamRequest{
@@ -382,11 +393,12 @@ func (e *Engine) RunTurn(ctx context.Context, req TurnRequest, emit runtime.Emit
 				AuthHeaderName: req.AuthHeaderName, AuthHeaderPrefix: req.AuthHeaderPrefix,
 				WebSearch: req.WebSearch, WebSearchForced: req.WebSearchForced, Messages: msgs, Tools: nil,
 				ResponseFormat: req.ResponseFormat,
-			}, &usage, wrapStepPhaseEmit(&sumClock, sumEmit))
+			}, &usage, wrapStepPhaseEmit(&sumClock, sumTracker.wrapEmit(sumEmit)))
 			if sumErr != nil {
 				return sumErr
 			}
 			emitLLMStepEvent(sumEmit, req.ReqID, sid, model, sumStep, sumStart, sumClock, sumBefore, usage, sumMsg)
+			sumTracker.commit(sumEmit, "final", sumMsg.Content)
 			doneMeta := usage.ToDoneMeta(model)
 			doneMeta["step_count"] = sumStep
 			sumEmit(protocol.BridgeEvent{
@@ -420,6 +432,7 @@ func requestToolApproval(ctx context.Context, req TurnRequest, sid string, tc bu
 			Type:       protocol.EventApprovalRequest,
 			ApprovalID: aprID,
 			Tool:       tc.Function.Name,
+			ToolCallID: tc.ID,
 			ToolInput:  tc.Function.Arguments,
 			SessionID:  sid,
 			Runner:     RunnerName,

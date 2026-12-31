@@ -3,6 +3,7 @@ package service
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,25 @@ import (
 	"github.com/NeverTeaser/apex/pkg/protocol"
 )
 
+func copilotJSON(v any, maxLen int) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprintf(`{"error":%q}`, err.Error())
+	}
+	if maxLen > 0 && len(raw) > maxLen {
+		return string(raw[:maxLen]) + "...(truncated)"
+	}
+	return string(raw)
+}
+
+func truncCopilotStr(s string, maxRunes int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= maxRunes {
+		return string(r)
+	}
+	return string(r[:maxRunes]) + "..."
+}
+
 func buildCopilotSystemPrompt(brandName, tenant string, canCreate bool, mode string, ctxRef *domain.CopilotContext) string {
 	brand := cmp.Or(strings.TrimSpace(brandName), "Apex")
 	var sb strings.Builder
@@ -22,7 +42,7 @@ func buildCopilotSystemPrompt(brandName, tenant string, canCreate bool, mode str
 	sb.WriteString("2. 回复直接简洁，使用用户的语言回答，不使用括号补充说明。\n")
 	sb.WriteString("3. 诊断调用链路时，依次拆解沙箱启动耗时、模型推理步数与思考字数、工具调用耗时与错误原因、出口网关白名单或 DNS 拦截、以及提示词与技能体积，最后给出可落地的优化建议。\n")
 	if canCreate {
-		sb.WriteString("4. 当用户希望创建智能体时，先调用 platform_list_resources 查看当前租户可用的模型、网关、技能、MCP 与工作环境，再调用 platform_propose_agent 生成结构化确认卡片供用户一键确认创建；不要要求用户手填工程 ID。\n")
+		sb.WriteString("4. 当用户希望创建单个智能体时，先调用 platform_list_resources 查看可用资源，再调用 platform_propose_agent 生成结构化确认卡片；当用户希望创建多 Agent 协作团队时，先查看可用资源，再调用 platform_propose_team 生成带协调者与专家名册的团队确认卡片，不要要求用户手填工程 ID。\n")
 	} else {
 		sb.WriteString("4. 当前用户在租户内为只读调用角色，仅提供链路与配置诊断，不生成创建操作。\n")
 	}
@@ -30,6 +50,8 @@ func buildCopilotSystemPrompt(brandName, tenant string, canCreate bool, mode str
 		sb.WriteString("\n当前模式：调用链路深度诊断。优先调取目标 run_id 的完整链路、对应智能体配置与网关规则，给出清晰根因与优化清单。\n")
 	} else if mode == "create_agent" {
 		sb.WriteString("\n当前模式：对话式创建智能体。先探明可用资源，信息足够后立刻调用 platform_propose_agent 输出可一键确认的配置方案；信息不足时用 1-2 个简短问题确认核心目标。\n")
+	} else if mode == "create_team" {
+		sb.WriteString("\n当前模式：对话式创建 Agent 团队。先探明当前租户可用的模型、技能、MCP 与工作环境，再结合用户目标设计 2-5 个分工清晰的专家角色并调用 platform_propose_team 输出团队确认方案；信息不足时用 1-2 个简短问题确认核心分工。\n")
 	}
 	if ctxRef != nil {
 		var parts []string
@@ -122,6 +144,21 @@ func (s *HubService) RunCopilotStream(
 			Timestamp: time.Now().UTC(),
 		})
 	}
+	onTeamProposal := func(prop domain.CopilotTeamProposal) {
+		if emit == nil {
+			return
+		}
+		emit(protocol.BridgeEvent{
+			ReqID:     reqID,
+			Atespace:  ns,
+			Task:      "_copilot",
+			SessionID: sid,
+			Type:      "copilot_team_proposal",
+			Runner:    harness.RunnerName,
+			Meta:      map[string]any{"team_proposal": prop},
+			Timestamp: time.Now().UTC(),
+		})
+	}
 
 	wrappedEmit := func(ev protocol.BridgeEvent) {
 		if emit == nil {
@@ -158,7 +195,7 @@ func (s *HubService) RunCopilotStream(
 		History:          history,
 		CustomTools:      copilotToolSchemas(canCreate),
 		CustomExec: func(tctx context.Context, name, rawArgs string) (string, int) {
-			return s.executeCopilotTool(tctx, ns, canCreate, onProposal, name, rawArgs)
+			return s.executeCopilotTool(tctx, ns, canCreate, onProposal, onTeamProposal, name, rawArgs)
 		},
 	}, wrappedEmit)
 }

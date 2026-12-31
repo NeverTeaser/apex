@@ -1,3 +1,4 @@
+import { SandboxClient, type StorageUploadInputResult } from './sandbox.js';
 import type {
   AgentRun, ApexClientOptions, ArtifactInfo, CallOptions, ChatRequest, CreateTaskRequest,
   DreamMemoryRequest, GlobalSessionSummary, InvokeRequest, InvokeResult, LifecycleQuery, LifecycleReport,
@@ -21,6 +22,7 @@ export class ApexError extends Error {
 }
 
 export class ApexClient {
+  readonly sandbox: SandboxClient;
   private readonly baseUrl: string;
   private readonly apiKey?: string;
   private readonly tenantId?: string;
@@ -35,6 +37,7 @@ export class ApexClient {
     this.endUserId = options.endUserId?.trim();
     this.traceId = options.traceId?.trim();
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.sandbox = new SandboxClient(this);
   }
 
   private headers(opts?: CallOptions, extra?: Record<string, string>): Record<string, string> {
@@ -178,6 +181,20 @@ export class ApexClient {
     if (!res.ok) await this.fail(res);
     return (await res.json()) as ArtifactInfo;
   }
+  async uploadSandboxInput(file: Blob | Uint8Array, filename: string, opts?: CallOptions): Promise<StorageUploadInputResult> {
+    const fd = new FormData();
+    const blob = file instanceof Blob ? file : new Blob([new Uint8Array(file)]);
+    fd.append('file', blob, filename);
+    const res = await this.fetchImpl(`${this.baseUrl}/rpc/v1/sandbox/files/upload`, {
+      method: 'POST',
+      headers: this.headers(opts),
+      body: fd,
+      signal: opts?.signal,
+    });
+    if (!res.ok) await this.fail(res);
+    const body = (await res.json()) as { data?: StorageUploadInputResult } & StorageUploadInputResult;
+    return (body && typeof body === 'object' && body.data ? body.data : body) as StorageUploadInputResult;
+  }
   async downloadArtifact(key: string, opts?: CallOptions): Promise<Response> {
     const res = await this.fetchImpl(`${this.baseUrl}/rpc/v1/files/artifacts/download?key=${enc(key)}`, { method: 'GET', headers: this.headers(opts), signal: opts?.signal });
     if (!res.ok) await this.fail(res);
@@ -211,6 +228,11 @@ export class ApexClient {
   deleteTrigger(id: string, opts?: CallOptions): Promise<{ deleted: boolean }> { return this.callRpc('trigger.delete', { id }, opts); }
   fireTrigger(id: string, event = 'manual', payload?: Obj, opts?: CallOptions): Promise<Obj> {
     return this.callRpc('trigger.fire', { id, event, ...(payload ? { payload } : {}) }, opts);
+  }
+
+  streamRpc(method: string, params: Obj = {}, opts?: CallOptions): AsyncGenerator<StreamEvent> {
+    const clean = method.trim().replace(/^\/+/, '');
+    return this.sse('POST', `/rpc/v1/${clean}`, params, opts);
   }
 
   async callRpc<T = Obj>(method: string, params: Obj = {}, opts?: CallOptions): Promise<T> {

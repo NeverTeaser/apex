@@ -248,6 +248,11 @@ func connectAndServe(ctx context.Context, cfg bridgecfg.Config, runner runtime.R
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("unexpected HTTP %d from bridge stream", resp.StatusCode)
 	}
+	hbCtx, hbCancel := context.WithCancel(ctx)
+	defer hbCancel()
+	if rep, ok := runner.(activeJobReporter); ok {
+		go runJobHeartbeatLoop(hbCtx, rep, emit)
+	}
 	err = runtime.ScanSSE(resp.Body, func(_, data []byte) bool {
 		var msg protocol.DownlinkMessage
 		if json.Unmarshal(data, &msg) != nil {
@@ -356,6 +361,33 @@ type streamingToolExecutor interface {
 	ExecuteSingleToolStream(ctx context.Context, m protocol.DownlinkMessage, emit runtime.EmitFunc) (string, int, []protocol.ArtifactInfo)
 }
 
+type activeJobReporter interface {
+	ActiveJobCount() int
+}
+
+func runJobHeartbeatLoop(ctx context.Context, rep activeJobReporter, emit runtime.EmitFunc) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	lastReported := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cur := rep.ActiveJobCount()
+			if cur > 0 || lastReported > 0 {
+				n := cur
+				emit(protocol.BridgeEvent{
+					Type:       protocol.EventStatus,
+					Phase:      "bridge_heartbeat",
+					ActiveJobs: &n,
+				})
+				lastReported = cur
+			}
+		}
+	}
+}
+
 func runToolExecSafe(tctx context.Context, cancel context.CancelFunc, m protocol.DownlinkMessage, runner runtime.Runner, emit runtime.EmitFunc, cancels *CancelRegistry) {
 	sid, execKey := runtime.NormalizeSessionKey(m.SessionID), cmp.Or(m.ExecID, m.ReqID)
 	defer func() {
@@ -387,9 +419,14 @@ func runToolExecSafe(tctx context.Context, cancel context.CancelFunc, m protocol
 		emit(protocol.BridgeEvent{ReqID: m.ReqID, ExecID: m.ExecID, SessionID: sid, Type: protocol.EventToolExecDone, Tool: m.ToolName, Content: "bridge runner does not support tool-exec", ExitCode: &code})
 		return
 	}
+	var activeJobs *int
+	if rep, ok := runner.(activeJobReporter); ok {
+		n := rep.ActiveJobCount()
+		activeJobs = &n
+	}
 	emit(protocol.BridgeEvent{
 		ReqID: m.ReqID, ExecID: m.ExecID, SessionID: sid,
 		Type: protocol.EventToolExecDone, Tool: m.ToolName,
-		Content: out, ExitCode: &code, Artifacts: arts,
+		Content: out, ExitCode: &code, Artifacts: arts, ActiveJobs: activeJobs,
 	})
 }

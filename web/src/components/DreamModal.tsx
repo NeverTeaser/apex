@@ -5,15 +5,19 @@ import { Badge, Btn, CLS, Field, Modal, SearchInput, Select, Tabs } from './ui';
 import { hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import type { GlobalSessionSummary, MemoryDreamJob, MemoryItem, MemorySourceSession, ModelConfig } from '../types/api';
+import type { AXTask, GlobalSessionSummary, MemoryDreamJob, MemoryItem, MemorySourceSession, ModelConfig } from '../types/api';
 
 const EMPTY_SESSIONS: MemorySourceSession[] = [];
+const EMPTY_TASKS: AXTask[] = [];
+const DREAM_MAX_SESSIONS = 50;
 const sessionKey = (s: Pick<MemorySourceSession, 'task_name' | 'session_id'>) => `${s.task_name}::${s.session_id}`;
 
 export function DreamModal({
-  open, models, memories, preselectedSessions = EMPTY_SESSIONS, initialJob = null, onClose, onSaved, onNotify,
+  open, tasks = EMPTY_TASKS, defaultAgent = '', models, memories, preselectedSessions = EMPTY_SESSIONS, initialJob = null, onClose, onSaved, onNotify,
 }: {
   open: boolean;
+  tasks?: AXTask[];
+  defaultAgent?: string;
   models: ModelConfig[];
   memories: MemoryItem[];
   preselectedSessions?: MemorySourceSession[];
@@ -24,7 +28,9 @@ export function DreamModal({
 }) {
   const { t } = useI18n();
   const [allSessions, setAllSessions] = useState<GlobalSessionSummary[]>([]);
+  const [agentSessions, setAgentSessions] = useState<GlobalSessionSummary[] | null>(null);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [agentFilter, setAgentFilter] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<MemorySourceSession[]>([]);
   const [targetMemID, setTargetMemID] = useState('');
@@ -59,6 +65,8 @@ export function DreamModal({
     if (!open) return;
     let alive = true;
     setSearch('');
+    setAgentFilter(defaultAgent || '');
+    setAgentSessions(null);
     setSubmitting(false);
     setSavingResult(false);
     setDraftInject('');
@@ -86,13 +94,30 @@ export function DreamModal({
     setMemoryName('');
     setAutoSave(false);
     setLoadingSessions(true);
-    hubAPI.listGlobalSessions({ limit: 80 })
+    hubAPI.listGlobalSessions({ limit: 120 })
       .then((res) => { if (alive) setAllSessions((res.sessions || []).filter((s) => (s.message_count || 0) > 0 || (s.run_count || 0) > 0)); })
       .catch(() => { if (alive) setAllSessions([]); })
       .finally(() => { if (alive) setLoadingSessions(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialJobID]);
+  }, [open, initialJobID, defaultAgent]);
+
+  // Fetch dedicated session list when filtering by a specific Agent so older sessions are not hidden by other Agents.
+  useEffect(() => {
+    if (!open || initialJobID || !agentFilter) {
+      setAgentSessions(null);
+      return;
+    }
+    let alive = true;
+    setLoadingSessions(true);
+    hubAPI.listGlobalSessions({ task: agentFilter, limit: 100 })
+      .then((res) => {
+        if (alive) setAgentSessions((res.sessions || []).filter((s) => (s.message_count || 0) > 0 || (s.run_count || 0) > 0));
+      })
+      .catch(() => { if (alive) setAgentSessions([]); })
+      .finally(() => { if (alive) setLoadingSessions(false); });
+    return () => { alive = false; };
+  }, [open, initialJobID, agentFilter]);
 
   // Poll async PostgreSQL dream job while pending or running.
   const activeJobID = job?.id || '';
@@ -124,20 +149,83 @@ export function DreamModal({
   }, [open, activeJobID, activeJobStatus, t]);
 
   const selectedKeys = useMemo(() => new Set(selected.map(sessionKey)), [selected]);
+  const agentOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of allSessions) counts.set(s.task_name, (counts.get(s.task_name) ?? 0) + 1);
+    const names = new Set<string>([...counts.keys(), ...tasks.map((tk) => tk.metadata.name)]);
+    if (agentFilter) names.add(agentFilter);
+    const sorted = Array.from(names).sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b));
+    return [
+      { value: '', label: t('全部 Agent', 'All Agents') },
+      ...sorted.map((name) => {
+        const cnt = counts.get(name);
+        return { value: name, label: cnt ? `${name} · ${cnt}` : name, searchText: name };
+      }),
+    ];
+  }, [allSessions, tasks, agentFilter, t]);
+
+  const activePool = useMemo(
+    () => (agentFilter ? (agentSessions ?? allSessions.filter((s) => s.task_name === agentFilter)) : allSessions),
+    [agentFilter, agentSessions, allSessions],
+  );
+
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return allSessions;
-    return allSessions.filter((s) =>
+    if (!q) return activePool;
+    return activePool.filter((s) =>
       `${s.title || ''} ${s.task_name} ${s.session_id} ${s.last_prompt || ''} ${s.last_message || ''}`.toLowerCase().includes(q),
     );
-  }, [allSessions, search]);
+  }, [activePool, search]);
+
+  const allFilteredSelected = useMemo(
+    () => filteredSessions.length > 0 && filteredSessions.every((s) => selectedKeys.has(sessionKey(s))),
+    [filteredSessions, selectedKeys],
+  );
+
+  const toggleSelectFiltered = () => {
+    if (!filteredSessions.length) return;
+    if (allFilteredSelected) {
+      const removeSet = new Set(filteredSessions.map(sessionKey));
+      setSelected((prev) => prev.filter((x) => !removeSet.has(sessionKey(x))));
+      return;
+    }
+    let truncated = false;
+    setSelected((prev) => {
+      const seen = new Set(prev.map(sessionKey));
+      const next = [...prev];
+      for (const s of filteredSessions) {
+        const ref: MemorySourceSession = {
+          atespace: s.atespace, task_name: s.task_name, session_id: s.session_id, title: s.title,
+        };
+        const k = sessionKey(ref);
+        if (seen.has(k)) continue;
+        if (next.length >= DREAM_MAX_SESSIONS) {
+          truncated = true;
+          break;
+        }
+        seen.add(k);
+        next.push(ref);
+      }
+      return next;
+    });
+    if (truncated) {
+      onNotify(t('已达单次上限 50 个会话，已自动保留最近 50 个', 'Reached the 50-session limit and kept the latest 50'), 'ok');
+    }
+  };
 
   const toggleSession = (s: GlobalSessionSummary) => {
     const ref: MemorySourceSession = {
       atespace: s.atespace, task_name: s.task_name, session_id: s.session_id, title: s.title,
     };
     const k = sessionKey(ref);
-    setSelected((prev) => (prev.some((x) => sessionKey(x) === k) ? prev.filter((x) => sessionKey(x) !== k) : [...prev, ref]));
+    setSelected((prev) => {
+      if (prev.some((x) => sessionKey(x) === k)) return prev.filter((x) => sessionKey(x) !== k);
+      if (prev.length >= DREAM_MAX_SESSIONS) {
+        onNotify(t('单次 Dreaming 最多选择 50 个会话', 'Up to 50 sessions per Dreaming job'), 'err');
+        return prev;
+      }
+      return [...prev, ref];
+    });
   };
 
   const handleStartDream = async () => {
@@ -255,9 +343,30 @@ export function DreamModal({
               'Select historical sessions to consolidate and distill into a structured Markdown memory for any session.')}
           </div>
 
-          <Field label={t('选择历史会话 · {n}/20', 'Select Sessions · {n}/20', { n: selected.length })}>
+          <Field label={t('选择历史会话 · {n}/50', 'Select Sessions · {n}/50', { n: selected.length })}>
             <div className="space-y-2">
-              <SearchInput value={search} onChange={setSearch} placeholder={t('搜索 Agent、会话标题或消息内容', 'Search Agent, session title, or message')} className="w-full" />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-52 shrink-0">
+                  <Select
+                    ariaLabel={t('按 Agent 筛选', 'Filter by Agent')}
+                    value={agentFilter}
+                    onChange={setAgentFilter}
+                    options={agentOptions}
+                  />
+                </div>
+                <SearchInput value={search} onChange={setSearch} placeholder={t('搜索会话标题或消息内容', 'Search session title or message')} className="min-w-[180px] flex-1" />
+                <Btn size="sm" disabled={loadingSessions || filteredSessions.length === 0} onClick={toggleSelectFiltered}>
+                  <Check className="h-3.5 w-3.5" />
+                  {allFilteredSelected
+                    ? (agentFilter ? t('取消全选该 Agent', 'Deselect Agent') : t('取消全选当前', 'Deselect Listed'))
+                    : (agentFilter ? t('全选该 Agent · {n}', 'Select All · {n}', { n: filteredSessions.length }) : t('全选当前 · {n}', 'Select Listed · {n}', { n: filteredSessions.length }))}
+                </Btn>
+                {selected.length > 0 && (
+                  <Btn size="sm" variant="ghost" onClick={() => setSelected([])}>
+                    {t('清空已选', 'Clear')}
+                  </Btn>
+                )}
+              </div>
               <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-zinc-200 bg-[#F7F8FB] p-2 dark:border-zinc-800 dark:bg-[#0D1017]">
                 {loadingSessions ? (
                   <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-500 dark:text-zinc-400">

@@ -15,48 +15,49 @@ import (
 )
 
 type Config struct {
-	ListenAddr              string        `mapstructure:"listen_addr"`
-	LogFormat               string        `mapstructure:"log_format"`
-	BrandName               string        `mapstructure:"brand_name"`
-	AXServerAddr            string        `mapstructure:"ax_server_addr"`
-	PlatformHost            string        `mapstructure:"platform_bridge_host"`
-	PlatformPort            int           `mapstructure:"platform_bridge_port"`
-	BridgeBinaryPath        string        `mapstructure:"bridge_binary_path"`
-	BridgeToken             string        `mapstructure:"bridge_token"`
-	DefaultImage            string        `mapstructure:"default_workspace_image"`
-	OMPImage                string        `mapstructure:"omp_workspace_image"`
-	PiImage                 string        `mapstructure:"pi_workspace_image"`
-	DefaultTaskCPU          string        `mapstructure:"default_task_cpu"`
-	DefaultTaskMemory       string        `mapstructure:"default_task_memory"`
-	DefaultAtespace         string        `mapstructure:"default_atespace"`
-	DefaultGatewayName      string        `mapstructure:"default_gateway_name"`
-	DefaultSecret           string        `mapstructure:"default_ai_secret"`
-	DefaultAIBaseURL        string        `mapstructure:"default_ai_base_url"`
-	DefaultModel            string        `mapstructure:"default_ai_model"`
-	ExtraDefaultEgressHosts []string      `mapstructure:"extra_default_egress_hosts"`
-	EgressAliasDomain       string        `mapstructure:"egress_alias_domain"`
-	MinIOEndpoint           string        `mapstructure:"minio_endpoint"`
-	MinIOBucket             string        `mapstructure:"minio_bucket"`
-	MinIOAccessKey          string        `mapstructure:"minio_access_key"`
-	MinIOSecretKey          string        `mapstructure:"minio_secret_key"`
-	PostgresDSN             string        `mapstructure:"database_url"`
-	DatabaseMaxOpenConns    int           `mapstructure:"database_max_open_conns"`
-	RedisURL                string        `mapstructure:"redis_url"`
-	DirectMaxConcurrentRuns int           `mapstructure:"direct_max_concurrent_runs"`
-	LazySandboxIdleSeconds  int           `mapstructure:"lazy_sandbox_idle_seconds"`
-	LazySandboxWarmPoolSize int           `mapstructure:"lazy_sandbox_warm_pool_size"`
-	AutoSuspendIdleSeconds  int           `mapstructure:"auto_suspend_idle_seconds"`
-	AutoSuspendIdle         time.Duration `mapstructure:"auto_suspend_idle"`
-	DataRetentionDays       int           `mapstructure:"data_retention_days"`
-	DefaultTenantRPM        int           `mapstructure:"default_tenant_rpm"`
-	MetricsEnabled          bool          `mapstructure:"metrics_enabled"`
-	MetricsToken            string        `mapstructure:"metrics_token"`
-	OTLPEndpoint            string        `mapstructure:"otel_exporter_otlp_endpoint"`
-	OTLPServiceName         string        `mapstructure:"otel_service_name"`
-	OTLPHeaders             string        `mapstructure:"otel_exporter_otlp_headers"`
-	HAMode                  string        `mapstructure:"ha_mode"`
-	AdminUsername           string        `mapstructure:"admin_username"`
-	AdminPassword           string        `mapstructure:"admin_password"`
+	ListenAddr                       string        `mapstructure:"listen_addr"`
+	LogFormat                        string        `mapstructure:"log_format"`
+	BrandName                        string        `mapstructure:"brand_name"`
+	AXServerAddr                     string        `mapstructure:"ax_server_addr"`
+	PlatformHost                     string        `mapstructure:"platform_bridge_host"`
+	PlatformPort                     int           `mapstructure:"platform_bridge_port"`
+	BridgeBinaryPath                 string        `mapstructure:"bridge_binary_path"`
+	BridgeToken                      string        `mapstructure:"bridge_token"`
+	DefaultImage                     string        `mapstructure:"default_workspace_image"`
+	OMPImage                         string        `mapstructure:"omp_workspace_image"`
+	PiImage                          string        `mapstructure:"pi_workspace_image"`
+	DefaultTaskCPU                   string        `mapstructure:"default_task_cpu"`
+	DefaultTaskMemory                string        `mapstructure:"default_task_memory"`
+	DefaultAtespace                  string        `mapstructure:"default_atespace"`
+	DefaultGatewayName               string        `mapstructure:"default_gateway_name"`
+	DefaultSecret                    string        `mapstructure:"default_ai_secret"`
+	DefaultAIBaseURL                 string        `mapstructure:"default_ai_base_url"`
+	DefaultModel                     string        `mapstructure:"default_ai_model"`
+	ExtraDefaultEgressHosts          []string      `mapstructure:"extra_default_egress_hosts"`
+	EgressAliasDomain                string        `mapstructure:"egress_alias_domain"`
+	MinIOEndpoint                    string        `mapstructure:"minio_endpoint"`
+	MinIOBucket                      string        `mapstructure:"minio_bucket"`
+	MinIOAccessKey                   string        `mapstructure:"minio_access_key"`
+	MinIOSecretKey                   string        `mapstructure:"minio_secret_key"`
+	PostgresDSN                      string        `mapstructure:"database_url"`
+	DatabaseMaxOpenConns             int           `mapstructure:"database_max_open_conns"`
+	RedisURL                         string        `mapstructure:"redis_url"`
+	DirectMaxConcurrentRuns          int           `mapstructure:"direct_max_concurrent_runs"`
+	LazySandboxIdleSeconds           int           `mapstructure:"lazy_sandbox_idle_seconds"`
+	LazySandboxPersistentIdleSeconds int           `mapstructure:"lazy_sandbox_persistent_idle_seconds"`
+	LazySandboxWarmPoolSize          int           `mapstructure:"lazy_sandbox_warm_pool_size"`
+	AutoSuspendIdleSeconds           int           `mapstructure:"auto_suspend_idle_seconds"`
+	AutoSuspendIdle                  time.Duration `mapstructure:"auto_suspend_idle"`
+	DataRetentionDays                int           `mapstructure:"data_retention_days"`
+	DefaultTenantRPM                 int           `mapstructure:"default_tenant_rpm"`
+	MetricsEnabled                   bool          `mapstructure:"metrics_enabled"`
+	MetricsToken                     string        `mapstructure:"metrics_token"`
+	OTLPEndpoint                     string        `mapstructure:"otel_exporter_otlp_endpoint"`
+	OTLPServiceName                  string        `mapstructure:"otel_service_name"`
+	OTLPHeaders                      string        `mapstructure:"otel_exporter_otlp_headers"`
+	HAMode                           string        `mapstructure:"ha_mode"`
+	AdminUsername                    string        `mapstructure:"admin_username"`
+	AdminPassword                    string        `mapstructure:"admin_password"`
 }
 
 var cfgDefaults = map[string]any{
@@ -70,7 +71,7 @@ var cfgDefaults = map[string]any{
 	"extra_default_egress_hosts": []string(nil), "egress_alias_domain": "egress.apex.local",
 	"minio_endpoint": "http://ax-minio.ax-system.svc.cluster.local:9000", "minio_bucket": "ax-artifacts",
 	"minio_access_key": "apexadmin", "minio_secret_key": "", "database_url": "", "database_max_open_conns": 32,
-	"redis_url": "", "direct_max_concurrent_runs": 2500, "lazy_sandbox_idle_seconds": 1800, "lazy_sandbox_warm_pool_size": 0,
+	"redis_url": "", "direct_max_concurrent_runs": 2500, "lazy_sandbox_idle_seconds": 1800, "lazy_sandbox_persistent_idle_seconds": 0, "lazy_sandbox_warm_pool_size": 0,
 	"auto_suspend_idle_seconds": 0, "auto_suspend_idle": time.Duration(0), "data_retention_days": 0, "default_tenant_rpm": 0,
 	"metrics_enabled": true, "metrics_token": "", "otel_exporter_otlp_endpoint": "", "otel_service_name": "apex-hub", "otel_exporter_otlp_headers": "",
 	"ha_mode":        "local",

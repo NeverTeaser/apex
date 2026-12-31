@@ -98,6 +98,8 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 	var think, delta burst
 	streamedThinkSteps := map[int]bool{}
 	streamedRespIdx := map[int]int{}
+	llmStepRespIdx := map[int]int{}
+	llmStepToolIdx := map[int]int{}
 	addBurst := func(b *burst, step int, ts time.Time, text string) {
 		b.start, b.end = nonZeroTime(b.start, ts), ts
 		if step > 0 {
@@ -105,7 +107,7 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		}
 		b.buf.WriteString(text)
 	}
-	flushBurst := func(b *burst, prefix, kind string, isResp bool) {
+	flushBurstWithMeta := func(b *burst, prefix, kind string, isResp bool, trackStreamed bool, meta map[string]any) {
 		if b.start.IsZero() {
 			return
 		}
@@ -115,12 +117,15 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 			streamedThinkSteps[b.step] = true
 		}
 		preview, charLen := truncateRunes(raw, 2000)
-		addSpan(prefix, kind, pick(isResp, fmt.Sprintf("生成回复 · %d 字", charLen), "模型思考"), "ok", b.step, b.start, b.end, max(int64(1), b.end.Sub(b.start).Milliseconds()), "", preview, nil)
-		if isResp {
+		addSpan(prefix, kind, pick(isResp, fmt.Sprintf("生成回复 · %d 字", charLen), "模型思考"), "ok", b.step, b.start, b.end, max(int64(1), b.end.Sub(b.start).Milliseconds()), "", preview, meta)
+		if isResp && trackStreamed {
 			streamedRespIdx[b.step] = len(spans) - 1
 		}
 		b.buf.Reset()
 		b.step, b.start, b.end = 0, time.Time{}, time.Time{}
+	}
+	flushBurst := func(b *burst, prefix, kind string, isResp bool) {
+		flushBurstWithMeta(b, prefix, kind, isResp, true, nil)
 	}
 	flushAll := func() { flushBurst(&think, "think", "thinking", false); flushBurst(&delta, "resp", "response", true) }
 	emitLLMStep := func(rec domain.RunEventRecord, ts time.Time) {
@@ -163,15 +168,18 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 				if len(respMeta) > 0 {
 					spans[idx].Meta = respMeta
 				}
+				llmStepRespIdx[ev.Step] = idx
 				return
 			}
 			if hasThink {
 				splitAt := resolveLLMStepSplitTime(ev.Meta, stStart, ts, dur, thinkChars, respChars, false)
 				addThinkSpan(stStart, splitAt, nil)
 				addSpan("resp", "response", respName, "ok", ev.Step, splitAt, ts, max(int64(1), ts.Sub(splitAt).Milliseconds()), "", respPreview, pick(len(respMeta) > 0, respMeta, nil))
+				llmStepRespIdx[ev.Step] = len(spans) - 1
 				return
 			}
 			addSpan("resp", "response", respName, "ok", ev.Step, stStart, ts, dur, "", respPreview, pick(len(respMeta) > 0, respMeta, nil))
+			llmStepRespIdx[ev.Step] = len(spans) - 1
 			return
 		}
 		if toolCalls > 0 {
@@ -185,9 +193,11 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 				splitAt := resolveLLMStepSplitTime(ev.Meta, stStart, ts, dur, thinkChars, respChars, true)
 				addThinkSpan(stStart, splitAt, nil)
 				addSpan("llm", "llm_step", toolName, "ok", ev.Step, splitAt, ts, max(int64(1), ts.Sub(splitAt).Milliseconds()), "", respPreview, toolMeta)
+				llmStepToolIdx[ev.Step] = len(spans) - 1
 				return
 			}
 			addSpan("llm", "llm_step", toolName, "ok", ev.Step, stStart, ts, dur, "", respPreview, toolMeta)
+			llmStepToolIdx[ev.Step] = len(spans) - 1
 			return
 		}
 		if hasThink {
@@ -204,7 +214,13 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		case protocol.EventStatus:
 			switch ev.Phase {
 			case "llm_step":
-				flushAll()
+				flushBurst(&think, "think", "thinking", false)
+				if anyInt64(ev.Meta["tool_calls"]) > 0 && !delta.start.IsZero() && delta.step == ev.Step {
+					delta.buf.Reset()
+					delta.step, delta.start, delta.end = 0, time.Time{}, time.Time{}
+				} else {
+					flushBurst(&delta, "resp", "response", true)
+				}
 				emitLLMStep(rec, ts)
 			case "sandbox_boot":
 				flushAll()
@@ -226,15 +242,61 @@ func buildTraceSpans(run domain.AgentRun, events []domain.RunEventRecord, delive
 		case protocol.EventDelta:
 			flushBurst(&think, "think", "thinking", false)
 			addBurst(&delta, ev.Step, ts, ev.Content)
+		case protocol.EventMessageCommit:
+			flushBurst(&think, "think", "thinking", false)
+			kind := cmp.Or(strings.TrimSpace(ev.MessageKind), "progress")
+			mergeCommitMeta := func(sp *domain.TraceSpan) {
+				if sp.Meta == nil {
+					sp.Meta = map[string]any{}
+				}
+				sp.Meta["message_kind"] = kind
+				if ev.MessageID != "" {
+					sp.Meta["message_id"] = ev.MessageID
+				}
+			}
+			if kind == "progress" {
+				if idx, ok := llmStepToolIdx[ev.Step]; ok && idx >= 0 && idx < len(spans) {
+					if raw := strings.TrimSpace(ev.Content); raw != "" {
+						preview, _ := truncateRunes(raw, 2000)
+						spans[idx].Output = preview
+					}
+					mergeCommitMeta(&spans[idx])
+					delta.buf.Reset()
+					delta.step, delta.start, delta.end = 0, time.Time{}, time.Time{}
+					break
+				}
+			} else if idx, ok := llmStepRespIdx[ev.Step]; ok && idx >= 0 && idx < len(spans) {
+				if raw := strings.TrimSpace(ev.Content); raw != "" {
+					preview, _ := truncateRunes(raw, 2000)
+					spans[idx].Output = preview
+				}
+				mergeCommitMeta(&spans[idx])
+				delta.buf.Reset()
+				delta.step, delta.start, delta.end = 0, time.Time{}, time.Time{}
+				break
+			}
+			if delta.start.IsZero() && strings.TrimSpace(ev.Content) != "" {
+				addBurst(&delta, ev.Step, ts, ev.Content)
+			}
+			commitMeta := map[string]any{"message_kind": kind}
+			if ev.MessageID != "" {
+				commitMeta["message_id"] = ev.MessageID
+			}
+			flushBurstWithMeta(&delta, "resp", "response", true, kind != "progress", commitMeta)
 		case protocol.EventToolCall:
 			flushAll()
+			delete(streamedRespIdx, ev.Step)
 			tName := defaultStr(ev.Tool, "tool")
-			openTools = append(openTools, openToolSpan{len(spans), ev.Step, tName, ts})
-			addSpan("tool", "tool_call", tName, "running", ev.Step, ts, ts, 0, ev.ToolInput, "", nil)
+			openTools = append(openTools, openToolSpan{len(spans), ev.Step, tName, ev.ToolCallID, ts})
+			meta := map[string]any(nil)
+			if ev.ToolCallID != "" {
+				meta = map[string]any{"tool_call_id": ev.ToolCallID}
+			}
+			addSpan("tool", "tool_call", tName, "running", ev.Step, ts, ts, 0, ev.ToolInput, "", meta)
 		case protocol.EventToolResult:
 			flushAll()
-			// INV-34b: Prefer same-step FIFO matching so a missing tool_result never shifts later steps.
-			if m := matchOpenToolSpan(openTools, ev.Step, ev.Tool); m >= 0 || len(openTools) > 0 {
+			// Prefer exact ToolCallID matching for parallel tool calls, falling back to same-step FIFO.
+			if m := matchOpenToolSpan(openTools, ev.Step, ev.Tool, ev.ToolCallID); m >= 0 || len(openTools) > 0 {
 				m = max(0, m)
 				ot := openTools[m]
 				openTools = slices.Delete(openTools, m, m+1)

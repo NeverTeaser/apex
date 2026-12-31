@@ -46,7 +46,23 @@ func isInvokeAllowedRoute(method, p string) bool {
 	case http.MethodGet:
 		return p == "/rpc/v1/files/artifacts/download" || p == "/v1/models"
 	case http.MethodPost:
-		return p == "/v1/chat/completions" || p == "/rpc/v1/files/upload"
+		return p == "/v1/chat/completions" || p == "/rpc/v1/files/upload" || p == "/rpc/v1/sandbox/files/upload"
+	}
+	return false
+}
+func isScopedRouteAllowed(method, p string, scopes []string) bool {
+	if hasScope(scopes, "invoke") && isInvokeAllowedRoute(method, p) {
+		return true
+	}
+	switch method {
+	case http.MethodGet:
+		if p == "/rpc/v1/files/artifacts/download" {
+			return hasScope(scopes, "files:read") || hasScope(scopes, "files:write") || hasScope(scopes, "sandbox:exec")
+		}
+	case http.MethodPost:
+		if p == "/rpc/v1/sandbox/files/upload" {
+			return hasScope(scopes, "files:write") || hasScope(scopes, "sandbox:exec")
+		}
 	}
 	return false
 }

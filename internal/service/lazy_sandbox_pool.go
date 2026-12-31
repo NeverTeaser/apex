@@ -35,62 +35,29 @@ func (s *HubService) matchesWarmPoolSpec(ha domain.HarnessAgent) bool {
 
 func (s *HubService) warmPoolKey(ns string) string {
 	ns = s.normalizeAtespace(ns)
-	spec := strings.TrimSpace(s.cfg.DefaultImage) + "|" + s.defaultTaskCPU() + "|" + s.defaultTaskMemory()
+	spec := strings.TrimSpace(s.cfg.DefaultImage) + "|" + s.DefaultGatewayName() + "|" + s.defaultTaskCPU() + "|" + s.defaultTaskMemory()
 	if strings.Trim(spec, "|") != "" {
 		return warmPoolKeyPrefix + ns + ":" + workspace.ImageHash6(spec)
 	}
 	return warmPoolKeyPrefix + ns
 }
 
-func (s *HubService) warmPoolLen(ctx context.Context, ns string) int {
-	ns = s.normalizeAtespace(ns)
-	if s.redis != nil {
-		if n, err := s.redis.ListLen(ctx, s.warmPoolKey(ns)); err == nil {
-			return int(n)
-		}
-	}
-	s.warmPoolMu.Lock()
-	defer s.warmPoolMu.Unlock()
-	return len(s.warmPool[ns])
+func (s *HubService) warmPoolLen(ctx context.Context, ns string) (int, bool) {
+	return s.warmPoolLenByKey(ctx, s.warmPoolKey(ns))
 }
 
-func (s *HubService) pushWarmSandbox(ctx context.Context, ns, sbTask string) {
-	ns = s.normalizeAtespace(ns)
-	if s.redis != nil {
-		_ = s.redis.ListPush(ctx, s.warmPoolKey(ns), sbTask)
-		return
-	}
-	s.warmPoolMu.Lock()
-	if s.warmPool == nil {
-		s.warmPool = map[string][]string{}
-	}
-	s.warmPool[ns] = append(s.warmPool[ns], sbTask)
-	s.warmPoolMu.Unlock()
+func (s *HubService) pushWarmSandbox(ctx context.Context, ns, sbTask string) bool {
+	return s.pushWarmSandboxByKey(ctx, s.warmPoolKey(ns), sbTask)
 }
 
 func (s *HubService) popRawWarmSandbox(ctx context.Context, ns string) string {
-	ns = s.normalizeAtespace(ns)
-	if s.redis != nil {
-		if v, ok, err := s.redis.ListPop(ctx, s.warmPoolKey(ns)); err == nil && ok {
-			return strings.TrimSpace(v)
-		}
-		return ""
-	}
-	s.warmPoolMu.Lock()
-	defer s.warmPoolMu.Unlock()
-	q := s.warmPool[ns]
-	if len(q) == 0 {
-		return ""
-	}
-	v := q[0]
-	s.warmPool[ns] = q[1:]
-	return v
+	return s.popRawWarmSandboxByKey(ctx, s.warmPoolKey(ns))
 }
 
 // popWarmSandbox pops an already-online clean tool-exec sandbox for sub-second ephemeral allocation,
 // discarding any offline stale entries and triggering background pool replenishment.
 func (s *HubService) popWarmSandbox(ctx context.Context, ns string) string {
-	if s.cfg.LazySandboxWarmPoolSize <= 0 || s.ax == nil {
+	if s.ax == nil || s.effectiveDefaultWarmPoolSize(ctx, ns) <= 0 {
 		return ""
 	}
 	ns = s.normalizeAtespace(ns)
@@ -111,43 +78,56 @@ func (s *HubService) popWarmSandbox(ctx context.Context, ns string) string {
 }
 
 func (s *HubService) replenishWarmPoolAsync(ns string) {
-	if s.cfg.LazySandboxWarmPoolSize <= 0 || s.ax == nil {
+	if s.ax == nil {
 		return
 	}
 	s.bgWG.Add(1)
 	go func() {
 		defer s.bgWG.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		ctx, cancel := s.backgroundContext(90 * time.Second)
 		defer cancel()
 		_ = s.EnsureWarmPoolOnce(ctx, ns)
 	}()
 }
 
-// EnsureWarmPoolOnce tops up pre-warmed clean tool-exec sandboxes up to LazySandboxWarmPoolSize.
+// EnsureWarmPoolOnce tops up pre-warmed clean tool-exec sandboxes up to the effective default pool size.
 func (s *HubService) EnsureWarmPoolOnce(ctx context.Context, ns string) int {
-	target := s.cfg.LazySandboxWarmPoolSize
-	if target <= 0 || s.ax == nil {
+	if s.ax == nil {
 		return 0
 	}
 	s.warmReplenishMu.Lock()
 	defer s.warmReplenishMu.Unlock()
 
 	ns = s.normalizeAtespace(ns)
+	target := s.effectiveDefaultWarmPoolSize(ctx, ns)
+	if target <= 0 {
+		s.trimWarmPoolExcessByKey(ctx, ns, s.warmPoolKey(ns), 0)
+		return 0
+	}
 	created := 0
-	for s.warmPoolLen(ctx, ns) < target && ctx.Err() == nil {
+	for ctx.Err() == nil {
+		curTarget := s.effectiveDefaultWarmPoolSize(ctx, ns)
+		curLen, ok := s.warmPoolLen(ctx, ns)
+		if !ok || curLen >= curTarget {
+			break
+		}
 		if err := s.CheckTaskQuota(ctx, ns); err != nil {
 			s.log.Info("warm sandbox pool paused at tenant online sandbox quota", "atespace", ns, "error", err)
 			break
 		}
 		h, _ := randomHexBytes(6)
 		sbTask := "sbw-" + h
-		if err := s.provisionToolExecTask(ctx, ns, sbTask, s.DefaultGatewayName(), "", s.defaultTaskCPU(), s.defaultTaskMemory(), s.cfg.DefaultImage); err != nil {
+		if err := s.provisionToolExecTaskWithTemplate(ctx, ns, sbTask, s.DefaultGatewayName(), "", s.defaultTaskCPU(), s.defaultTaskMemory(), s.cfg.DefaultImage, "default"); err != nil {
 			s.log.Warn("warm sandbox pool provision failed", "atespace", ns, "sandbox", sbTask, "error", err)
 			break
 		}
-		s.pushWarmSandbox(ctx, ns, sbTask)
+		if s.effectiveDefaultWarmPoolSize(ctx, ns) <= 0 || !s.pushWarmSandbox(ctx, ns, sbTask) {
+			s.destroyStandaloneSandbox(ns, sbTask)
+			break
+		}
 		created++
 	}
+	s.trimWarmPoolExcessByKey(ctx, ns, s.warmPoolKey(ns), max(s.effectiveDefaultWarmPoolSize(ctx, ns), 0))
 	return created
 }
 
@@ -165,12 +145,20 @@ func (s *HubService) StartWarmSandboxPool(ctx context.Context) {
 		baseWS := workspace.SystemNameForResources("platform-go-ws", cpu, mem)
 		_, _ = s.ensureSystemWorkspaceForRunner(wctx, defNS, baseWS, gw, s.cfg.DefaultImage, "builtin-react", cpu, mem, nil)
 	})
-	if s.cfg.LazySandboxWarmPoolSize <= 0 {
-		return
+	reconcileAll := func() {
+		for _, ns := range s.allSandboxTenants(ctx) {
+			if ctx.Err() != nil {
+				return
+			}
+			withTimeout(ctx, 90*time.Second, func(wctx context.Context) {
+				_ = s.EnsureWarmPoolOnce(wctx, ns)
+			})
+			withTimeout(ctx, 4*time.Minute, func(wctx context.Context) {
+				_ = s.EnsureAllTemplateWarmPoolsOnce(wctx, ns)
+			})
+		}
 	}
-	withTimeout(ctx, 90*time.Second, func(wctx context.Context) {
-		_ = s.EnsureWarmPoolOnce(wctx, defNS)
-	})
+	reconcileAll()
 	ticker := time.NewTicker(45 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -178,9 +166,7 @@ func (s *HubService) StartWarmSandboxPool(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			withTimeout(ctx, 90*time.Second, func(wctx context.Context) {
-				_ = s.EnsureWarmPoolOnce(wctx, defNS)
-			})
+			reconcileAll()
 		}
 	}
 }
@@ -188,6 +174,10 @@ func (s *HubService) StartWarmSandboxPool(ctx context.Context) {
 // provisionToolExecTask creates and boots a lightweight AGENT_RUNNER=tool-exec AX Task.
 // INV-H3: zero AI API keys or OPENAI_API_KEY/ANTHROPIC_API_KEY credentials are injected.
 func (s *HubService) provisionToolExecTask(ctx context.Context, ns, sbTask, gwName, wsName, cpu, mem, img string) error {
+	return s.provisionToolExecTaskWithTemplate(ctx, ns, sbTask, gwName, wsName, cpu, mem, img, "")
+}
+
+func (s *HubService) provisionToolExecTaskWithTemplate(ctx context.Context, ns, sbTask, gwName, wsName, cpu, mem, img, tplName string) error {
 	gwName = defaultStr(gwName, s.DefaultGatewayName())
 	if gwName == s.DefaultGatewayName() {
 		s.ensureTenantDefaultGateway(ctx, ns)
@@ -206,7 +196,7 @@ func (s *HubService) provisionToolExecTask(ctx context.Context, ns, sbTask, gwNa
 		map[string]any{"name": "AX_PLATFORM_URL", "value": s.cfg.BridgeBaseURL()},
 		map[string]any{"name": "AX_TASK_NAME", "value": sbTask},
 		map[string]any{"name": "AX_ATESPACE", "value": ns},
-		map[string]any{"name": "AX_BRIDGE_TOKEN", "value": s.cfg.BridgeToken},
+		map[string]any{"name": "AX_BRIDGE_TOKEN", "value": s.ScopedSandboxBridgeToken(ns, sbTask)},
 		map[string]any{"name": "AX_WORKSPACE_DIR", "value": "/workspace"},
 		map[string]any{"name": "AGENT_RUNNER", "value": builtin.ToolExecRunnerName},
 	}
@@ -220,14 +210,27 @@ func (s *HubService) provisionToolExecTask(ctx context.Context, ns, sbTask, gwNa
 		"debug":     true,
 	}
 	task := axResource("Task", ns, sbTask, taskSpec)
-	mapObj(task, "metadata")["labels"] = map[string]any{
+	labels := map[string]any{
 		"platform":          "ax-agent-hub",
 		"runner":            builtin.ToolExecRunnerName,
 		lazySandboxLabelKey: lazySandboxLabelVal,
 	}
+	if cleanTpl := strings.TrimSpace(tplName); cleanTpl != "" {
+		labels[sandboxTemplateLabelKey] = cleanTpl
+	}
+	mapObj(task, "metadata")["labels"] = labels
 	createdFresh := false
 	if _, err := s.ax.CreateTask(ctx, task); err != nil {
-		if !isAlreadyExists(err) {
+		if isWorkspaceStillPreparingErr(err) {
+			if werr := s.waitWorkspaceReady(ctx, ns, wsName); werr != nil {
+				return werr
+			}
+			if _, retryErr := s.ax.CreateTask(ctx, task); retryErr != nil && !isAlreadyExists(retryErr) {
+				return errUp(retryErr)
+			} else if retryErr == nil {
+				createdFresh = true
+			}
+		} else if !isAlreadyExists(err) {
 			return errUp(err)
 		}
 	} else {

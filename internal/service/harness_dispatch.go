@@ -213,39 +213,7 @@ func (s *HubService) buildDirectMCPServer(ctx context.Context, m domain.MCPServe
 
 func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAgent, dl protocol.DownlinkMessage) {
 	ns, sid, reqID := ha.Atespace, defaultStr(dl.SessionID, "default"), dl.ReqID
-
-	// Session config overrides and persisted compaction state resolved cleanly from store.
-	var sessModelCfgID, sessSysPrompt, sessSysPromptMode, sessEffort, compactionSummary string
-	var sessCollabEnabled *bool
-	var sessCollabAllowed []string
-	var compactedBefore *time.Time
-	var sessMaxSteps int
-	if scStore, ok := s.meta.(sessionConfigStore); ok {
-		if sc, err := scStore.GetSessionConfig(ctx, ns, ha.Name, sid); err == nil && sc != nil {
-			sessModelCfgID, sessSysPrompt, sessSysPromptMode, sessEffort, sessMaxSteps = sc.ModelConfigID, sc.SystemPrompt, sc.SystemPromptMode, sc.ReasoningEffort, sc.MaxSteps
-			sessCollabEnabled, sessCollabAllowed = sc.CollabEnabled, sc.CollabAllowedAgents
-			compactionSummary, compactedBefore = sc.CompactionSummary, sc.CompactedBefore
-		}
-	}
-	sessSysPrompt = cmp.Or(strings.TrimSpace(dl.SessionSystemPrompt), strings.TrimSpace(sessSysPrompt))
-	sessSysPromptMode = cmp.Or(strings.TrimSpace(dl.SessionSystemPromptMode), strings.TrimSpace(sessSysPromptMode))
-	if dl.SessionCollabEnabled != nil {
-		sessCollabEnabled = dl.SessionCollabEnabled
-	}
-	if len(dl.SessionCollabAllowedAgents) > 0 {
-		sessCollabAllowed = dl.SessionCollabAllowedAgents
-	}
-	effectiveEffort := cmp.Or(strings.TrimSpace(dl.ReasoningEffort), strings.TrimSpace(sessEffort))
-
-	// Load transcript history directly from PostgreSQL without touching disk; fetch slightly more
-	// than ContextMaxTurns*2 so pre-turn auto-compaction can summarize older messages cleanly.
-	var history []domain.TranscriptMessage
-	if s.meta != nil {
-		maxMsgs := max(ha.ContextMaxTurns*2+20, 120)
-		if msgs, err := s.meta.ListTranscript(ctx, ns, ha.Name, sid, maxMsgs); err == nil {
-			history = msgs
-		}
-	}
+	prep := s.loadHarnessTurnPrep(ctx, ns, sid, ha, dl)
 
 	var onCompacted func(summary string, cursor time.Time)
 	if cs, ok := s.meta.(sessionCompactionStore); ok {
@@ -255,9 +223,6 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 			_ = cs.SaveSessionCompaction(cctx, ns, ha.Name, sid, summary, cursor)
 		}
 	}
-
-	modelCfg, modelName, hdrName, hdrPrefix := s.resolveDirectModelConfig(ctx, ha, sessModelCfgID, dl.Model, effectiveEffort)
-	skills, mcps := s.resolveHarnessSkillsAndMCP(ctx, ha, dl)
 
 	var memLoader func(context.Context, string) (string, error)
 	if ms, ok := s.meta.(memoryStore); ok {
@@ -270,7 +235,8 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		}
 	}
 
-	// Delta write throttling: keep full event list + active turn in memory, only persist coarse events to PG.
+	// Delta write throttling: keep full event list + active turn in memory, only persist coarse events to PG
+	// using the single monotonic control-plane sequence space so SSE/Redis/PG cursors never diverge.
 	var evMu sync.Mutex
 	var allEvents []domain.RunEventRecord
 	var localSeq int
@@ -295,15 +261,18 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		evMu.Lock()
 		localSeq++
 		seq := localSeq
+		attachEventSeq(&ev, seq)
 		if isCoarse && s.meta != nil {
 			if dbSeq, err := s.meta.AppendRunEvent(ctx, reqID, ev); err == nil && dbSeq > 0 {
-				seq = max(seq, dbSeq)
-				localSeq = seq
+				if dbSeq > seq {
+					seq = dbSeq
+					localSeq = seq
+					attachEventSeq(&ev, seq)
+				}
 			} else if err != nil {
 				s.log.Warn("harness append run_event failed", "run_id", reqID, "type", ev.Type, "error", err)
 			}
 		}
-		attachEventSeq(&ev, seq)
 		allEvents = append(allEvents, domain.RunEventRecord{RunID: reqID, Seq: seq, EventType: ev.Type, Event: ev, CreatedAt: now})
 		isTerm := ev.Type == protocol.EventDone || ev.Type == protocol.EventError
 		shouldFinalize := isTerm && !finalized
@@ -334,7 +303,7 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 			}
 			meta["step_summary"] = stepSum
 			ev.Meta = meta
-		} else if s.redis != nil && (ev.Type == protocol.EventDelta || ev.Type == protocol.EventThinking) && now.Sub(lastLiveSync) >= 1500*time.Millisecond {
+		} else if s.redis != nil && (ev.Type == protocol.EventMessageCommit || ((ev.Type == protocol.EventDelta || ev.Type == protocol.EventThinking) && now.Sub(lastLiveSync) >= 500*time.Millisecond)) {
 			lastLiveSync = now
 			snap := turnEntry.tb.Snapshot(now)
 			liveSnap = buildLiveRunSnapshot(snap, seq, now)
@@ -375,7 +344,7 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		s.emitRunEvent(ev, seq, now)
 	}
 
-	maxSteps := cmp.Or(dl.MaxSteps, sessMaxSteps, ha.MaxSteps)
+	maxSteps := cmp.Or(dl.MaxSteps, prep.sessMaxSteps, ha.MaxSteps)
 	envMerged := maps.Clone(ha.Env)
 	if len(dl.SessionEnv) > 0 {
 		if envMerged == nil {
@@ -388,12 +357,11 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 	if strings.ToLower(strings.TrimSpace(ha.ToolMode)) != "none" {
 		sbExec = s.newLazySandboxExecutor(ha)
 	}
-	collabTools, collabHint, collabExec := s.buildHarnessCollabWithSession(ha, dl, sessCollabEnabled, sessCollabAllowed)
+	collabTools, collabHint, collabExec := s.buildHarnessCollabWithSession(ha, dl, prep.sessCollabEnabled, prep.sessCollabAllowed)
 	userMsg := dl.Content
-	llmAtts, attErr := s.ResolveAttachmentsForLLM(ctx, ns, dl.Attachments)
-	if attErr != nil {
+	if prep.attErr != nil {
 		emit(protocol.BridgeEvent{
-			ReqID: reqID, Type: protocol.EventError, SessionID: sid, Runner: harness.RunnerName, Error: fmt.Sprint(attErr),
+			ReqID: reqID, Type: protocol.EventError, SessionID: sid, Runner: harness.RunnerName, Error: fmt.Sprint(prep.attErr),
 		})
 		return
 	}
@@ -415,29 +383,30 @@ func (s *HubService) executeHarnessTurn(ctx context.Context, ha domain.HarnessAg
 		AgentDescription:        ha.Description,
 		SessionID:               sid,
 		UserMessage:             userMsg,
-		UserAttachments:         llmAtts,
+		UserAttachments:         prep.llmAtts,
 		ResponseFormat:          dl.ResponseFormat,
-		ModelCfg:                modelCfg,
-		Model:                   modelName,
-		AuthHeaderName:          hdrName,
-		AuthHeaderPrefix:        hdrPrefix,
+		SuppressProgressPrompt:  dl.CallDepth > 0,
+		ModelCfg:                prep.modelCfg,
+		Model:                   prep.modelName,
+		AuthHeaderName:          prep.hdrName,
+		AuthHeaderPrefix:        prep.hdrPrefix,
 		SystemPrompt:            ha.SystemPrompt,
-		SessionSystemPrompt:     sessSysPrompt,
-		SessionSystemPromptMode: sessSysPromptMode,
+		SessionSystemPrompt:     prep.sessSysPrompt,
+		SessionSystemPromptMode: prep.sessSysPromptMode,
 		ToolMode:                ha.ToolMode,
 		EnabledTools:            ha.EnabledTools,
 		ToolPermissions:         ha.ToolPermissions,
 		WebSearch:               ha.WebSearch,
 		MaxSteps:                maxSteps,
 		ContextMaxTurns:         cmp.Or(ha.ContextMaxTurns, 30),
-		History:                 history,
-		CompactionSummary:       compactionSummary,
-		CompactedBefore:         compactedBefore,
+		History:                 prep.history,
+		CompactionSummary:       prep.compactionSummary,
+		CompactedBefore:         prep.compactedBefore,
 		OnCompacted:             onCompacted,
-		Skills:                  skills,
+		Skills:                  prep.skills,
 		Memories:                dl.Memories,
 		MemoryLoader:            memLoader,
-		MCPServers:              mcps,
+		MCPServers:              prep.mcps,
 		ApprovalTools:           ha.ApprovalTools,
 		ApprovalBroker:          s.harnessApprovals,
 		CollabTools:             collabTools,

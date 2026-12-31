@@ -120,47 +120,54 @@ func gFilter[V any](mu *sync.Mutex, sp *[]V, keep func(V) bool, limit int) []V {
 
 // MemMeta is a full thread-safe in-memory MetadataStore for unit/integration/property tests.
 type MemMeta struct {
-	Mu                sync.Mutex
-	Templates         map[string]domain.AgentTemplate
-	Workspaces        map[string]domain.UserWorkspaceRecord
-	TaskOwners        map[string]domain.TaskOwnerRecord
-	Teams             map[string]domain.AgentTeam
-	Board             map[string][]domain.TeamBoardMessage
-	Swarms            map[string]domain.Swarm
-	SwarmMembers      map[string]map[string]domain.SwarmMember
-	SwarmPosts        map[string][]domain.SwarmPost
-	Sessions          map[string][]tSess
-	Msgs              map[string][]tMsg
-	Runs              map[string]*domain.AgentRun
-	Events            map[string][]evRec
-	Models            map[string]domain.ModelConfig
-	Users             map[string]domain.User
-	UserSess          map[string]domain.UserSession
-	Keys              map[string]domain.APIKey
-	Tenants           map[string]domain.Tenant
-	Members           map[string]domain.TenantMember
-	Webhooks          map[string]domain.Webhook
-	Deliveries        []domain.WebhookDelivery
-	Triggers          map[string]domain.AgentTrigger
-	TriggerDeliveries []domain.TriggerDelivery
-	Skills            map[string]domain.Skill
-	MCPs              map[string]domain.MCPServer
-	EnvProfiles       map[string]domain.EnvProfile
-	Memories          map[string]domain.Memory
-	MemoryVersions    map[string][]domain.MemoryVersion
-	DreamJobs         map[string]domain.MemoryDreamJob
-	SessionConfigs    map[string]domain.SessionConfig
-	HarnessAgents     map[string]domain.HarnessAgent
-	SessionSandboxes  map[string]domain.SessionSandboxLease
-	Artifacts         map[string]protocol.ArtifactInfo
-	Quotas            map[string]domain.TenantQuota
-	AuditLogs         []domain.AuditLog
-	Outbox            map[string]domain.WebhookOutboxItem
-	Approvals         map[string]domain.ToolApproval
-	Starts            map[string]int64
-	NextStartID       int64
-	Stats             domain.RunStats
-	AutoTenant        bool
+	Mu                    sync.Mutex
+	Templates             map[string]domain.AgentTemplate
+	Workspaces            map[string]domain.UserWorkspaceRecord
+	TaskOwners            map[string]domain.TaskOwnerRecord
+	Teams                 map[string]domain.AgentTeam
+	Board                 map[string][]domain.TeamBoardMessage
+	Swarms                map[string]domain.Swarm
+	SwarmMembers          map[string]map[string]domain.SwarmMember
+	SwarmPosts            map[string][]domain.SwarmPost
+	Sessions              map[string][]tSess
+	Msgs                  map[string][]tMsg
+	Runs                  map[string]*domain.AgentRun
+	Events                map[string][]evRec
+	Models                map[string]domain.ModelConfig
+	Users                 map[string]domain.User
+	UserSess              map[string]domain.UserSession
+	Keys                  map[string]domain.APIKey
+	Tenants               map[string]domain.Tenant
+	Members               map[string]domain.TenantMember
+	Webhooks              map[string]domain.Webhook
+	Deliveries            []domain.WebhookDelivery
+	Triggers              map[string]domain.AgentTrigger
+	TriggerDeliveries     []domain.TriggerDelivery
+	Skills                map[string]domain.Skill
+	MCPs                  map[string]domain.MCPServer
+	EnvProfiles           map[string]domain.EnvProfile
+	Memories              map[string]domain.Memory
+	MemoryVersions        map[string][]domain.MemoryVersion
+	DreamJobs             map[string]domain.MemoryDreamJob
+	SessionConfigs        map[string]domain.SessionConfig
+	HarnessAgents         map[string]domain.HarnessAgent
+	SessionSandboxes      map[string]domain.SessionSandboxLease
+	SandboxTemplates      map[string]domain.SandboxTemplate
+	SandboxPolicies       map[string]domain.SandboxPolicyRecord
+	SandboxExecutions     map[string]domain.SandboxExecution
+	StorageSpaces         map[string]domain.StorageSpace
+	StorageVersions       map[string][]domain.StorageVersion
+	StorageEntries        map[string][]domain.StorageEntry
+	StorageUploadReceipts map[string]map[string]UploadReceiptEntry
+	Artifacts             map[string]protocol.ArtifactInfo
+	Quotas                map[string]domain.TenantQuota
+	AuditLogs             []domain.AuditLog
+	Outbox                map[string]domain.WebhookOutboxItem
+	Approvals             map[string]domain.ToolApproval
+	Starts                map[string]int64
+	NextStartID           int64
+	Stats                 domain.RunStats
+	AutoTenant            bool
 }
 
 func NewMemMeta() *MemMeta {
@@ -176,9 +183,14 @@ func NewMemMeta() *MemMeta {
 		Members: map[string]domain.TenantMember{}, Webhooks: map[string]domain.Webhook{}, Triggers: map[string]domain.AgentTrigger{}, Skills: map[string]domain.Skill{},
 		MCPs: map[string]domain.MCPServer{}, EnvProfiles: map[string]domain.EnvProfile{}, Memories: map[string]domain.Memory{},
 		MemoryVersions: map[string][]domain.MemoryVersion{}, DreamJobs: map[string]domain.MemoryDreamJob{}, SessionConfigs: map[string]domain.SessionConfig{},
-		HarnessAgents:    map[string]domain.HarnessAgent{},
-		SessionSandboxes: map[string]domain.SessionSandboxLease{},
-		Artifacts:        map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
+		HarnessAgents:     map[string]domain.HarnessAgent{},
+		SessionSandboxes:  map[string]domain.SessionSandboxLease{},
+		SandboxTemplates:  map[string]domain.SandboxTemplate{},
+		SandboxExecutions: map[string]domain.SandboxExecution{},
+		StorageSpaces:     map[string]domain.StorageSpace{},
+		StorageVersions:   map[string][]domain.StorageVersion{},
+		StorageEntries:    map[string][]domain.StorageEntry{},
+		Artifacts:         map[string]protocol.ArtifactInfo{}, Quotas: map[string]domain.TenantQuota{},
 		Outbox: map[string]domain.WebhookOutboxItem{}, Approvals: map[string]domain.ToolApproval{},
 		Starts: map[string]int64{},
 	}
@@ -311,7 +323,12 @@ func (m *MemMeta) GetLatestRunningRun(_ cx, ns, task, sid string) (*domain.Agent
 func (m *MemMeta) AppendRunEvent(_ cx, runID string, ev protocol.BridgeEvent) (int, error) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
-	seq := len(m.Events[runID]) + 1
+	nextSeq := 1
+	if n := len(m.Events[runID]); n > 0 {
+		nextSeq = m.Events[runID][n-1].Seq + 1
+	}
+	seq := max(nextSeq, ev.Seq)
+	ev.Seq = seq
 	m.Events[runID] = append(m.Events[runID], evRec{RunID: runID, Seq: seq, EventType: ev.Type, Event: ev, CreatedAt: time.Now().UTC()})
 	return seq, nil
 }
@@ -343,6 +360,14 @@ func (m *MemMeta) FinishRun(_ cx, runID, status, runner, sid, content string, st
 	now := time.Now().UTC()
 	r.FinishedAt, r.DurationMs = &now, max(int64(0), now.Sub(r.CreatedAt).Milliseconds())
 	return true, nil
+}
+func (m *MemMeta) SaveRunMessages(_ cx, runID string, messages []domain.TurnMessage) error {
+	m.Mu.Lock()
+	if r, ok := m.Runs[runID]; ok {
+		r.Messages = append([]domain.TurnMessage(nil), messages...)
+	}
+	m.Mu.Unlock()
+	return nil
 }
 func (m *MemMeta) UpdateRunMetrics(_ cx, runID string, mt domain.RunFinishMetrics) error {
 	m.Mu.Lock()

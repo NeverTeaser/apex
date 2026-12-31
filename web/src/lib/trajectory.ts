@@ -1,11 +1,12 @@
 import type { AgentRunRecord, TraceRunNode, TraceSpan } from '../types/api';
-import { formatDuration } from './format';
+import { formatDuration, toolDisplayName } from './format';
 import type { Lang } from './i18n';
 
 export type TrajectoryLane = 'input' | 'model' | 'tool';
 
 export type TrajectoryKind =
   | 'input'
+  | 'thinking'
   | 'assistant'
   | 'tool'
   | 'compaction'
@@ -206,7 +207,7 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
       durationMs: 0,
       model: r.model,
       run: r,
-      searchText: makeSearchText(['input', '输入', r.id, r.task_name, r.model, r.caller_name, promptText]),
+      searchText: makeSearchText(['input', 'user', '用户', '输入', r.id, r.task_name, r.model, r.caller_name, promptText]),
     });
   }
 
@@ -256,7 +257,7 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
       items.push({
         id: sp.id || `run:${r.id}:think:${i}`,
         runId: r.id,
-        kind: 'assistant',
+        kind: 'thinking',
         lane: 'model',
         subKind: 'thinking',
         status: spStatus,
@@ -268,24 +269,25 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
         outputTokens: outTok || undefined,
         step: sp.step,
         model,
-        searchText: makeSearchText(['assistant', 'thinking', '助手', sp.name, thinkOut, model]),
+        searchText: makeSearchText(['thinking', '思考', '推理', sp.name, thinkOut, model]),
       });
     } else if (spKind === 'llm_step') {
       const outText = String(sp.output ?? '').trim();
       const prev = items[items.length - 1];
-      if (!outText && prev && prev.runId === r.id && prev.kind === 'assistant' && prev.subKind === 'thinking' && (prev.step === sp.step || !sp.step)) {
+      if (!outText && prev && prev.runId === r.id && prev.kind === 'thinking' && (prev.step === sp.step || !sp.step)) {
         prev.durationMs = (prev.durationMs || 0) + (sp.duration_ms || 0);
         if (inTok > 0) prev.inputTokens = (prev.inputTokens || 0) + inTok;
         if (outTok > 0) prev.outputTokens = (prev.outputTokens || 0) + outTok;
         if (spStatus === 'error') prev.status = 'error';
       } else {
+        const isProgress = metaString(sp.meta, 'message_kind') === 'progress' && Boolean(outText);
         const preview = singleLinePreview(outText) || localizeStepLabel(sp, lang);
         items.push({
           id: sp.id || `run:${r.id}:llm:${i}`,
           runId: r.id,
           kind: 'assistant',
           lane: 'model',
-          subKind: 'llm_step',
+          subKind: isProgress ? 'response' : 'llm_step',
           status: spStatus,
           preview,
           output: outText || preview,
@@ -295,11 +297,13 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
           outputTokens: outTok || undefined,
           step: sp.step,
           model,
-          searchText: makeSearchText(['assistant', '助手', preview, outText, sp.name, model]),
+          searchText: makeSearchText(['assistant', 'agent', '助手', preview, outText, sp.name, model]),
         });
       }
     } else if (spKind === 'response') {
-      sawResponse = true;
+      if (metaString(sp.meta, 'message_kind') !== 'progress') {
+        sawResponse = true;
+      }
       const respOut = String(sp.output ?? '').trim() || String(r.content ?? '').trim();
       const preview = singleLinePreview(respOut) || String(sp.name ?? '');
       items.push({
@@ -317,7 +321,7 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
         outputTokens: outTok || undefined,
         step: sp.step,
         model,
-        searchText: makeSearchText(['assistant', 'response', '助手', respOut, model]),
+        searchText: makeSearchText(['assistant', 'agent', 'response', '助手', respOut, model]),
       });
     } else if (spKind === 'tool_call') {
       const toolName = String(sp.name || 'tool');
@@ -341,7 +345,7 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
         durationMs: sp.duration_ms || 0,
         exitCode: sp.exit_code,
         step: sp.step,
-        searchText: makeSearchText(['tool', '工具', toolName, rawIn, rawOut, sp.exit_code]),
+        searchText: makeSearchText(['tool', '工具', toolName, toolDisplayName(toolName, lang), rawIn, rawOut, sp.exit_code]),
       });
     } else if (spKind === 'compaction') {
       const summary = String(sp.output ?? '').trim() || String(sp.name ?? '').trim();
@@ -454,7 +458,7 @@ function buildRunItems(node: TraceRunNode, turnIndex: number, lang: Lang, includ
       timestamp: r.finished_at || r.created_at,
       durationMs: inferredDur,
       model: r.model,
-      searchText: makeSearchText(['assistant', 'response', '助手', resp]),
+      searchText: makeSearchText(['assistant', 'agent', 'response', '助手', resp]),
     });
   }
 

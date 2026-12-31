@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Code2, Cpu,
+  ArrowLeft, ArrowUpRight, BookOpen, Brain, Check, ChevronDown, ChevronRight, Code2, Cpu,
   FileText, Globe, Loader2, Network, Plug, Search, SlidersHorizontal, Sparkles, Upload, Wrench, X,
 } from 'lucide-react';
 import { AgentEditorSummary, type EditorSectionID } from '../components/AgentEditorSummary';
@@ -18,7 +18,7 @@ import { getTaskRunner, getTaskStatusInfo, runnerDisplayName } from '../lib/form
 import { localizeTemplate, useI18n } from '../lib/i18n';
 import type {
   AXGateway, AXTask, AXWorkspace, AgentTemplate, EnvProfile,
-  MCPBinding, MCPServerItem, ModelConfig, SkillItem, ToolPermissionAction,
+  MCPBinding, MCPServerItem, MemoryItem, ModelConfig, SkillItem, ToolPermissionAction,
 } from '../types/api';
 
 type StarterID = 'blank' | 'assistant' | 'engineer' | 'analyst';
@@ -47,14 +47,14 @@ export function AgentEditorPage({
   defaultGateway?: string; defaultModel: string; defaultTaskCPU?: string; defaultTaskMemory?: string;
   registerDirtyGuard?: (guard: (() => Promise<boolean>) | null) => void;
   onBack: () => void;
-  onNavigate?: (target: 'skills' | 'mcps' | 'env-profiles') => void;
+  onNavigate?: (target: 'skills' | 'mcps' | 'env-profiles' | 'memories') => void;
   onCreated: (name: string, recreated: boolean) => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }) {
   const { lang, t } = useI18n();
   const confirm = useConfirm();
   const [f, setF] = useState<AgentForm>(() => makeDefaultForm(defaultGateway, defaultModel, defaultTaskCPU, defaultTaskMemory));
-  const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[]; envs: EnvProfile[] }>({ skills: [], mcps: [], envs: [] });
+  const [lib, setLib] = useState<{ skills: SkillItem[]; mcps: MCPServerItem[]; envs: EnvProfile[]; memories: MemoryItem[] }>({ skills: [], mcps: [], envs: [], memories: [] });
   const [libLoading, setLibLoading] = useState(true);
   const [starter, setStarter] = useState<StarterID>('blank');
   const [openTools, setOpenTools] = useState(false);
@@ -99,12 +99,14 @@ export function AgentEditorPage({
       hubAPI.listSkills().catch(() => ({ skills: [] })),
       hubAPI.listMCPServers().catch(() => ({ mcp_servers: [] })),
       hubAPI.listEnvProfiles().catch(() => ({ env_profiles: [] })),
-    ]).then(([skRes, mcpRes, envRes]) => {
+      hubAPI.listMemories().catch(() => ({ memories: [] })),
+    ]).then(([skRes, mcpRes, envRes, memRes]) => {
       if (!alive) return;
       setLib({
         skills: skRes.skills || [],
         mcps: (mcpRes.mcp_servers || []).filter((m) => m.enabled),
         envs: (envRes.env_profiles || []).filter((p) => p.enabled),
+        memories: memRes.memories || [],
       });
     }).finally(() => {
       if (alive) setLibLoading(false);
@@ -416,6 +418,7 @@ export function AgentEditorPage({
         ...(supportsMCP && mcpBindings.length ? { mcp_bindings: mcpBindings } : {}),
         ...(supportsMCP && f.mcpJSON.trim() ? { mcp_json: f.mcpJSON.trim() } : {}),
         ...(supportsSkills && f.selectedLibSkillIDs.length ? { skill_ids: f.selectedLibSkillIDs } : {}),
+        ...(f.selectedMemoryIDs.length ? { memory_ids: f.selectedMemoryIDs } : {}),
         ...(supportsSkills && inlineSkills.length ? { skills: inlineSkills } : {}),
       }, ctrl.signal);
       if (seqRef.current !== seq || ctrl.signal.aborted) return;
@@ -1116,6 +1119,82 @@ export function AgentEditorPage({
                   </button>
                 </div>
                 <textarea rows={4} value={f.mcpJSON} onChange={(e) => patch({ mcpJSON: e.target.value })} placeholder='{"mcpServers": {...}}' className={`${CLS.textarea} font-mono text-xs`} />
+              </div>
+            )}
+          </section>
+
+          {/* Section 4.5: 默认记忆 */}
+          <section id="agent-sec-memories" className="scroll-mt-4 space-y-3.5 rounded-xl border border-zinc-200/85 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#151822]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Brain className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-[14px] font-semibold text-zinc-950 dark:text-zinc-50">{t('默认记忆', 'Default Memories')}</h2>
+                <Badge tone="slate" mono>{f.selectedMemoryIDs.length}/{lib.memories.length}</Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                {lib.memories.length > 0 && f.selectedMemoryIDs.length < lib.memories.length && (
+                  <button
+                    type="button"
+                    onClick={() => patch({ selectedMemoryIDs: lib.memories.slice(0, 16).map((m) => m.id) })}
+                    className="text-zinc-500 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+                  >
+                    {t('全选', 'Select All')}
+                  </button>
+                )}
+                {f.selectedMemoryIDs.length > 0 && (
+                  <button type="button" onClick={() => patch({ selectedMemoryIDs: [] })} className="text-zinc-400 hover:text-zinc-700 hover:underline">
+                    {t('清空', 'Clear')}
+                  </button>
+                )}
+                {onNavigate && <LibLink label={t('管理', 'Manage')} onClick={() => onNavigate('memories')} />}
+              </div>
+            </div>
+
+            {libLoading && !lib.memories.length ? (
+              <div className="flex items-center gap-2 py-3 text-xs text-zinc-500 dark:text-zinc-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{t('正在加载记忆文档...', 'Loading memories...')}</span>
+              </div>
+            ) : !lib.memories.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-zinc-200 bg-[#F7F8FB] px-4 py-3.5 dark:border-zinc-800 dark:bg-[#0D1017]">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {t('暂无可用记忆文档，可在记忆页面新建、上传或通过 Dreaming 提炼。', 'No memories available yet. Create, upload, or distill one in Memories.')}
+                </p>
+                {onNavigate && <Btn size="xs" onClick={() => onNavigate('memories')}>{t('前往记忆', 'Open Memories')}</Btn>}
+              </div>
+            ) : (
+              <div className="grid max-h-[300px] grid-cols-1 gap-2.5 overflow-y-auto pr-0.5 @2xl:grid-cols-2">
+                {lib.memories.map((m) => {
+                  const on = f.selectedMemoryIDs.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => patch((p) => {
+                        const next = toggleItem(p.selectedMemoryIDs, m.id);
+                        return { selectedMemoryIDs: next.slice(0, 16) };
+                      })}
+                      className={`flex w-full items-start justify-between gap-2.5 rounded-lg border p-3 text-left transition ${
+                        on
+                          ? 'border-zinc-400 bg-zinc-50/90 dark:border-zinc-500 dark:bg-zinc-800/70'
+                          : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">{m.name}</span>
+                          <Badge mono>v{m.version}</Badge>
+                          <Badge tone="slate">{m.inject_mode === 'inline' ? t('内联', 'Inline') : m.inject_mode === 'on_demand' ? t('按需', 'On-demand') : t('自动', 'Auto')}</Badge>
+                        </div>
+                        <p className="line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">{m.summary || m.description || `${m.slug}.md`}</p>
+                      </div>
+                      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-sm border ${on ? 'border-zinc-600 bg-zinc-600 text-white dark:border-zinc-300 dark:bg-zinc-300 dark:text-zinc-900' : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-950'}`}>
+                        {on && <Check className="h-2.5 w-2.5" />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </section>

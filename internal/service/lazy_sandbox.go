@@ -136,6 +136,17 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 			e.boundTask, e.boundShared = sbTask, sharedAgent
 			e.mu.Unlock()
 		}
+		leaseGen, leaseErr := e.svc.acquireLeaseRef(ctx, ns, e.ha.Name, req.SessionID, sbTask, sharedAgent)
+		if leaseErr != nil {
+			err = leaseErr
+			if attempt == 0 {
+				e.mu.Lock()
+				e.boundTask = ""
+				e.mu.Unlock()
+				continue
+			}
+			break
+		}
 		execID = "exec-" + strings.TrimPrefix(NewReqID(), "req-")
 		evCh, cleanup, err = e.svc.hub.OpenToolExec(e.ha.Atespace, sbTask, protocol.DownlinkMessage{
 			Type:           protocol.DownlinkExecTool,
@@ -149,10 +160,13 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 			SessionEnv:     req.Env,
 			InputArtifacts: req.InputArtifacts,
 			TimeoutSeconds: toolTimeoutSec,
+			LeaseGen:       leaseGen,
 		})
 		if err == nil {
+			defer e.svc.releaseLeaseRef(ns, e.ha.Name, req.SessionID, sbTask, sharedAgent)
 			break
 		}
+		e.svc.releaseLeaseRef(ns, e.ha.Name, req.SessionID, sbTask, sharedAgent)
 		if attempt == 0 {
 			e.mu.Lock()
 			e.boundTask = ""
@@ -206,23 +220,6 @@ func (e *lazySandboxExecutor) ExecuteTool(ctx context.Context, req harness.Sandb
 	}
 }
 
-func isWorkspaceMutatingTool(name string) bool {
-	switch name {
-	case "run_shell", "shell_job", "write_file", "edit_file":
-		return true
-	default:
-		return false
-	}
-}
-
-func (s *HubService) lazySandboxStore() (lazySandboxStore, bool) {
-	if s.meta == nil {
-		return nil, false
-	}
-	ls, ok := s.meta.(lazySandboxStore)
-	return ls, ok
-}
-
 func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAgent, sessionID string, onStatus func(string)) (string, bool, error) {
 	if s.ax == nil {
 		return "", false, errUnavail("AX sandbox backend unavailable")
@@ -232,24 +229,28 @@ func (s *HubService) acquireLazySandbox(ctx context.Context, ha domain.HarnessAg
 	now := time.Now().UTC()
 
 	sessWS, isolation, snapKey := "", "", ""
+	sessStartupDone := false
 	if scStore, ok := s.meta.(sessionConfigStore); ok {
 		if sc, err := scStore.GetSessionConfig(ctx, ns, ha.Name, sid); err == nil && sc != nil {
 			sessWS = strings.TrimSpace(sc.WorkspaceName)
 			isolation = strings.TrimSpace(sc.SandboxIsolation)
 			snapKey = strings.TrimSpace(sc.SnapshotKey)
+			sessStartupDone = sc.SandboxStartupDone
 		}
 	}
 	hasEndUser := domain.EndUserIDFrom(ctx) != ""
+	_, callerID, _ := domain.CallerIdentityFrom(ctx)
+	differentPlatformUser := callerID != "" && strings.TrimSpace(ha.OwnerID) != "" && callerID != strings.TrimSpace(ha.OwnerID)
 	agentWS := strings.TrimSpace(ha.WorkspaceName)
 	effectiveWS := cmp.Or(sessWS, agentWS)
 	sameAsAgentWS := sessWS == "" || sessWS == agentWS
-	useSharedAgentSandbox := !hasEndUser && sameAsAgentWS && isolation != "session" && isolation != "persistent"
+	useSharedAgentSandbox := !hasEndUser && !differentPlatformUser && sameAsAgentWS && isolation != "session" && isolation != "persistent"
 	if useSharedAgentSandbox {
 		sbTask, err := s.acquirePersistentAgentSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, now, onStatus)
 		return sbTask, true, err
 	}
-	persistentSession := isolation == "persistent" || (!hasEndUser && isolation != "session" && sessWS != "")
-	sbTask, err := s.acquireEphemeralSessionSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, persistentSession, now, onStatus)
+	persistentSession := isolation == "persistent" || (!hasEndUser && !differentPlatformUser && isolation != "session" && sessWS != "")
+	sbTask, err := s.acquireEphemeralSessionSandbox(ctx, ns, ha, sid, effectiveWS, snapKey, sessStartupDone, persistentSession, now, onStatus)
 	return sbTask, false, err
 }
 
@@ -260,14 +261,30 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 	ls, hasStore := s.lazySandboxStore()
 	sbTask := strings.TrimSpace(ha.SandboxTaskName)
 	sbState := strings.TrimSpace(ha.SandboxState)
+	startupDone := ha.SandboxStartupDone
+	recoveryState := strings.TrimSpace(ha.SandboxRecoveryState)
+	recoveryErr := strings.TrimSpace(ha.SandboxRecoveryError)
 	if hasStore {
 		if fresh, err := ls.GetHarnessAgent(ctx, ns, ha.Name); err == nil && fresh != nil {
 			sbTask = strings.TrimSpace(fresh.SandboxTaskName)
 			sbState = strings.TrimSpace(fresh.SandboxState)
+			startupDone = fresh.SandboxStartupDone
+			recoveryState = strings.TrimSpace(fresh.SandboxRecoveryState)
+			recoveryErr = strings.TrimSpace(fresh.SandboxRecoveryError)
 		}
+	}
+	if recoveryState == "recovery_required" {
+		return "", errUnavail("工作区存在未保存的脏数据，已阻止在不一致环境中执行: %s", defaultStr(recoveryErr, "recovery_required"))
+	}
+	if recoveryState == "restore_failed" && (strings.TrimSpace(snapKey) == "" || s.store == nil) {
+		return "", errUnavail("上次工作区快照恢复失败，无法确认数据一致: %s", defaultStr(recoveryErr, "restore_failed"))
 	}
 	if sbTask != "" && sbState != "suspending" {
 		if online, _, _ := s.hub.IsOnline(ns, sbTask); online {
+			if verr := s.verifySandboxRecoveryReady(ctx, ns, ha, sid, sbTask, wsName, snapKey, recoveryState, recoveryErr, true, startupDone, onStatus); verr != nil {
+				s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, true, false)
+				return "", verr
+			}
 			if hasStore {
 				_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
 			}
@@ -287,7 +304,11 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 					s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 				}
 				s.markSandboxTouched(ns, sbTask)
-				s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, "", onStatus)
+				resumeSnap := pick(recoveryState == "restore_failed", snapKey, "")
+				if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, resumeSnap, true, startupDone, onStatus); rerr != nil {
+					s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, true, false)
+					return "", rerr
+				}
 				return sbTask, nil
 			}
 		}
@@ -299,7 +320,10 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 				s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 			}
 			s.markSandboxTouched(ns, warmTask)
-			s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, onStatus)
+			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, true, false, onStatus); rerr != nil {
+				s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, warmTask, true, true)
+				return "", rerr
+			}
 			return warmTask, nil
 		}
 	}
@@ -326,21 +350,47 @@ func (s *HubService) acquirePersistentAgentSandbox(ctx context.Context, ns strin
 		s.invalidateHarnessAgentCache(ctx, ns, ha.Name)
 	}
 	s.markSandboxTouched(ns, sbTask)
-	s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, onStatus)
+	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, true, false, onStatus); rerr != nil {
+		s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, true, true)
+		return "", rerr
+	}
 	return sbTask, nil
 }
 
-func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, persistent bool, now time.Time, onStatus func(string)) (string, error) {
+func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns string, ha domain.HarnessAgent, sid, wsName, snapKey string, startupDone, persistent bool, now time.Time, onStatus func(string)) (string, error) {
 	unlock := s.lazyAcquireLocks.Lock("sess:" + ns + ":" + ha.Name + ":" + sid)
 	defer unlock()
 
 	ls, hasStore := s.lazySandboxStore()
+	recoveryState, recoveryErr := "", ""
+	snapshotDirty := false
+	if scStore, ok := s.meta.(sessionConfigStore); ok {
+		if sc, err := scStore.GetSessionConfig(ctx, ns, ha.Name, sid); err == nil && sc != nil {
+			if k := strings.TrimSpace(sc.SnapshotKey); k != "" {
+				snapKey = k
+			}
+			startupDone = sc.SandboxStartupDone
+			snapshotDirty = sc.SnapshotDirty
+			recoveryState = strings.TrimSpace(sc.SandboxRecoveryState)
+			recoveryErr = strings.TrimSpace(sc.SandboxRecoveryError)
+		}
+	}
+	if recoveryState == "recovery_required" {
+		return "", errUnavail("工作区存在未保存的脏数据，已阻止在不一致环境中执行: %s", defaultStr(recoveryErr, "recovery_required"))
+	}
+	if recoveryState == "restore_failed" && (strings.TrimSpace(snapKey) == "" || s.store == nil) {
+		return "", errUnavail("上次工作区快照恢复失败，无法确认数据一致: %s", defaultStr(recoveryErr, "restore_failed"))
+	}
 	sbTask := ""
 	if hasStore {
 		sbTask, _ = ls.GetSessionSandbox(ctx, ns, ha.Name, sid)
 	}
 	if sbTask != "" {
 		if online, _, _ := s.hub.IsOnline(ns, sbTask); online {
+			if verr := s.verifySandboxRecoveryReady(ctx, ns, ha, sid, sbTask, wsName, snapKey, recoveryState, recoveryErr, false, startupDone, onStatus); verr != nil {
+				s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, false, !persistent)
+				return "", verr
+			}
 			if !hasStore {
 				s.markSandboxTouched(ns, sbTask)
 				return sbTask, nil
@@ -348,6 +398,10 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 			if renewed, err := ls.RenewSessionSandbox(ctx, ns, ha.Name, sid, sbTask, now); err == nil && renewed {
 				s.markSandboxTouched(ns, sbTask)
 				return sbTask, nil
+			}
+			// If sandbox_task_name still points to sbTask, the reaper is actively saving/suspending it.
+			if curTask, _ := ls.GetSessionSandbox(ctx, ns, ha.Name, sid); curTask == sbTask {
+				return "", errUnavail("会话执行环境正在保存快照并休眠，请稍后重试")
 			}
 			sbTask = ""
 		}
@@ -366,9 +420,22 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 					}
 					if renewed, rerr := ls.RenewSessionSandbox(ctx, ns, ha.Name, sid, sbTask, now); rerr == nil && renewed {
 						s.markSandboxTouched(ns, sbTask)
+						resumeSnap := pick(recoveryState == "restore_failed", snapKey, "")
+						if serr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, resumeSnap, false, startupDone, onStatus); serr != nil {
+							s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, false, !persistent)
+							return "", serr
+						}
 						return sbTask, nil
 					}
+					if curTask, _ := ls.GetSessionSandbox(ctx, ns, ha.Name, sid); curTask == sbTask {
+						return "", errUnavail("会话执行环境正在保存快照并休眠，请稍后重试")
+					}
 				}
+			}
+			if snapshotDirty && recoveryState == "save_failed" && s.store != nil {
+				msg := fmt.Sprintf("dirty sandbox %s could not be resumed after save_failed", sbTask)
+				s.setSandboxRecoveryState(ctx, ns, ha.Name, sid, "recovery_required", msg, false)
+				return "", errUnavail("工作区存在未保存的脏数据，已阻止在不一致环境中执行: %s", msg)
 			}
 		}
 	}
@@ -383,7 +450,10 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 				}
 			}
 			s.markSandboxTouched(ns, warmTask)
-			s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, onStatus)
+			if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, warmTask, wsName, snapKey, false, false, onStatus); rerr != nil {
+				s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, warmTask, false, true)
+				return "", rerr
+			}
 			return warmTask, nil
 		}
 	}
@@ -406,91 +476,9 @@ func (s *HubService) acquireEphemeralSessionSandbox(ctx context.Context, ns stri
 		}
 	}
 	s.markSandboxTouched(ns, sbTask)
-	s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, onStatus)
+	if rerr := s.restoreSnapshotAndRunStartup(ctx, ns, ha, sid, sbTask, wsName, snapKey, false, false, onStatus); rerr != nil {
+		s.rollbackUnrestoredSandbox(ctx, ns, ha.Name, sid, sbTask, false, true)
+		return "", rerr
+	}
 	return sbTask, nil
-}
-
-func (s *HubService) touchLazySandbox(ctx context.Context, ha domain.HarnessAgent, sid, sbTask string, sharedAgent bool) {
-	ls, ok := s.lazySandboxStore()
-	if !ok {
-		return
-	}
-	ns := s.normalizeAtespace(ha.Atespace)
-	if s.isSandboxRecentlyTouched(ns, sbTask) {
-		return
-	}
-	now := time.Now().UTC()
-	if !sharedAgent {
-		_ = ls.UpdateSessionSandbox(ctx, ns, ha.Name, defaultStr(sid, "default"), sbTask, &now)
-	} else {
-		_ = ls.UpdateHarnessSandboxState(ctx, ns, ha.Name, sbTask, "running", &now)
-	}
-	s.markSandboxTouched(ns, sbTask)
-}
-
-// ReapIdleLazySandboxesOnce suspends idle persistent agent sandboxes and destroys idle ephemeral session sandboxes.
-func (s *HubService) ReapIdleLazySandboxesOnce(ctx context.Context) (suspended, deleted int) {
-	ls, ok := s.lazySandboxStore()
-	if !ok || s.ax == nil {
-		return 0, 0
-	}
-	idleSec := cmp.Or(s.cfg.LazySandboxIdleSeconds, 1800)
-	if idleSec <= 0 {
-		return 0, 0
-	}
-	cutoff := time.Now().UTC().Add(-time.Duration(idleSec) * time.Second)
-	if agents, err := ls.ListIdleHarnessSandboxes(ctx, cutoff, 50); err == nil {
-		for _, a := range agents {
-			if s.hub.HasActiveRun(a.Atespace, a.SandboxTaskName) {
-				continue
-			}
-			claimed, cerr := ls.ClaimIdleHarnessSandbox(ctx, a.Atespace, a.Name, a.SandboxTaskName, cutoff)
-			if cerr != nil || !claimed {
-				continue
-			}
-			if s.hub.HasActiveRun(a.Atespace, a.SandboxTaskName) {
-				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, a.SandboxTaskName, "running", a.SandboxLastUsedAt)
-				continue
-			}
-			if _, serr := s.ax.SuspendTask(ctx, a.Atespace, a.SandboxTaskName); serr == nil || isNotFoundError(serr) {
-				s.hub.DisconnectBridge(a.Atespace, a.SandboxTaskName)
-				nextState := pick(isNotFoundError(serr), "none", "suspended")
-				nextTask := pick(isNotFoundError(serr), "", a.SandboxTaskName)
-				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, nextTask, nextState, a.SandboxLastUsedAt)
-				s.invalidateHarnessAgentCache(ctx, a.Atespace, a.Name)
-				suspended++
-			} else {
-				_ = ls.UpdateHarnessSandboxState(ctx, a.Atespace, a.Name, a.SandboxTaskName, "running", a.SandboxLastUsedAt)
-			}
-		}
-	}
-	if leases, err := ls.ListIdleSessionSandboxes(ctx, cutoff, 50); err == nil {
-		for _, l := range leases {
-			sCnt, dCnt := s.reapIdleSessionLease(ctx, ls, l, cutoff)
-			suspended += sCnt
-			deleted += dCnt
-		}
-	}
-	return suspended, deleted
-}
-
-func (s *HubService) StartLazySandboxReaper(ctx context.Context) {
-	if s.cfg.LazySandboxIdleSeconds <= 0 {
-		return
-	}
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			withTimeout(ctx, 20*time.Second, func(rctx context.Context) {
-				susp, del := s.ReapIdleLazySandboxesOnce(rctx)
-				if susp > 0 || del > 0 {
-					s.log.Info("reaped idle lazy sandboxes", "suspended_persistent", susp, "deleted_ephemeral", del)
-				}
-			})
-		}
-	}
 }

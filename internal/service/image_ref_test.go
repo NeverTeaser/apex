@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NeverTeaser/apex/internal/config"
 	"github.com/NeverTeaser/apex/internal/domain"
@@ -150,5 +151,36 @@ func TestSystemWorkspaceAutoVersionsOnImageChange(t *testing.T) {
 	}
 	if poolKeyNew := svc.warmPoolKey("default"); poolKeyNew == poolKeyOld {
 		t.Fatalf("expected warmPoolKey to isolate old and new default images, both %q", poolKeyNew)
+	}
+}
+
+func TestEnsureSystemWorkspaceWaitsWhilePreparing(t *testing.T) {
+	axFake := testutil.NewMemAX()
+	img := "registry.example.com/code-interpreter@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	axFake.Workspaces["default/platform-go-ws-1000m-2gi"] = map[string]any{
+		"metadata": map[string]any{"name": "platform-go-ws-1000m-2gi", "atespace": "default"},
+		"spec":     map[string]any{"profile": map[string]any{"image": img}},
+		"status":   map[string]any{"phase": "Preparing"},
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		axFake.Mu.Lock()
+		axFake.Workspaces["default/platform-go-ws-1000m-2gi"] = map[string]any{
+			"metadata": map[string]any{"name": "platform-go-ws-1000m-2gi", "atespace": "default"},
+			"spec":     map[string]any{"profile": map[string]any{"image": img}},
+			"status":   map[string]any{"phase": "Ready"},
+		}
+		axFake.Mu.Unlock()
+	}()
+
+	svc := NewHubService(config.Config{
+		DefaultAtespace: "default", DefaultImage: img, PlatformHost: "hub.local", PlatformPort: 8080,
+	}, axFake, nil, nil, NewSessionHub(), nil, "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := svc.ensureSystemWorkspaceForRunner(ctx, "default", "platform-go-ws-1000m-2gi", "gw", img, "builtin-react", "1000m", "2Gi", nil)
+	if err != nil || got != "platform-go-ws-1000m-2gi" {
+		t.Fatalf("expected ensureSystemWorkspaceForRunner to wait until Ready, got %q err=%v", got, err)
 	}
 }

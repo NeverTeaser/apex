@@ -18,6 +18,7 @@ func (s *Server) registerRPCMethods(reg *rpcRegistry) {
 	s.registerSwarmRPCs(reg)
 	s.registerAuthAndAdminRPCs(reg)
 	s.registerPlatformRPCs(reg)
+	s.registerSandboxRPCs(reg)
 	s.registerTriggerRPCs(reg)
 	s.registerCopilotRPCs(reg)
 }

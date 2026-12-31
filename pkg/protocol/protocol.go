@@ -4,7 +4,7 @@ import "time"
 
 const (
 	DownlinkUserMsg, DownlinkCancel, DownlinkPing, DownlinkApprovalResp, DownlinkExecTool = "user_msg", "cancel", "ping", "approval_resp", "exec_tool"
-	EventReady, EventStatus, EventDelta, EventThinking                                    = "ready", "status", "delta", "thinking"
+	EventReady, EventStatus, EventDelta, EventThinking, EventMessageCommit                = "ready", "status", "delta", "thinking", "message_commit"
 	EventToolCall, EventToolResult, EventToolOutput, EventArtifact, EventApprovalRequest  = "tool_call", "tool_result", "tool_output", "artifact", "approval_req"
 	EventDone, EventError, EventToolExecDone                                              = "done", "error", "tool_exec_done"
 )
@@ -44,6 +44,7 @@ type (
 		ToolName                   string                   `json:"tool_name,omitempty"`
 		ToolArgs                   string                   `json:"tool_args,omitempty"`
 		TimeoutSeconds             int                      `json:"timeout_seconds,omitempty"`
+		LeaseGen                   int64                    `json:"lease_gen,omitempty"`
 	}
 	BridgeRuntimeMemory struct {
 		ReadKey     string `json:"read_key,omitempty"`
@@ -122,26 +123,31 @@ type (
 		LastModified time.Time `json:"last_modified"`
 	}
 	BridgeEvent struct {
-		Task       string         `json:"task"`
-		Atespace   string         `json:"atespace,omitempty"`
-		ReqID      string         `json:"req_id,omitempty"`
-		ExecID     string         `json:"exec_id,omitempty"`
-		Type       string         `json:"type"`
-		Step       int            `json:"step,omitempty"`
-		Phase      string         `json:"phase,omitempty"`
-		Summary    string         `json:"summary,omitempty"`
-		DurationMs int64          `json:"duration_ms,omitempty"`
-		Content    string         `json:"content,omitempty"`
-		Tool       string         `json:"tool,omitempty"`
-		ToolInput  string         `json:"tool_input,omitempty"`
-		ApprovalID string         `json:"approval_id,omitempty"`
-		ExitCode   *int           `json:"exit_code,omitempty"`
-		SessionID  string         `json:"session_id,omitempty"`
-		Runner     string         `json:"runner,omitempty"`
-		Artifact   *ArtifactInfo  `json:"artifact,omitempty"`
-		Artifacts  []ArtifactInfo `json:"artifacts,omitempty"`
-		Error      string         `json:"error,omitempty"`
-		Meta       map[string]any `json:"meta,omitempty"`
-		Timestamp  time.Time      `json:"timestamp"`
+		Task        string         `json:"task"`
+		Atespace    string         `json:"atespace,omitempty"`
+		ReqID       string         `json:"req_id,omitempty"`
+		ExecID      string         `json:"exec_id,omitempty"`
+		Type        string         `json:"type"`
+		Seq         int            `json:"seq,omitempty"`
+		Step        int            `json:"step,omitempty"`
+		Phase       string         `json:"phase,omitempty"`
+		Summary     string         `json:"summary,omitempty"`
+		DurationMs  int64          `json:"duration_ms,omitempty"`
+		MessageID   string         `json:"message_id,omitempty"`
+		MessageKind string         `json:"message_kind,omitempty"`
+		Content     string         `json:"content,omitempty"`
+		Tool        string         `json:"tool,omitempty"`
+		ToolCallID  string         `json:"tool_call_id,omitempty"`
+		ToolInput   string         `json:"tool_input,omitempty"`
+		ApprovalID  string         `json:"approval_id,omitempty"`
+		ExitCode    *int           `json:"exit_code,omitempty"`
+		ActiveJobs  *int           `json:"active_jobs,omitempty"`
+		SessionID   string         `json:"session_id,omitempty"`
+		Runner      string         `json:"runner,omitempty"`
+		Artifact    *ArtifactInfo  `json:"artifact,omitempty"`
+		Artifacts   []ArtifactInfo `json:"artifacts,omitempty"`
+		Error       string         `json:"error,omitempty"`
+		Meta        map[string]any `json:"meta,omitempty"`
+		Timestamp   time.Time      `json:"timestamp"`
 	}
 )

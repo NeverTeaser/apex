@@ -63,7 +63,7 @@ func (s *HubService) ListCollabAgentsForSession(ctx context.Context, atespace, t
 		}
 		if resp, err := s.ax.ListTasks(ctx, ns); err == nil {
 			eachAXItem(resp, "tasks", func(m map[string]any, tname string) {
-				if tname == "" || tname == callerTask || !allowSetContains(callerAllow, tname) {
+				if tname == "" || tname == callerTask || isInternalLazySandboxTask(m) || !allowSetContains(callerAllow, tname) {
 					return
 				}
 				if team != nil && callerAllow == nil {

@@ -268,3 +268,50 @@ test('Artifact download links normalize slash and legacy path under /platform ba
     else globalThis.localStorage = prevStorage;
   }
 });
+
+test('P0 turnEvents reducer preserves progress messages without folding to thinking and tracks tool_call_id', async () => {
+  const { transpileModule, ModuleKind, ScriptTarget } = await import('typescript');
+  const src = read('web/src/lib/turnEvents.ts');
+  const { outputText } = transpileModule(src, {
+    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
+  });
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+  let st = mod.createTurnFoldState();
+  st = mod.applyTurnSSEEvent(st, 'delta', { step: 1, message_id: 'r1-m1', message_kind: 'pending', content: '我先读取文件。' });
+  st = mod.applyTurnSSEEvent(st, 'message_commit', { step: 1, message_id: 'r1-m1', message_kind: 'progress', content: '我先读取文件。' });
+  // Duplicate commit replay must be idempotent
+  st = mod.applyTurnSSEEvent(st, 'message_commit', { step: 1, message_id: 'r1-m1', message_kind: 'progress', content: '我先读取文件。' });
+  st = mod.applyTurnSSEEvent(st, 'tool_call', { step: 1, tool: 'read_file', tool_call_id: 'tc-1', tool_input: '{"path":"a.txt"}' });
+  st = mod.applyTurnSSEEvent(st, 'tool_result', { step: 1, tool: 'read_file', tool_call_id: 'tc-1', content: 'alpha', exit_code: 0 });
+  st = mod.applyTurnSSEEvent(st, 'delta', { step: 2, message_id: 'r1-m2', message_kind: 'pending', content: '完成。' });
+  st = mod.applyTurnSSEEvent(st, 'message_commit', { step: 2, message_id: 'r1-m2', message_kind: 'final', content: '完成。' });
+
+  assert.equal(st.content, '完成。');
+  assert.equal(st.messages.length, 2);
+  assert.equal(st.messages[0].kind, 'progress');
+  assert.equal(st.messages[0].content, '我先读取文件。');
+  assert.equal(st.messages[1].kind, 'final');
+  assert.equal(st.steps.some((x) => x.kind === 'thinking'), false);
+  assert.equal(st.steps[0].tool_call_id, 'tc-1');
+  assert.equal(st.steps[1].tool_call_id, 'tc-1');
+
+  // Legacy emitter without message_commit also promotes pre-tool text to progress (never thinking)
+  let legacy = mod.createTurnFoldState();
+  legacy = mod.applyTurnSSEEvent(legacy, 'delta', { step: 1, content: '先看下日志' });
+  legacy = mod.applyTurnSSEEvent(legacy, 'tool_call', { step: 1, tool: 'run_shell', tool_input: '{"command":"ls"}' });
+  assert.equal(legacy.messages.length, 1);
+  assert.equal(legacy.messages[0].kind, 'progress');
+  assert.equal(legacy.steps.length, 1);
+  assert.equal(legacy.steps[0].kind, 'tool_call');
+});
+
+test('SessionConversation composer preserves focus across send and toolDisplayName localizes built-in tools', () => {
+  const conv = read('web/src/components/SessionConversation.tsx');
+  assert.equal(conv.includes('disabled={sending || running || loading}'), false, 'composer textarea must stay enabled during send so browser focus is preserved');
+  assert.ok(conv.includes("composerRef.current?.focus({ preventScroll: true })"), 'composer should retain focus after sending');
+
+  const fmt = read('web/src/lib/format.ts');
+  for (const token of ['export function toolDisplayName', "run_shell: ['终端执行', 'Shell']", "read_file: ['文件读取', 'Read File']", "publish_artifact: ['产物发布', 'Publish Artifact']"]) {
+    assert.ok(fmt.includes(token), `format.ts missing ${token}`);
+  }
+});

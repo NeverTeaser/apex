@@ -10,14 +10,15 @@ import { AdvancedSection, Badge, Btn, CardSkeletonGrid, CLS, EmptyState, Field, 
 import { hubAPI } from '../lib/api';
 import { formatTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import type { MemoryDreamJob, MemoryItem, MemoryVersion, ModelConfig } from '../types/api';
+import type { AXTask, MemoryDreamJob, MemoryItem, MemoryVersion, ModelConfig } from '../types/api';
 
 const INIT_FORM = {
   id: '', version: 0, name: '', slug: '', description: '', summary: '', content: '',
   category: 'general', injectMode: 'auto', changeNote: '', isShared: false,
 };
 
-export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
+export function MemoriesPage({ tasks = [], models, isAdmin, canManage, onNotify }: {
+  tasks?: AXTask[];
   models: ModelConfig[];
   isAdmin: boolean;
   canManage: boolean;
@@ -584,6 +585,7 @@ export function MemoriesPage({ models, isAdmin, canManage, onNotify }: {
       {/* Dream Modal */}
       <DreamModal
         open={dreamOpen}
+        tasks={tasks}
         models={models}
         memories={memories}
         initialJob={inspectJob}
